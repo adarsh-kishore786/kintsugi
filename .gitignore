@@ -1,6 +1,4 @@
-# Local learning tools — not part of the repository
-/game.html
-/raft-quest.html
+# Local-only files
 *.pdf
 .env
 

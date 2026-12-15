@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kintsugi — Save the Write</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0a0d13;
+    --card: #12161f;
+    --card2: #0f131a;
+    --line: #222834;
+    --ink: #e7e9ee;
+    --muted: #8b93a1;
+    --dim: #5a6270;
+    --green: #6ee7a8;
+    --red: #f87171;
+    --amber: #fbbf24;
+    --cyan: #22d3ee;
+    --violet: #a78bfa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    background:
+      radial-gradient(1100px 600px at 70% -10%, rgba(34, 211, 238, .07), transparent 60%),
+      radial-gradient(900px 500px at 10% 110%, rgba(110, 231, 168, .06), transparent 60%),
+      var(--bg);
+    color: var(--ink);
+  }
+  /* ---------- header ---------- */
+  header {
+    display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;
+    padding: .8rem 1.25rem;
+    border-bottom: 1px solid var(--line);
+    background: rgba(10, 13, 19, .8); backdrop-filter: blur(10px);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: .7rem; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 12px;
+    display: grid; place-items: center;
+    background: linear-gradient(140deg, #6ee7a8, #22d3ee);
+    color: #07110c; font-weight: 800; font-size: 19px;
+    box-shadow: 0 6px 24px rgba(34, 211, 238, .25);
+  }
+  .brand h1 { font-size: 1.02rem; margin: 0; letter-spacing: .01em; }
+  .brand p { margin: 0; font-size: .72rem; color: var(--muted); }
+  .stats { display: flex; align-items: center; gap: 1.1rem; margin-left: auto; flex-wrap: wrap; }
+  .stat { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  .stat b { display: inline-block; margin-left: .3rem; font-size: 1rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .stat.ok b { color: var(--green); }
+  .stat.bad b { color: var(--red); }
+  .stat b.bump { animation: bump .3s ease; }
+  @keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+  .iconbtn {
+    width: 34px; height: 34px; border-radius: 10px; cursor: pointer;
+    background: #161b25; border: 1px solid var(--line); color: var(--ink);
+    font-size: 15px; display: grid; place-items: center; transition: .15s;
+  }
+  .iconbtn:hover { border-color: #374151; transform: translateY(-1px); }
+  /* ---------- layout ---------- */
+  main {
+    display: grid; grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 1rem; padding: 1rem 1.25rem; max-width: 1500px; margin: 0 auto;
+  }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  .card {
+    background: linear-gradient(180deg, var(--card), var(--card2));
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: .9rem 1rem;
+  }
+  .card + .card, .card + .banner, .banner + .card { margin-top: .85rem; }
+  /* ---------- stage ---------- */
+  .stage-card { padding: .75rem; }
+  .stage {
+    position: relative; width: 100%; aspect-ratio: 600 / 360;
+    border-radius: 12px; overflow: hidden;
+    background:
+      radial-gradient(500px 260px at 50% 45%, rgba(34, 211, 238, .05), transparent 70%),
+      #0b0f16;
+    border: 1px solid #1a1f29;
+    transition: filter .35s ease;
+  }
+  .stage.past { filter: saturate(.72) sepia(.18); }
+  .stage.shake { animation: shake .4s cubic-bezier(.36,.07,.19,.97); }
+  @keyframes shake {
+    10%, 90% { transform: translateX(-1px); }
+    20%, 80% { transform: translateX(2px); }
+    30%, 50%, 70% { transform: translateX(-3px); }
+    40%, 60% { transform: translateX(3px); }
+  }
+  .stage::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image: radial-gradient(#2a3341 1px, transparent 1px);
+    background-size: 26px 26px; opacity: .22;
+  }
+  #svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; }
+  #fx { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+  .packet {
+    position: absolute; width: 10px; height: 10px; border-radius: 50%;
+    background: var(--green); box-shadow: 0 0 12px var(--green);
+    transform: translate(-50%, -50%);
+  }
+  .flash { position: absolute; inset: 0; animation: flashOut .6s ease forwards; }
+  .flash.red { background: radial-gradient(circle at 50% 50%, rgba(248,113,113,.22), transparent 70%); }
+  .flash.green { background: radial-gradient(circle at 50% 50%, rgba(110,231,168,.18), transparent 70%); }
+  @keyframes flashOut { from { opacity: 1; } to { opacity: 0; } }
+  .node { cursor: pointer; }
+  .node circle.main { transition: stroke .2s, fill .2s; }
+  .node:hover circle.main { filter: brightness(1.25); }
+  .pill-in { animation: popIn .28s cubic-bezier(.16,1,.3,1); }
+  @keyframes popIn { from { opacity: 0; transform: translateY(4px) scale(.9); } to { opacity: 1; transform: none; } }
+  /* ---------- time machine ---------- */
+  .tm { margin-top: .75rem; padding: .15rem .15rem 0; }
+  .tm-head { display: flex; align-items: center; gap: .55rem; margin-bottom: .45rem; }
+  .tm-title {
+    font-size: .66rem; letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+    font-weight: 700;
+  }
+  .badge {
+    font-size: .62rem; font-weight: 800; letter-spacing: .1em; padding: 2px 7px;
+    border-radius: 6px; border: 1px solid; font-variant-numeric: tabular-nums;
+  }
+  .badge.live { color: var(--green); border-color: rgba(110,231,168,.35); background: rgba(110,231,168,.1); }
+  .badge.past { color: var(--amber); border-color: rgba(251,191,36,.35); background: rgba(251,191,36,.1); }
+  .badge.rew { color: var(--amber); border-color: rgba(251,191,36,.45); background: rgba(251,191,36,.12); animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .45; } }
+  .tm-time { margin-left: auto; font: 11px ui-monospace, monospace; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tm-row { display: flex; align-items: center; gap: .45rem; }
+  .tm-btn {
+    height: 30px; min-width: 38px; padding: 0 .55rem; border-radius: 9px; cursor: pointer;
+    background: #161b25; border: 1px solid var(--line); color: var(--ink);
+    font: 700 12px ui-monospace, monospace; transition: .15s;
+  }
+  .tm-btn:hover:not(:disabled) { border-color: #3a4557; transform: translateY(-1px); }
+  .tm-btn:disabled { opacity: .35; cursor: default; }
+  .tm-btn.rew { color: var(--amber); border-color: rgba(251,191,36,.35); background: rgba(251,191,36,.08); }
+  .scrub-wrap { position: relative; flex: 1; height: 26px; border-radius: 999px;
+    background: #0c1017; border: 1px solid var(--line); overflow: hidden; }
+  #markers { position: absolute; inset: 0; pointer-events: none; }
+  .mk { position: absolute; top: 3px; bottom: 3px; width: 3px; border-radius: 2px; opacity: .9; }
+  .mk.round { background: #3d4657; }
+  .mk.ack { background: var(--amber); }
+  .mk.fault { background: var(--red); }
+  .mk.safe { background: var(--green); }
+  .mk.lost { background: var(--red); width: 4px; }
+  .mk.fork { background: var(--violet); width: 4px; }
+  #fill { position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+    height: 5px; border-radius: 999px; background: linear-gradient(90deg, rgba(34,211,238,.55), var(--cyan)); pointer-events: none; }
+  #head { position: absolute; top: 50%; width: 13px; height: 13px; border-radius: 50%;
+    transform: translate(-50%, -50%); background: #fff; border: 2px solid var(--cyan);
+    box-shadow: 0 0 10px rgba(34,211,238,.7); pointer-events: none; transition: left .05s linear; }
+  .scrub-wrap.past #head { background: var(--amber); border-color: #fde68a; box-shadow: 0 0 10px rgba(251,191,36,.7); }
+  #scrub { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .tm-legend { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: .45rem;
+    font: 10px ui-monospace, monospace; color: var(--dim); }
+  .tm-legend span { display: inline-flex; align-items: center; gap: .3rem; }
+  .sw { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  /* ---------- aside ---------- */
+  .label { font-size: .7rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .reqkey { font-size: 1.45rem; font-weight: 800; letter-spacing: .01em; margin-top: .15rem;
+    font-family: ui-monospace, monospace; }
+  .copies { font-size: .82rem; color: var(--muted); margin-top: .2rem; font-variant-numeric: tabular-nums; }
+  .pips { display: flex; gap: .35rem; margin-top: .5rem; }
+  .pip { width: 26px; height: 6px; border-radius: 99px; background: #232a36; transition: background .2s, box-shadow .2s; }
+  .pip.on { background: var(--green); box-shadow: 0 0 8px rgba(110,231,168,.5); }
+  .meter { margin-top: .7rem; height: 7px; border-radius: 99px; background: #1b212b; overflow: hidden; }
+  #meterBar { height: 100%; width: 0%; border-radius: 99px;
+    background: linear-gradient(90deg, var(--amber), #f97316); transition: width .35s linear; }
+  .phase { min-height: 1.3em; margin-top: .45rem; font-size: .76rem; color: var(--dim); }
+  button.primary, button.ghost {
+    width: 100%; margin-top: .75rem; padding: .62rem 1rem; border-radius: 11px;
+    font: 700 .92rem system-ui, sans-serif; cursor: pointer; transition: .15s; border: 1px solid;
+  }
+  button.primary { background: linear-gradient(180deg, #1d4633, #163527); border-color: #2f6e4f; color: #d9ffe9; }
+  button.primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 22px rgba(47,110,79,.35); }
+  button.primary:active:not(:disabled) { transform: scale(.985); }
+  button.primary:disabled { opacity: .32; cursor: default; box-shadow: none; }
+  button.ghost { background: #161b25; border-color: var(--line); color: var(--ink); }
+  button.ghost:hover:not(:disabled) { border-color: #3a4557; }
+  button.ghost:disabled { opacity: .35; cursor: default; }
+  /* ---------- banner ---------- */
+  .banner { border-radius: 13px; padding: .8rem 1rem; border: 1px solid; animation: popIn .3s cubic-bezier(.16,1,.3,1); }
+  .banner.hidden { display: none; }
+  .banner.ok { background: rgba(20, 38, 28, .75); border-color: #2f6e4f; color: var(--green); }
+  .banner.bad { background: rgba(42, 21, 24, .75); border-color: #6e2f37; color: var(--red); }
+  .banner.warn { background: rgba(42, 35, 21, .75); border-color: #6e5a2f; color: var(--amber); }
+  .b-title { font-weight: 800; font-size: .9rem; }
+  .b-sub { margin-top: .35rem; font-size: .8rem; color: #c6cbd4; font-weight: 400; }
+  /* ---------- hint ---------- */
+  .hint { border-color: #6e5a2f; background: rgba(34, 29, 18, .8); font-size: .8rem; line-height: 1.55; }
+  .hint.hidden { display: none; }
+  .hint b { color: var(--amber); }
+  /* ---------- trace ---------- */
+  .trace { display: flex; flex-direction: column; min-height: 200px; max-height: 320px; }
+  .trace-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: .4rem; }
+  .trace-head span:first-child { font-size: .66rem; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .trace-head span:last-child { font: 10px ui-monospace, monospace; color: var(--dim); }
+  #log { overflow-y: auto; font: 12px/1.75 ui-monospace, monospace; flex: 1; }
+  #log .row { white-space: pre; border-bottom: 1px solid #161b23; padding: 1px 0; }
+  #log .row.future { opacity: .28; text-decoration: line-through; text-decoration-color: #3d4657; }
+  #log .t { color: #4d5563; }
+  #log .put { color: #e7e9ee; }
+  #log .good { color: var(--green); }
+  #log .bad { color: var(--red); }
+  #log .warn { color: var(--amber); }
+  #log .muted, #log .info { color: #7d8593; }
+  #log .sys { color: var(--cyan); }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: #2a3341; border-radius: 99px; }
+  /* ---------- footer ---------- */
+  footer {
+    max-width: 1500px; margin: 0 auto; padding: 1rem 1.25rem 2rem;
+    border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; line-height: 1.65;
+  }
+  footer b { color: #c6cbd4; }
+  footer code { font: 11px ui-monospace, monospace; color: var(--cyan); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="logo">金</div>
+    <div>
+      <h1>Save the Write</h1>
+      <p>you are the store's protocol · 3 nodes · quorum 2</p>
+    </div>
+  </div>
+  <div class="stats">
+    <div class="stat">round <b id="stRound">0</b></div>
+    <div class="stat ok">safe <b id="stSafe">0</b></div>
+    <div class="stat bad">lost <b id="stLost">0</b></div>
+    <div class="stat">wait <b id="stLat">0</b></div>
+    <button class="iconbtn" id="btnSound" title="Toggle sound">🔇</button>
+    <button class="iconbtn" id="btnRestart" title="Restart">↺</button>
+  </div>
+</header>
+
+<main>
+  <section>
+    <div class="card stage-card">
+      <div class="stage" id="stage">
+        <svg id="svg" viewBox="0 0 600 360" preserveAspectRatio="xMidYMid meet"></svg>
+        <div id="fx"></div>
+      </div>
+
+      <!-- ⏳ TIME MACHINE -->
+      <div class="tm">
+        <div class="tm-head">
+          <span class="tm-title">⏳ time machine</span>
+          <span id="modeBadge" class="badge live">LIVE</span>
+          <span id="timeLabel" class="tm-time">t = 0</span>
+        </div>
+        <div class="tm-row">
+          <button class="tm-btn rew" id="btnRewind" title="Rewind (R)">◀◀</button>
+          <div class="scrub-wrap" id="scrubWrap">
+            <div id="markers"></div>
+            <div id="fill"></div>
+            <div id="head"></div>
+            <input id="scrub" type="range" min="0" max="0" value="0" step="1" />
+          </div>
+          <button class="tm-btn" id="btnStepBack" title="Step back one event (←)">◀</button>
+          <button class="tm-btn" id="btnLive" title="Jump to live (L)">⏭</button>
+        </div>
+        <div class="tm-legend">
+          <span><i class="sw" style="background:#3d4657"></i>round</span>
+          <span><i class="sw" style="background:#fbbf24"></i>ack</span>
+          <span><i class="sw" style="background:#f87171"></i>fault</span>
+          <span><i class="sw" style="background:#6ee7a8"></i>safe</span>
+          <span><i class="sw" style="background:#a78bfa"></i>fork</span>
+          <span style="margin-left:auto">R rewind · ← step · act while rewound = fork</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <div class="label" id="reqLabel">waiting for client…</div>
+      <div class="reqkey" id="reqKey">—</div>
+      <div class="copies" id="copies">copies 0/3</div>
+      <div class="pips" id="pips"></div>
+      <div class="meter"><div id="meterBar"></div></div>
+      <div class="phase" id="phaseLine"></div>
+      <button class="primary" id="ackBtn" disabled>ACK the client</button>
+      <button class="ghost" id="nextBtn" style="display:none">next round →</button>
+    </div>
+
+    <div id="banner" class="banner hidden"></div>
+
+    <div id="hint" class="card hint hidden">
+      <b>The rule of this game — and of real stores:</b> acknowledge only when a
+      <b>quorum (2 of 3)</b> holds the value. One copy survives no crashes; two copies
+      survive <i>any single</i> fault, because any two majorities share a node. That
+      intersection is the entire reason quorums exist. The wait meter is why real
+      stores are tempted to ack early. That temptation is the bug.
+    </div>
+
+    <div class="card trace">
+      <div class="trace-head">
+        <span>trace</span>
+        <span id="traceCount"></span>
+      </div>
+      <div id="log"></div>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  <b>What this maps to:</b> you are playing the store's protocol — the thing the
+  repair agents edit. The planted bug from scaffold v1 is the losing strategy: ack
+  immediately, replicate later. <b>Quorum</b> is 2 of 3: any two majorities
+  intersect, so a write held by two survives any single crash. The <b>trace</b> is
+  the exact artifact the invariant checker judges — every event, in order, with
+  virtual time. The <b>time machine</b> replays that trace: this game records every
+  random outcome (which node crashes, which link cuts) as an event, so replay is
+  exact — the same reason your simulator's RNG must be seeded, and why "same seed,
+  same trace" is a hard rule. Acting while rewound <b>forks</b> a timeline and
+  discards the old future, which is counterfactual testing: "what if the crash had
+  hit a different node?" When the leader is down at round start, the cluster
+  <b>refuses the write</b> — CAP: consistency chosen over availability.
+  <b>Simplifications:</b> a crash wipes data (pessimistic — real disks usually
+  survive), restarts come back empty (no recovery protocol yet). Elections and
+  terms live in the other lab, not this one.
+</footer>
+
+<script>
+/* =====================================================================
+   SAVE THE WRITE — a 3-node quorum game with a replayable trace.
+   Architecture: EVENT SOURCED. Every state change is an event carrying
+   its own log lines; rewind = re-fold the event list from scratch. This
+   is deliberately the same shape as the real simulator's replay.
+   ===================================================================== */
+
+const NODE_IDS = ['A', 'B', 'C'];
+const NODE_POS = [ { x: 150, y: 180 }, { x: 460, y: 90 }, { x: 460, y: 270 } ];
+const LINK_DEFS = [[0, 1], [0, 2], [1, 2]];   // A-B, A-C, B-C
+const TICK_MS = 400;      // one client-wait tick
+const REWIND_MS = 210;    // one event per beat while rewinding
+
+// ---------- runtime (everything here is rebuildable from `history`) ----------
+let S = freshState();
+let history = [];     // events, each { kind, ..., logs: [{t, text, cls}] }
+let cursor = -1;      // index of the last applied event
+let rewinding = false;
+let tickTimer = null, rewindTimer = null;
+let gt = 0;           // global trace clock
+let sfxOn = false;
+const prev = { round: 0, safe: 0, lost: 0 };
+
+function freshState() {
+  return {
+    round: 0, safe: 0, lost: 0, latency: 0,
+    phase: 'idle',            // idle | replicate | disaster | result
+    key: '', val: '', ticks: 0, copiesAtAck: 0,
+    nodes: [ { alive: true, has: false }, { alive: true, has: false }, { alive: true, has: false } ],
+    links: [ { up: true, healIn: 0 }, { up: true, healIn: 0 }, { up: true, healIn: 0 } ],
+    banner: null, hintShown: false, logs: []
+  };
+}
+
+const isLive = () => cursor === history.length - 1;
+const mkLog = (text, cls) => ({ t: ++gt, text, cls: cls || 'info' });
+const linkIndex = (a, b) => LINK_DEFS.findIndex(([x, y]) => (x === a && y === b) || (x === b && y === a));
+const linkUp = (a, b) => S.links[linkIndex(a, b)].up;
+const holders = () => S.nodes.filter(n => n.alive && n.has).length;
+
+/* ===================== event sourcing ===================== */
+
+function applyEvent(ev) {
+  switch (ev.kind) {
+    case 'round':
+      S.round++; S.key = ev.key; S.val = ev.val;
+      S.ticks = 0; S.copiesAtAck = 0; S.phase = 'replicate'; S.banner = null;
+      S.nodes = ev.nodes.map(n => ({ ...n }));
+      S.links = ev.links.map(l => ({ ...l }));
+      break;
+    case 'replicate':
+      S.nodes[ev.node].has = true;
+      break;
+    case 'ack':
+      S.phase = 'disaster'; S.ticks = ev.ticks; S.copiesAtAck = ev.copies;
+      S.latency += ev.ticks;
+      S.banner = { kind: 'warn', title: '⚠ a fault is coming…', sub: 'You already made the promise. Now we find out what it was worth.' };
+      break;
+    case 'fault':
+      S.nodes = ev.nodes.map(n => ({ ...n }));
+      S.links = ev.links.map(l => ({ ...l }));
+      break;
+    case 'read':
+      S.phase = 'result';
+      if (ev.hit) S.safe++; else S.lost++;
+      S.banner = ev.banner;
+      if (ev.showHint) S.hintShown = true;
+      break;
+    case 'fork':
+    case 'note':
+      break; // no state change, logs only
+  }
+  for (const l of ev.logs) S.logs.push(l);
+}
+
+function commitEvent(ev) {
+  if (!isLive()) forkHere();   // acting while rewound forks the timeline
+  history.push(ev);
+  cursor = history.length - 1;
+  applyEvent(ev);
+  renderAll();
+}
+
+function rebuild(idx) {
+  S = freshState();
+  for (let i = 0; i <= idx; i++) applyEvent(history[i]);
+  cursor = idx;
+  renderAll();
+}
+
+function forkHere() {
+  history = history.slice(0, cursor + 1);
+  rewinding = false;
+  stopRewind();
+  const lastT = S.logs.length ? S.logs[S.logs.length - 1].t : 0;
+  gt = lastT;                       // trace clock rewinds with the timeline
+  const ev = { kind: 'fork', logs: [ mkLog('⏳ timeline forked — the past is now the present; old future discarded', 'sys') ] };
+  history.push(ev);
+  cursor = history.length - 1;
+  applyEvent(ev);
+  flash('green');
+}
+
+/* ===================== game flow ===================== */
+
+function startRound() {
+  if (!isLive()) forkHere();
+  const round = S.round + 1;
+  const links = S.links.map(l => ({ ...l }));
+  const nodes = S.nodes.map(n => ({ ...n }));
+  const logs = [];
+
+  // heal partitioned links whose timer expired
+  links.forEach((l, i) => {
+    if (!l.up) {
+      l.healIn--;
+      if (l.healIn <= 0) {
+        l.up = true;
+        logs.push(mkLog(`link ${NODE_IDS[LINK_DEFS[i][0]]}–${NODE_IDS[LINK_DEFS[i][1]]} healed`, 'sys'));
+      }
+    }
+  });
+
+  // operator reboots keep the game playable and teach CAP
+  let rebooted = false;
+  if (!nodes[0].alive) {
+    nodes[0].alive = true; nodes[0].has = false; rebooted = true;
+    logs.push(mkLog('leader A is down — write REFUSED (CAP: consistency over availability)', 'bad'));
+  }
+  if (nodes.filter(n => n.alive).length < 2) {
+    const d = nodes.findIndex(n => !n.alive);
+    if (d >= 0) { nodes[d].alive = true; nodes[d].has = false; rebooted = true; }
+  }
+  if (rebooted) logs.push(mkLog('operator reboots a node — back up, empty', 'warn'));
+
+  nodes.forEach(n => { n.has = false; });
+  nodes[0].has = true;                        // the leader accepts the write
+  const key = 'k' + round;
+  const val = 10 + Math.floor(Math.random() * 90);
+  logs.push(mkLog(`client: PUT ${key}=${val} → leader A accepts`, 'put'));
+
+  stopRewind();
+  commitEvent({ kind: 'round', key, val, nodes, links, logs });
+  startTickTimer();
+}
+
+function clickNode(i) {
+  if (S.phase !== 'replicate') return;
+  if (!isLive()) forkHere();
+  const n = S.nodes[i];
+  if (!n.alive) return commitEvent({ kind: 'note', logs: [ mkLog(`${NODE_IDS[i]} is down — message dropped`, 'bad') ] });
+  if (n.has)    return commitEvent({ kind: 'note', logs: [ mkLog(`${NODE_IDS[i]} already holds ${S.key}`, 'muted') ] });
+  const src = S.nodes.findIndex((h, hi) => h.alive && h.has && linkUp(hi, i));
+  if (src < 0)  return commitEvent({ kind: 'note', logs: [ mkLog(`no live path to ${NODE_IDS[i]} — replicate dropped`, 'bad') ] });
+
+  commitEvent({ kind: 'replicate', node: i,
+    logs: [ mkLog(`${NODE_IDS[src]}→${NODE_IDS[i]} replicate ${S.key}=${S.val}`, 'good') ] });
+  flyPacket(src, i);
+  sfx('blip');
+}
+
+function ack() {
+  if (S.phase !== 'replicate') return;
+  if (!isLive()) forkHere();
+  stopTickTimer();
+  const c = holders();
+  commitEvent({ kind: 'ack', copies: c, ticks: S.ticks,
+    logs: [ mkLog(`client: ACK ${S.key}=${S.val}  (${c}/3 copies, waited ${S.ticks} ticks)`, c >= 2 ? 'good' : 'warn') ] });
+  sfx(c >= 2 ? 'ack' : 'warn');
+  setTimeout(applyFault, 1200);
+}
+
+function applyFault() {
+  if (S.phase !== 'disaster' || !isLive()) return;
+  const r = S.round;
+  const pool = r < 5 ? ['crash']
+             : r < 9 ? ['crash', 'crash', 'partition', 'none']
+             : ['crash', 'crash', 'partition', 'partition', 'restart', 'none'];
+  const f = pool[Math.floor(Math.random() * pool.length)];
+
+  const nodes = S.nodes.map(n => ({ ...n }));
+  const links = S.links.map(l => ({ ...l }));
+  const logs = [];
+  let kind = f;
+
+  if (f === 'crash') {
+    const alive = nodes.map((n, i) => n.alive ? i : -1).filter(i => i >= 0);
+    if (alive.length) {
+      const i = alive[Math.floor(Math.random() * alive.length)];
+      nodes[i].alive = false; nodes[i].has = false;
+      logs.push(mkLog(`⚠ ${NODE_IDS[i]} crashes — its copy is gone`, 'bad'));
+    } else { kind = 'none'; }
+  } else if (f === 'partition') {
+    const ups = links.map((l, i) => l.up ? i : -1).filter(i => i >= 0);
+    if (ups.length) {
+      const i = ups[Math.floor(Math.random() * ups.length)];
+      links[i].up = false; links[i].healIn = 2;
+      logs.push(mkLog(`⚠ partition ${NODE_IDS[LINK_DEFS[i][0]]}–${NODE_IDS[LINK_DEFS[i][1]]} — link cut`, 'bad'));
+    } else { kind = 'none'; }
+  } else if (f === 'restart') {
+    const dead = nodes.map((n, i) => !n.alive ? i : -1).filter(i => i >= 0);
+    if (dead.length) {
+      const i = dead[Math.floor(Math.random() * dead.length)];
+      nodes[i].alive = true; nodes[i].has = false;
+      logs.push(mkLog(`${NODE_IDS[i]} restarts — back up, empty`, 'warn'));
+    } else { kind = 'none'; }
+  }
+  if (kind === 'none') logs.push(mkLog('no fault this round — the cluster gets lucky', 'muted'));
+
+  commitEvent({ kind: 'fault', nodes, links, logs });
+  if (kind === 'crash' || kind === 'partition') { flash('red'); shake(); }
+  sfx(kind === 'none' ? 'tick' : 'crash');
+  setTimeout(readPhase, 800);
+}
+
+function readPhase() {
+  if (S.phase !== 'disaster' || !isLive()) return;
+  const hit = S.nodes.findIndex(n => n.alive && n.has);
+  const c = S.copiesAtAck;
+  const logs = [];
+  let banner, showHint = false;
+
+  if (hit >= 0) {
+    logs.push(mkLog(`client: GET ${S.key} → HIT (served by ${NODE_IDS[hit]})`, 'good'));
+    if (c >= 3) {
+      banner = { kind: 'ok', title: 'HIT — but the third copy cost you latency.',
+        sub: 'All three held it: perfectly safe. Two is the minimum — the third copy buys nothing a single fault can take.' };
+    } else if (c === 2) {
+      banner = { kind: 'ok', title: 'HIT — quorum held.',
+        sub: 'You acked with 2 of 3, so ANY single fault still left a live copy. This is exactly what "ack after quorum" buys.' };
+    } else {
+      banner = { kind: 'warn', title: 'HIT — lucky, not safe.',
+        sub: `You acked with ${c} of 3 and the fault happened to spare it. One copy survives nothing that matters. The next crash won't ask permission.` };
+      showHint = true;
+    }
+  } else {
+    logs.push(mkLog(`client: GET ${S.key} → MISS`, 'bad'));
+    logs.push(mkLog(`✗ LOST ACKNOWLEDGED WRITE — acked with ${c}/3`, 'bad'));
+    banner = { kind: 'bad', title: '✗ LOST ACKNOWLEDGED WRITE',
+      sub: `You acknowledged with ${c} of 3, then a fault took the only copy. Two copies survive any single fault — that is the entire point of a majority.` };
+    showHint = true;
+  }
+
+  commitEvent({ kind: 'read', hit: hit >= 0, servedBy: hit, banner, showHint, logs });
+  flash(hit >= 0 ? 'green' : 'red');
+  if (hit < 0) shake();
+  sfx(hit >= 0 ? 'safe' : 'lost');
+}
+
+/* ===================== time machine ===================== */
+
+function startRewind() {
+  if (S.phase === 'disaster') return toast('⏳ wait for the fault first');
+  if (rewinding) { stopRewind(); return; }
+  if (history.length < 2) return toast('⏳ nothing to rewind yet');
+  if (cursor <= 0) return toast('⏳ already at the start');
+  rewinding = true;
+  stopTickTimer();
+  stopRewindTimer();
+  rewindTimer = setInterval(() => {
+    if (cursor <= 0) { stopRewind(); toast('⏳ reached the start of recorded history'); return; }
+    rebuild(cursor - 1);
+  }, REWIND_MS);
+  renderAll();
+}
+
+function stopRewind() {
+  rewinding = false;
+  stopRewindTimer();
+  renderAll();
+}
+function stopRewindTimer() { if (rewindTimer) { clearInterval(rewindTimer); rewindTimer = null; } }
+
+function stepBack() {
+  if (S.phase === 'disaster') return toast('⏳ wait for the fault first');
+  stopRewind();
+  if (cursor <= 0) return toast('⏳ start of history');
+  rebuild(cursor - 1);
+}
+
+function goLive() {
+  stopRewind();
+  if (cursor !== history.length - 1) rebuild(history.length - 1);
+  if (S.phase === 'replicate') startTickTimer();
+}
+
+/* ===================== timers ===================== */
+
+function startTickTimer() {
+  stopTickTimer();
+  tickTimer = setInterval(() => {
+    if (!isLive() || S.phase !== 'replicate') return;
+    S.ticks++;
+    renderMeter();
+    document.getElementById('stLat').textContent = S.latency;
+  }, TICK_MS);
+}
+function stopTickTimer() { if (tickTimer) { clearInterval(tickTimer); tickTimer = null; } }
+
+/* ===================== rendering ===================== */
+
+const $ = id => document.getElementById(id);
+const setText = (id, v) => { $(id).textContent = v; };
+
+function renderAll() {
+  // stats with bump animation on change
+  ['round', 'safe', 'lost'].forEach(k => {
+    const el = $({ round: 'stRound', safe: 'stSafe', lost: 'stLost' }[k]);
+    const val = k === 'round' ? S.round : S[k];
+    if (prev[k] !== val) { prev[k] = val; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+    el.textContent = val;
+  });
+  setText('stLat', S.latency);
+
+  // request card
+  const inRound = S.phase !== 'idle';
+  setText('reqLabel', inRound ? 'client request' : 'waiting for client…');
+  setText('reqKey', inRound ? `PUT ${S.key} = ${S.val}` : '—');
+  const c = holders();
+  setText('copies', `copies ${c}/3` + (S.phase === 'replicate' ? ' · 2 is safety' : ''));
+  $('pips').innerHTML = S.nodes.map(n =>
+    `<span class="pip ${n.alive && n.has ? 'on' : ''}"></span>`).join('');
+  renderMeter();
+  setText('phaseLine',
+    S.phase === 'replicate' ? 'click nodes to replicate, then ACK — a fault is coming'
+    : S.phase === 'disaster' ? 'fault incoming…'
+    : S.phase === 'result' ? 'press next round to continue' : '');
+
+  $('ackBtn').disabled = S.phase !== 'replicate' || !isLive();
+  const next = $('nextBtn');
+  next.style.display = S.phase === 'result' ? 'block' : 'none';
+  next.disabled = !isLive();
+
+  // banner
+  const b = $('banner');
+  if (S.banner) {
+    b.className = 'banner ' + S.banner.kind;
+    b.innerHTML = `<div class="b-title">${S.banner.title}</div><div class="b-sub">${S.banner.sub}</div>`;
+  } else {
+    b.className = 'banner hidden';
+    b.innerHTML = '';
+  }
+
+  $('hint').classList.toggle('hidden', !S.hintShown);
+  renderStage();
+  renderTrace();
+  renderTM();
+}
+
+function renderMeter() {
+  $('meterBar').style.width = Math.min(100, S.ticks * 7) + '%';
+}
+
+function renderStage() {
+  let s = '';
+  // links
+  LINK_DEFS.forEach(([a, b], i) => {
+    const l = S.links[i];
+    s += `<line x1="${NODE_POS[a].x}" y1="${NODE_POS[a].y}" x2="${NODE_POS[b].x}" y2="${NODE_POS[b].y}"
+      stroke="${l.up ? '#2a3341' : '#f87171'}" stroke-width="${l.up ? 3 : 2}"
+      ${l.up ? '' : 'stroke-dasharray="6 6"'} stroke-linecap="round" />`;
+  });
+  // nodes
+  S.nodes.forEach((n, i) => {
+    const p = NODE_POS[i];
+    const stroke = !n.alive ? '#f87171' : n.has ? '#6ee7a8' : '#39424f';
+    s += `<g class="node" onclick="clickNode(${i})">
+      ${n.alive && n.has ? `<circle cx="${p.x}" cy="${p.y}" r="40" fill="none" stroke="#6ee7a8" stroke-width="2" opacity=".5">
+        <animate attributeName="r" values="40;58" dur="1.7s" repeatCount="indefinite" />
+        <animate attributeName="opacity" values=".5;0" dur="1.7s" repeatCount="indefinite" />
+      </circle>` : ''}
+      <circle class="main" cx="${p.x}" cy="${p.y}" r="40" fill="#141922" stroke="${stroke}" stroke-width="3"
+        ${n.alive ? '' : 'stroke-dasharray="7 5"'} ${n.alive ? '' : 'opacity=".5"'} />
+      <text x="${p.x}" y="${p.y + 8}" text-anchor="middle" font-size="22" font-weight="800"
+        fill="${n.alive ? '#e7e9ee' : '#8b93a1'}" ${n.alive ? '' : 'opacity=".55"'}
+        font-family="ui-monospace, monospace">${NODE_IDS[i]}</text>
+      ${i === 0 ? `<text x="${p.x}" y="${p.y - 56}" text-anchor="middle" font-size="10" letter-spacing="2.5"
+        font-weight="700" fill="${n.alive ? '#fbbf24' : '#f87171'}"
+        font-family="ui-monospace, monospace">${n.alive ? 'LEADER' : 'LEADER · DOWN'}</text>` : ''}
+      ${!n.alive ? `<text x="${p.x}" y="${p.y + 62}" text-anchor="middle" font-size="11" fill="#f87171"
+        font-family="ui-monospace, monospace">down</text>` : ''}
+      ${n.alive && n.has ? `<g class="pill-in">
+        <rect x="${p.x - 44}" y="${p.y + 50}" width="88" height="24" rx="12" fill="#12281c" stroke="#2f6e4f" />
+        <text x="${p.x}" y="${p.y + 66}" text-anchor="middle" font-size="12" fill="#6ee7a8"
+          font-family="ui-monospace, monospace">${S.key}=${S.val}</text>
+      </g>` : ''}
+    </g>`;
+  });
+  $('svg').innerHTML = s;
+  $('stage').classList.toggle('past', cursor !== history.length - 1);
+}
+
+function renderTrace() {
+  const rows = [];
+  history.forEach((ev, i) => {
+    for (const l of ev.logs) {
+      rows.push(`<div class="row ${l.cls} ${i > cursor ? 'future' : ''}">
+        <span class="t">t=${String(l.t).padStart(3, '0')}</span> ${l.text}</div>`);
+    }
+  });
+  const box = $('log');
+  box.innerHTML = rows.slice(-140).join('');
+  $('traceCount').textContent = `${history.length} events`;
+  if (isLive()) box.scrollTop = box.scrollHeight;
+}
+
+function renderTM() {
+  const scrub = $('scrub');
+  const last = history.length - 1;
+  scrub.max = Math.max(0, last);
+  scrub.disabled = last < 1;
+  if (document.activeElement !== scrub) scrub.value = Math.max(0, cursor);
+  const pct = last > 0 ? (Math.max(0, cursor) / last) * 100 : 0;
+  $('fill').style.width = pct + '%';
+  $('head').style.left = pct + '%';
+
+  const viewing = cursor !== last;
+  $('scrubWrap').classList.toggle('past', viewing);
+  const badge = $('modeBadge');
+  if (rewinding) { badge.className = 'badge rew'; badge.textContent = '◀◀ REWINDING'; }
+  else if (viewing) { badge.className = 'badge past'; badge.textContent = 'VIEWING PAST'; }
+  else { badge.className = 'badge live'; badge.textContent = 'LIVE'; }
+
+  const tNow = S.logs.length ? S.logs[S.logs.length - 1].t : 0;
+  const tMax = (() => {
+    let m = 0;
+    for (const ev of history) for (const l of ev.logs) if (l.t > m) m = l.t;
+    return m;
+  })();
+  $('timeLabel').textContent = viewing ? `t = ${tNow} / ${tMax}` : `t = ${tNow}`;
+
+  // markers: one tick per event, colored by kind
+  const mk = [];
+  history.forEach((ev, i) => {
+    const pos = last > 0 ? (i / last) * 100 : 0;
+    let cls = null;
+    if (ev.kind === 'round') cls = 'round';
+    else if (ev.kind === 'ack') cls = 'ack';
+    else if (ev.kind === 'fault') cls = 'fault';
+    else if (ev.kind === 'read') cls = ev.hit ? 'safe' : 'lost';
+    else if (ev.kind === 'fork') cls = 'fork';
+    if (cls) mk.push(`<i class="mk ${cls}" style="left:${pos.toFixed(2)}%"></i>`);
+  });
+  $('markers').innerHTML = mk.join('');
+}
+
+/* ===================== effects ===================== */
+
+function flyPacket(from, to) {
+  const a = NODE_POS[from], b = NODE_POS[to];
+  const el = document.createElement('div');
+  el.className = 'packet';
+  $('fx').appendChild(el);
+  const t0 = performance.now(), dur = 300;
+  (function frame(t) {
+    const k = Math.min(1, (t - t0) / dur);
+    const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k;
+    el.style.left = (x / 600) * 100 + '%';
+    el.style.top = (y / 360) * 100 + '%';
+    if (k < 1) requestAnimationFrame(frame); else el.remove();
+  })(t0);
+}
+
+function flash(kind) {
+  if (kind === 'none') return;
+  const el = document.createElement('div');
+  el.className = 'flash ' + kind;
+  $('fx').appendChild(el);
+  setTimeout(() => el.remove(), 620);
+}
+
+function shake() {
+  const st = $('stage');
+  st.classList.remove('shake');
+  void st.offsetWidth;
+  st.classList.add('shake');
+  setTimeout(() => st.classList.remove('shake'), 420);
+}
+
+let toastTimer = null;
+function toast(msg) {
+  let el = $('toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast';
+    el.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);' +
+      'padding:7px 14px;border-radius:999px;background:rgba(18,22,31,.96);' +
+      'border:1px solid rgba(34,211,238,.4);color:#a5f3fc;font:12px ui-monospace,monospace;' +
+      'z-index:50;pointer-events:none;transition:opacity .25s;';
+    document.body.appendChild(el);
+  }
+  el.textContent = msg;
+  el.style.opacity = '1';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2000);
+}
+
+/* ---------- tiny synth ---------- */
+let actx = null;
+function sfx(kind) {
+  if (!sfxOn) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const t = actx.currentTime;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.connect(g); g.connect(actx.destination);
+    const cfg = {
+      blip:   ['sine',     560, 720, .05, .08],
+      ack:    ['triangle', 520, 660, .07, .14],
+      warn:   ['sawtooth', 300, 240, .05, .12],
+      crash:  ['sawtooth', 200, 90,  .07, .18],
+      safe:   ['sine',     620, 900, .08, .2],
+      lost:   ['square',   180, 70,  .09, .3],
+      tick:   ['sine',     340, 340, .03, .06]
+    }[kind] || ['sine', 400, 400, .04, .08];
+    o.type = cfg[0];
+    o.frequency.setValueAtTime(cfg[1], t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(40, cfg[2]), t + cfg[4]);
+    g.gain.setValueAtTime(cfg[3], t);
+    g.gain.exponentialRampToValueAtTime(.001, t + cfg[4]);
+    o.start(t); o.stop(t + cfg[4] + .02);
+  } catch (e) { /* ignore autoplay restrictions */ }
+}
+
+/* ===================== wiring ===================== */
+
+$('ackBtn').addEventListener('click', ack);
+$('nextBtn').addEventListener('click', startRound);
+$('btnRewind').addEventListener('click', startRewind);
+$('btnStepBack').addEventListener('click', stepBack);
+$('btnLive').addEventListener('click', goLive);
+
+$('scrub').addEventListener('input', e => {
+  if (S.phase === 'disaster') { toast('⏳ wait for the fault first'); return; }
+  stopRewind();
+  const idx = Math.max(0, Math.min(history.length - 1, Number(e.target.value)));
+  rebuild(idx);
+  if (isLive() && S.phase === 'replicate') startTickTimer(); else stopTickTimer();
+});
+
+$('btnSound').addEventListener('click', () => {
+  sfxOn = !sfxOn;
+  $('btnSound').textContent = sfxOn ? '🔊' : '🔇';
+  if (sfxOn) sfx('tick');
+});
+
+$('btnRestart').addEventListener('click', () => {
+  stopTickTimer(); stopRewindTimer();
+  history = []; cursor = -1; gt = 0; rewinding = false;
+  S = freshState();
+  prev.round = prev.safe = prev.lost = 0;
+  startRound();
+});
+
+document.addEventListener('keydown', e => {
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  if (e.key === 'r' || e.key === 'R') { e.preventDefault(); startRewind(); }
+  else if (e.code === 'ArrowLeft') { e.preventDefault(); stepBack(); }
+  else if (e.key === 'l' || e.key === 'L') { e.preventDefault(); goLive(); }
+  else if (e.key === 'a' || e.key === 'A') { e.preventDefault(); ack(); }
+  else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); if (S.phase === 'result') startRound(); }
+});
+
+startRound();
+</script>
+</body>
+</html>

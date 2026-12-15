@@ -1,0 +1,2206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAFT QUEST — Interactive Consensus Protocol Game</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+    }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #070b14;
+      color: #e2e8f0;
+      overflow-x: hidden;
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Custom Scrollbar for logs */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+
+    /* Node card glow & transitions */
+    .node-card {
+      transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s ease, border-color 0.25s ease, opacity 0.25s ease;
+    }
+    .node-card:hover {
+      transform: translate(-50%, -50%) scale(1.03);
+    }
+    .node-leader {
+      box-shadow: 0 0 28px rgba(16, 185, 129, 0.28), inset 0 0 12px rgba(16, 185, 129, 0.12);
+    }
+    .node-candidate {
+      box-shadow: 0 0 24px rgba(245, 158, 11, 0.28), inset 0 0 10px rgba(245, 158, 11, 0.12);
+    }
+    .node-follower {
+      box-shadow: 0 8px 20px rgba(2, 6, 23, 0.7);
+    }
+    .node-dead {
+      opacity: 0.55;
+      filter: grayscale(0.75);
+    }
+
+    /* Animated dashed lines for partitioned links */
+    @keyframes dashMove {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+    .link-active {
+      transition: stroke 0.2s ease, stroke-width 0.2s ease;
+    }
+    .link-group:hover .link-hitarea {
+      stroke: rgba(148, 163, 184, 0.25);
+    }
+
+    /* Packet pulse */
+    .packet-el {
+      cursor: pointer;
+      transition: transform 0.1s ease;
+    }
+    .packet-el:hover {
+      filter: brightness(1.3);
+    }
+
+    @keyframes popIn {
+      0% { transform: scale(0.85); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    /* ============================================================
+       TIME MACHINE (rewind / scrub / fork) styling
+       ============================================================ */
+    #arena-container {
+      transition: filter 0.3s ease;
+    }
+    /* Desaturate the world while viewing the past */
+    #arena-container.viewing-past {
+      filter: saturate(0.72) sepia(0.18);
+    }
+    .timeline-marker {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      width: 3px;
+      border-radius: 2px;
+      opacity: 0.9;
+      pointer-events: none;
+    }
+    .marker-start    { background: #475569; }
+    .marker-election { background: #fbbf24; }
+    .marker-commit   { background: #34d399; }
+    .marker-fault    { background: #f43f5e; }
+    .marker-heal     { background: #38bdf8; }
+    .marker-fork     { background: #a78bfa; width: 4px; }
+    #scrub-head {
+      transition: left 0.05s linear, background 0.2s ease;
+    }
+    #scrubber-track.playhead-past #scrub-head {
+      background: #fbbf24;
+      border-color: #fde68a;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-[#070b14] text-slate-200">
+
+  <!-- TOP NAVIGATION & SIMULATION CONTROLS -->
+  <header class="border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md sticky top-0 z-30 px-3 sm:px-5 py-2.5">
+    <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand + Level Selector -->
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-600 flex items-center justify-center shadow-lg shadow-emerald-500/20 font-mono font-bold text-slate-950 text-lg">
+            R
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="font-bold text-sm sm:text-base tracking-tight text-white">RAFT QUEST</h1>
+              <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">Consensus Lab</span>
+            </div>
+            <p class="text-[11px] text-slate-400 hidden sm:block">Distributed Consensus Protocol Simulator — now with a Time Machine</p>
+          </div>
+        </div>
+
+        <!-- Level Tabs -->
+        <nav id="level-tabs" class="flex items-center bg-slate-900/90 p-1 rounded-xl border border-slate-800 gap-1 overflow-x-auto max-w-full">
+          <button data-level="1" class="level-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap">
+            <span class="w-4 h-4 rounded-full bg-slate-800 text-[10px] flex items-center justify-center font-mono">1</span>
+            <span>Leader Election</span>
+          </button>
+          <button data-level="2" class="level-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap">
+            <span class="w-4 h-4 rounded-full bg-slate-800 text-[10px] flex items-center justify-center font-mono">2</span>
+            <span>Log Replication</span>
+          </button>
+          <button data-level="3" class="level-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap">
+            <span class="w-4 h-4 rounded-full bg-slate-800 text-[10px] flex items-center justify-center font-mono">3</span>
+            <span>Split Brain & Partitions</span>
+          </button>
+          <button data-level="4" class="level-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap">
+            <span class="w-4 h-4 rounded-full bg-slate-800 text-[10px] flex items-center justify-center font-mono">∞</span>
+            <span>Sandbox</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Simulation Speed & Audio Controls -->
+      <div class="flex items-center gap-2 ml-auto sm:ml-0">
+        <div class="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1 gap-0.5">
+          <button id="btn-speed-0" data-speed="0" title="Pause Simulation (Space)" class="speed-btn px-2.5 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 hover:text-white transition">
+            ⏸
+          </button>
+          <button id="btn-step" title="Step Forward +0.25s (S or →)" class="px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-amber-500/15 hover:bg-amber-500/25 active:scale-95 text-amber-300 border border-amber-500/35 transition flex items-center gap-1">
+            <span>⏭</span>
+            <span class="hidden md:inline">Step</span>
+            <span class="text-[10px] opacity-80">+0.25s</span>
+          </button>
+          <button id="btn-speed-025" data-speed="0.25" class="speed-btn px-2 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 hover:text-white transition">
+            0.25x
+          </button>
+          <button id="btn-speed-05" data-speed="0.5" class="speed-btn px-2 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 hover:text-white transition">
+            0.5x
+          </button>
+          <button id="btn-speed-1" data-speed="1" class="speed-btn px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition">
+            1x
+          </button>
+          <button id="btn-speed-2" data-speed="2" class="speed-btn px-2 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 hover:text-white transition">
+            2x
+          </button>
+        </div>
+
+        <button id="btn-sound" title="Toggle Protocol Sound Effects" class="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-slate-700 text-xs font-medium text-slate-300 flex items-center gap-1.5 transition">
+          <span id="sound-icon">🔇</span>
+          <span class="hidden md:inline">SFX</span>
+        </button>
+
+        <button id="btn-reset-level" class="px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition">
+          ↺ Reset Level
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- LEFT COLUMN: MISSION GUIDE, CONTROLS & CONCEPT CHEATSHEET (3 cols) -->
+    <section class="lg:col-span-3 flex flex-col gap-3.5">
+
+      <!-- Mission Objective Card -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl relative overflow-hidden">
+        <div class="flex items-center justify-between mb-2">
+          <span id="mission-badge" class="text-[11px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            LEVEL 1 OF 3
+          </span>
+          <span id="cluster-term-badge" class="text-xs font-mono text-slate-400">
+            Max Term: <strong class="text-white">1</strong>
+          </span>
+        </div>
+
+        <h2 id="mission-title" class="text-base sm:text-lg font-bold text-white mb-1.5">
+          Electing a Cluster Leader
+        </h2>
+        <p id="mission-desc" class="text-xs sm:text-[13px] text-slate-300 leading-relaxed mb-3">
+          In Raft, all changes go through a single Leader. If followers don't hear from a leader before their election timer expires, they become Candidates and request votes.
+        </p>
+
+        <!-- Dynamic Objective Checklist -->
+        <div class="bg-slate-950/80 border border-slate-800/90 rounded-xl p-3 space-y-2">
+          <div class="text-[11px] font-mono uppercase tracking-wider text-slate-400 flex items-center justify-between">
+            <span>Mission Objectives</span>
+            <span id="objective-progress-text" class="text-cyan-400 font-semibold">0/2</span>
+          </div>
+          <ul id="objectives-list" class="space-y-2 text-xs">
+            <!-- Populated dynamically -->
+          </ul>
+        </div>
+
+        <!-- Level Complete Banner (Hidden until complete) -->
+        <div id="level-complete-banner" class="hidden mt-3 p-3 rounded-xl bg-gradient-to-r from-emerald-500/20 to-cyan-500/20 border border-emerald-500/40 animate-pop">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
+                <span>🎉</span>
+                <span id="complete-title">Level Complete!</span>
+              </div>
+              <p id="complete-sub" class="text-[11px] text-slate-300 mt-0.5">Consensus achieved safely.</p>
+            </div>
+            <button id="btn-next-level" class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs shadow-lg shadow-emerald-500/20 transition whitespace-nowrap">
+              Next Level →
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Client & Network Command Deck -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-300">Client & Cluster Actions</h3>
+          <span class="text-[11px] text-slate-400 font-mono">Quorum: <strong class="text-emerald-400">3/5</strong></span>
+        </div>
+
+        <!-- Client Write Request -->
+        <div class="space-y-1.5">
+          <label class="text-[11px] text-slate-400 block">Send Client Write Command to Leader:</label>
+          <div class="flex gap-1.5">
+            <input id="client-cmd-input" type="text" value="SET x=1" maxlength="14"
+              class="flex-1 min-w-0 bg-slate-950 border border-slate-700 focus:border-cyan-500 rounded-xl px-2.5 py-1.5 text-xs font-mono text-white outline-none" />
+            <button id="btn-send-cmd" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 active:scale-95 text-slate-950 font-bold text-xs shadow-md shadow-cyan-500/20 transition whitespace-nowrap">
+              Send Write
+            </button>
+          </div>
+          <div class="flex flex-wrap gap-1 pt-1">
+            <button data-preset="SET x=42" class="preset-cmd-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-slate-300 border border-slate-700">SET x=42</button>
+            <button data-preset="ADD y=10" class="preset-cmd-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-slate-300 border border-slate-700">ADD y=10</button>
+            <button data-preset="DEL key" class="preset-cmd-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono text-slate-300 border border-slate-700">DEL key</button>
+          </div>
+        </div>
+
+        <hr class="border-slate-800" />
+
+        <!-- Quick Chaos / Scenario Tools -->
+        <div class="space-y-2">
+          <div class="text-[11px] text-slate-400">Network & Fault Injection:</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-split-vote" class="px-2.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[11px] font-semibold transition text-left flex items-center gap-1.5">
+              <span>⚡</span>
+              <span>Trigger Split Vote</span>
+            </button>
+            <button id="btn-partition-majority" class="px-2.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[11px] font-semibold transition text-left flex items-center gap-1.5">
+              <span>✂️</span>
+              <span>Isolate 2 vs 3</span>
+            </button>
+            <button id="btn-heal-all" class="px-2.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition text-left flex items-center gap-1.5">
+              <span>🔗</span>
+              <span>Heal All Links</span>
+            </button>
+            <button id="btn-revive-all" class="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-semibold transition text-left flex items-center gap-1.5">
+              <span>💚</span>
+              <span>Revive All Nodes</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Protocol Rules Reference -->
+      <div class="bg-slate-900/70 border border-slate-800/80 rounded-2xl p-3.5 text-xs space-y-2">
+        <div class="font-mono font-bold text-[11px] uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
+          <span>📘</span>
+          <span>Raft Core Rules</span>
+        </div>
+        <div class="space-y-1.5 text-[11px] text-slate-300 leading-snug">
+          <p><strong class="text-white">1. Quorum (Majority):</strong> A 5-node cluster needs <span class="text-emerald-400 font-mono">3</span> nodes to elect a leader or commit a log entry.</p>
+          <p><strong class="text-white">2. Terms:</strong> Logical clocks. If any node sees a higher Term, it immediately reverts to <span class="text-sky-400">Follower</span>.</p>
+          <p><strong class="text-white">3. Log Matching:</strong> Entries are <span class="text-amber-300">Uncommitted</span> until replicated to a majority, then become <span class="text-emerald-400">Committed</span>.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- CENTER COLUMN: INTERACTIVE CLUSTER TOPOLOGY CANVAS (6 cols) -->
+    <section class="lg:col-span-6 flex flex-col gap-3">
+      <!-- Legend & Interactive Hint Bar -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="flex items-center gap-1.5 font-medium text-slate-300">
+            <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span> Follower
+          </span>
+          <span class="flex items-center gap-1.5 font-medium text-amber-300">
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Candidate
+          </span>
+          <span class="flex items-center gap-1.5 font-medium text-emerald-300">
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span> Leader
+          </span>
+          <span class="flex items-center gap-1.5 font-medium text-rose-400">
+            <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Offline / Cut
+          </span>
+        </div>
+        <div class="text-slate-400 font-mono text-[10px]">
+          💡 Click any <span class="text-slate-200 underline decoration-dotted">network line</span> to cut/heal • Click a <span class="text-amber-300 underline decoration-dotted">flying packet</span> to drop it!
+        </div>
+      </div>
+
+      <!-- Main Visual Topology Arena -->
+      <div id="arena-container" class="relative w-full h-[540px] sm:h-[600px] bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl">
+        <!-- Subtle Radial Grid Background -->
+        <div class="absolute inset-0 opacity-25 pointer-events-none"
+             style="background-image: radial-gradient(#334155 1px, transparent 1px); background-size: 24px 24px;">
+        </div>
+        <div class="absolute inset-0 bg-gradient-to-b from-cyan-950/10 via-transparent to-emerald-950/10 pointer-events-none"></div>
+
+        <!-- Rewind watermark -->
+        <div id="rewind-watermark" class="hidden absolute top-3 right-3 z-30 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono font-bold text-[11px] tracking-widest pointer-events-none animate-pulse">
+          ◀◀ REWINDING
+        </div>
+
+        <!-- Center Cluster Status Hub -->
+        <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-10 text-center">
+          <div id="center-status-pill" class="px-3 py-1.5 rounded-full bg-slate-900/90 border border-slate-700/80 backdrop-blur-md shadow-lg">
+            <div class="text-[10px] font-mono uppercase tracking-widest text-slate-400">Cluster State</div>
+            <div id="center-leader-label" class="text-xs font-bold text-amber-400">No Leader (Electing)</div>
+          </div>
+        </div>
+
+        <!-- SVG Layer for Network Links & Animated Packets -->
+        <svg id="network-svg" class="absolute inset-0 w-full h-full z-10" preserveAspectRatio="none">
+          <defs>
+            <filter id="glow-packet" x="-30%" y="-30%" width="160%" height="160%">
+              <feGaussianBlur stdDeviation="2.5" result="blur" />
+              <feComposite in="SourceGraphic" in2="blur" operator="over" />
+            </filter>
+          </defs>
+          <g id="links-layer"></g>
+          <g id="packets-layer"></g>
+        </svg>
+
+        <!-- HTML Layer for Interactive Server Nodes -->
+        <div id="nodes-layer" class="absolute inset-0 z-20 pointer-events-none">
+          <!-- 5 Server Cards injected by JS -->
+        </div>
+
+        <!-- Floating Toast Feedback inside Arena -->
+        <div id="arena-toast" class="pointer-events-none opacity-0 transition-opacity duration-300 absolute bottom-3 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-slate-900/95 border border-cyan-500/40 text-xs font-medium text-cyan-200 shadow-xl whitespace-nowrap">
+          Packet dropped!
+        </div>
+      </div>
+
+      <!-- ⏳ TIME MACHINE: REWIND / SCRUB TIMELINE -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 shadow-xl">
+        <div class="flex items-center gap-2 mb-2">
+          <span class="text-[10px] font-mono uppercase tracking-widest text-slate-400">⏳ Time Machine</span>
+          <span id="time-mode-badge" class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">LIVE</span>
+          <span id="time-label" class="ml-auto font-mono text-[11px] text-slate-400">t = 0.0s</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btn-rewind" title="Toggle rewind (R)" class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-bold font-mono transition">
+            ◀◀ Rewind
+          </button>
+          <div id="scrubber-track" class="relative flex-1 h-6 bg-slate-950/80 border border-slate-800 rounded-full">
+            <div id="marker-layer" class="absolute inset-y-0 left-0 right-0 pointer-events-none"></div>
+            <div id="scrub-fill" class="absolute left-0 top-1/2 -translate-y-1/2 h-1.5 rounded-full pointer-events-none bg-gradient-to-r from-cyan-500/70 to-cyan-400" style="width:0%"></div>
+            <div id="scrub-head" class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white shadow pointer-events-none border-2 border-cyan-300" style="left:0%"></div>
+            <input id="scrub" type="range" min="0" max="0" value="0" step="1" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+          </div>
+          <button id="btn-live" title="Jump back to the live present" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold font-mono transition">
+            ⏭ Live
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[9px] font-mono text-slate-500">
+          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-amber-400"></span>election</span>
+          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-emerald-400"></span>commit</span>
+          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-rose-500"></span>fault</span>
+          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-sky-400"></span>heal</span>
+          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-purple-400"></span>fork</span>
+          <span class="ml-auto hidden sm:inline">drag to scrub · R = rewind · ← step back · act while rewound = fork a new timeline</span>
+        </div>
+      </div>
+
+      <!-- Packet Type Legend Footer -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1.5 flex items-center gap-2">
+          <span class="w-3 h-3 rounded-full bg-amber-400 shrink-0 shadow shadow-amber-400/50"></span>
+          <div class="truncate">
+            <div class="font-mono font-semibold text-amber-300 text-[10px]">RequestVote</div>
+            <div class="text-[10px] text-slate-400 truncate">Candidate asks for vote</div>
+          </div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1.5 flex items-center gap-2">
+          <span class="w-3 h-3 rounded-full bg-purple-400 shrink-0 shadow shadow-purple-400/50"></span>
+          <div class="truncate">
+            <div class="font-mono font-semibold text-purple-300 text-[10px]">VoteResponse</div>
+            <div class="text-[10px] text-slate-400 truncate">Granted or Denied</div>
+          </div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1.5 flex items-center gap-2">
+          <span class="w-3 h-3 rounded-full bg-emerald-400 shrink-0 shadow shadow-emerald-400/50"></span>
+          <div class="truncate">
+            <div class="font-mono font-semibold text-emerald-300 text-[10px]">AppendEntries</div>
+            <div class="text-[10px] text-slate-400 truncate">Heartbeat & Log Sync</div>
+          </div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1.5 flex items-center gap-2">
+          <span class="w-3 h-3 rounded-full bg-cyan-400 shrink-0 shadow shadow-cyan-400/50"></span>
+          <div class="truncate">
+            <div class="font-mono font-semibold text-cyan-300 text-[10px]">AppendAck</div>
+            <div class="text-[10px] text-slate-400 truncate">Confirms replication</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: REPLICATED STATE MACHINE & LIVE EVENT INSPECTOR (3 cols) -->
+    <section class="lg:col-span-3 flex flex-col gap-3.5">
+
+      <!-- Replicated State Machine (Committed Key-Value Store) -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+            <span>🗄️</span>
+            <span>Committed State Machine</span>
+          </h3>
+          <span id="commit-count-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+            0 Committed
+          </span>
+        </div>
+        <p class="text-[11px] text-slate-400 mb-2.5">
+          Once a log entry reaches a <strong class="text-slate-200">majority (3/5)</strong>, it is safely committed and applied across the cluster:
+        </p>
+
+        <div id="state-machine-entries" class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 min-h-[84px] max-h-[140px] overflow-y-auto space-y-1.5 font-mono text-xs">
+          <div class="text-slate-500 text-[11px] italic text-center py-3">No committed entries yet.</div>
+        </div>
+      </div>
+
+      <!-- Live Raft Protocol Event Log -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl flex-1 flex flex-col min-h-[280px] max-h-[470px]">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+            <span>📡</span>
+            <span>Live Protocol Inspector</span>
+          </h3>
+          <button id="btn-clear-logs" class="text-[11px] font-mono text-slate-400 hover:text-white transition">
+            Clear
+          </button>
+        </div>
+
+        <div id="event-log-list" class="flex-1 overflow-y-auto space-y-1.5 pr-1 font-mono text-[11px]">
+          <!-- Events appended here -->
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <script>
+    /**
+     * RAFT QUEST — Interactive Consensus Protocol Simulator & Game
+     * Implements faithful Raft state transitions:
+     * - Randomized election timeouts & term increments
+     * - RequestVote RPC with log up-to-date check (lastLogTerm, lastLogIndex)
+     * - Split vote resolution via randomized timers
+     * - AppendEntries RPC (heartbeats + log replication + consistency checks)
+     * - Quorum commit advancement (commitIndex advances when replicated on majority in currentTerm)
+     * - Network partitions (per-link bidirectional cuts) & node crash/recovery
+     *
+     * TIME MACHINE (added):
+     * - Snapshot-based history (every 0.25s of sim time, ~2.5 min ring buffer)
+     * - Rewind (R / ◀◀ button): plays history backwards at 3x
+     * - Scrub: drag the timeline to any recorded moment
+     * - Step back: ArrowLeft (mirror of ArrowRight/S stepping forward)
+     * - FORK: performing any action while viewing the past truncates the
+     *   discarded future and continues from the viewed moment — replay the
+     *   same cluster state and change one thing (counterfactual testing).
+     *   The purple tick on the timeline marks where timelines diverged.
+     *
+     * NOTE ON DETERMINISM: this game rewinds via SNAPSHOTS because its RNG
+     * (election timeouts) is unseeded Math.random(). The real Kintsugi
+     * simulator must NOT do this — it rewinds via seed + event replay,
+     * because replay must be byte-identical. Two different answers to the
+     * same problem, chosen for different requirements.
+     */
+
+    // =========================================================================
+    // 1. SOUND SYNTHESIZER (Web Audio API — zero external assets)
+    // =========================================================================
+    class SoundFX {
+      constructor() {
+        this.enabled = false;
+        this.ctx = null;
+      }
+      toggle() {
+        this.enabled = !this.enabled;
+        if (this.enabled && !this.ctx) {
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (this.enabled && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+        return this.enabled;
+      }
+      play(type) {
+        if (!this.enabled || !this.ctx) return;
+        try {
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+
+          if (type === 'vote') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(520, now);
+            osc.frequency.exponentialRampToValueAtTime(680, now + 0.08);
+            gain.gain.setValueAtTime(0.05, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+            osc.start(now);
+            osc.stop(now + 0.09);
+          } else if (type === 'leader') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(440, now);
+            osc.frequency.setValueAtTime(554.37, now + 0.08);
+            osc.frequency.setValueAtTime(659.25, now + 0.16);
+            gain.gain.setValueAtTime(0.09, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+            osc.start(now);
+            osc.stop(now + 0.36);
+          } else if (type === 'commit') {
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(587.33, now);
+            osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
+            gain.gain.setValueAtTime(0.08, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            osc.start(now);
+            osc.stop(now + 0.17);
+          } else if (type === 'cut') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(220, now);
+            osc.frequency.exponentialRampToValueAtTime(110, now + 0.12);
+            gain.gain.setValueAtTime(0.06, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+            osc.start(now);
+            osc.stop(now + 0.14);
+          } else if (type === 'win') {
+            const notes = [523.25, 659.25, 783.99, 1046.5];
+            notes.forEach((freq, idx) => {
+              const o = this.ctx.createOscillator();
+              const g = this.ctx.createGain();
+              o.type = 'triangle';
+              o.connect(g);
+              g.connect(this.ctx.destination);
+              o.frequency.setValueAtTime(freq, now + idx * 0.09);
+              g.gain.setValueAtTime(0.08, now + idx * 0.09);
+              g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.25);
+              o.start(now + idx * 0.09);
+              o.stop(now + idx * 0.09 + 0.26);
+            });
+          }
+        } catch (e) {
+          // Ignore audio context autoplay restrictions
+        }
+      }
+    }
+    const sfx = new SoundFX();
+
+    // =========================================================================
+    // 2. LEVEL & MISSION DEFINITIONS
+    // =========================================================================
+    const LEVELS = {
+      1: {
+        badge: 'LEVEL 1 OF 3',
+        title: 'Leader Election & Split Votes',
+        desc: 'Nodes start as Followers with randomized election timers. Watch a node time out, become a Candidate, and win a majority (3/5) of votes—or trigger a Split Vote to see how Raft recovers!',
+        objectives: [
+          {
+            id: 'elect_first',
+            text: 'Elect any node as Leader (needs 3/5 votes)',
+            check: (state) => state.stats.leadersElected >= 1
+          },
+          {
+            id: 'split_or_term3',
+            text: 'Trigger a Split Vote (or force a timeout) & elect a new Leader in Term ≥ 3',
+            check: (state) => state.nodes.some(n => n.alive && n.role === 'Leader' && n.term >= 3)
+          }
+        ],
+        completeTitle: 'Election Mastered!',
+        completeSub: 'You saw how Terms and Quorum prevent dual leaders.'
+      },
+      2: {
+        badge: 'LEVEL 2 OF 3',
+        title: 'Log Replication & Quorum Commit',
+        desc: 'Clients send writes to the Leader. The Leader appends the entry to its log and broadcasts AppendEntries. Once a majority (3/5) acknowledges, the entry commits!',
+        objectives: [
+          {
+            id: 'commit_one',
+            text: 'Send a client write command & commit 1 entry across the cluster',
+            check: (state) => state.stats.maxCommitIndex >= 1
+          },
+          {
+            id: 'commit_three_fault',
+            text: 'Kill 1 node (using its power button), then commit at least 3 total entries',
+            check: (state) => state.nodes.filter(n => !n.alive).length >= 1 && state.stats.maxCommitIndex >= 3
+          }
+        ],
+        completeTitle: 'Consensus Achieved!',
+        completeSub: 'Raft keeps committing writes even when minority nodes fail.'
+      },
+      3: {
+        badge: 'LEVEL 3 OF 3',
+        title: 'Network Partitions (Split Brain)',
+        desc: 'Click network links (or use "Isolate 2 vs 3") to split the cluster into a minority (2 nodes) and majority (3 nodes). Observe how only the majority partition can elect a Leader and commit writes!',
+        objectives: [
+          {
+            id: 'create_partition_elect',
+            text: 'Partition the cluster so a new Leader is elected in the 3-node majority',
+            check: (state) => state.stats.partitionLeaderElected
+          },
+          {
+            id: 'commit_in_majority',
+            text: 'Commit a write in the majority partition, then heal all links so the old Leader steps down',
+            check: (state) => state.stats.healedAfterPartitionCommit
+          }
+        ],
+        completeTitle: 'Split Brain Conquered!',
+        completeSub: 'Higher Terms and Quorum safety prevented data divergence.'
+      },
+      4: {
+        badge: 'FREE PLAY SANDBOX',
+        title: 'Distributed Consensus Sandbox',
+        desc: 'Experiment freely! Kill or revive servers, sever individual network links, drop in-flight RPC packets, trigger split votes, rewind time and fork timelines, and inspect how Raft self-heals.',
+        objectives: [
+          {
+            id: 'sandbox_explore',
+            text: 'All controls unlocked — experiment with partitions, crashes, log replication & the Time Machine',
+            check: () => false
+          }
+        ],
+        completeTitle: 'Sandbox Active',
+        completeSub: ''
+      }
+    };
+
+    // =========================================================================
+    // 3. CORE SIMULATION STATE
+    // =========================================================================
+    const NODE_COUNT = 5;
+    const QUORUM = 3;
+    const HEARTBEAT_INTERVAL = 1.4; // seconds at 1x speed
+    const PACKET_TRAVEL_TIME = 0.85; // seconds at 1x speed
+
+    const state = {
+      level: 1,
+      speed: 1,
+      simTime: 0,
+      nodes: [],
+      partitions: new Set(), // stores "minId-maxId" for severed links
+      packets: [],
+      packetIdCounter: 1,
+      nextCmdCounter: 1,
+      levelCompleted: false,
+      stats: {
+        leadersElected: 0,
+        maxCommitIndex: 0,
+        partitionDetected: false,
+        partitionLeaderElected: false,
+        committedDuringPartition: false,
+        healedAfterPartitionCommit: false
+      }
+    };
+
+    // ----- Time Machine state (see section 10) -----
+    const HISTORY = {
+      snapshots: [],      // ring buffer of serialized states, ordered by simTime
+      markers: [],        // [{t, kind, label}] timeline ticks
+      cursor: -1,         // -1 = live; otherwise index into snapshots being viewed
+      rewinding: false,   // auto-play history backwards
+      lastSnapT: -1,
+      snapInterval: 0.25, // sim-seconds between snapshots
+      maxSnapshots: 600,  // ~2.5 minutes of sim history
+    };
+    const REWIND_SPEED = 3; // history replays backwards at 3x sim speed
+
+    // =========================================================================
+    // 4. INITIALIZATION & LEVEL SETUP
+    // =========================================================================
+    function createNode(id, index) {
+      return {
+        id, // 'S1'..'S5'
+        index, // 0..4
+        role: 'Follower', // 'Follower' | 'Candidate' | 'Leader'
+        term: 1,
+        votedFor: null,
+        votesReceived: new Set(),
+        alive: true,
+        // Log entries: 1-indexed conceptually; stored as array [{ term, command }]
+        log: [],
+        commitIndex: 0,
+        // Leader state (indexed by peer id)
+        nextIndex: {},
+        matchIndex: {},
+        // Timers (in simulation seconds)
+        electionTimeout: randomElectionTimeout(),
+        electionElapsed: Math.random() * 1.4, // stagger initial timers
+        heartbeatElapsed: 0
+      };
+    }
+
+    function randomElectionTimeout() {
+      return 3.2 + Math.random() * 2.6; // 3.2s to 5.8s
+    }
+
+    function linkKey(idA, idB) {
+      return idA < idB ? `${idA}-${idB}` : `${idB}-${idA}`;
+    }
+
+    function isLinkCut(idA, idB) {
+      return state.partitions.has(linkKey(idA, idB));
+    }
+
+    function initLevel(levelNum) {
+      state.level = levelNum;
+      state.simTime = 0;
+      state.packets = [];
+      state.partitions.clear();
+      state.levelCompleted = false;
+      state.nextCmdCounter = 1;
+      state.stats = {
+        leadersElected: 0,
+        maxCommitIndex: 0,
+        partitionDetected: false,
+        partitionLeaderElected: false,
+        committedDuringPartition: false,
+        healedAfterPartitionCommit: false
+      };
+
+      // Reset the Time Machine — history never crosses a level change
+      HISTORY.snapshots = [];
+      HISTORY.markers = [];
+      HISTORY.cursor = -1;
+      HISTORY.rewinding = false;
+      HISTORY.lastSnapT = -1;
+
+      // Create 5 nodes
+      state.nodes = [];
+      for (let i = 0; i < NODE_COUNT; i++) {
+        state.nodes.push(createNode(`S${i + 1}`, i));
+      }
+
+      // Level-specific starting setups for immediate engagement
+      if (levelNum === 1) {
+        // Stagger so S1 times out quickly (~1.2s) for immediate action
+        state.nodes[0].electionTimeout = 2.6;
+        state.nodes[0].electionElapsed = 1.4;
+      } else if (levelNum === 2 || levelNum === 3) {
+        // Start with S1 already established as Leader in Term 1 so player can immediately test writes/partitions
+        const leader = state.nodes[0];
+        leader.role = 'Leader';
+        leader.term = 1;
+        leader.votedFor = 'S1';
+        state.nodes.forEach(n => {
+          n.term = 1;
+          if (n.id !== leader.id) {
+            n.votedFor = 'S1';
+            n.electionElapsed = 0;
+          }
+          leader.nextIndex[n.id] = 1;
+          leader.matchIndex[n.id] = 0;
+        });
+        if (levelNum === 3) {
+          // Seed 1 initial committed entry so player can see log consistency in action
+          const initEntry = { term: 1, command: 'INIT=0' };
+          state.nodes.forEach(n => {
+            n.log.push({ ...initEntry });
+            n.commitIndex = 1;
+            leader.nextIndex[n.id] = 2;
+            leader.matchIndex[n.id] = 1;
+          });
+          state.nextCmdCounter = 1;
+        }
+      }
+
+      clearEventLog();
+      logEvent(`Initialized Level ${levelNum}: ${LEVELS[levelNum].title}`, 'system');
+      if (levelNum === 2) {
+        logEvent(`[Term 1] S1 is Leader. Send a write command to replicate logs!`, 'leader');
+      } else if (levelNum === 3) {
+        logEvent(`[Term 1] S1 is Leader with 1 committed entry. Try isolating S1 & S2 from S3, S4, S5!`, 'leader');
+      }
+      logEvent('⏳ Time Machine armed: R to rewind, ← to step back, drag the timeline to scrub', 'system');
+      addMarker('start', 'level start');
+
+      renderArenaStructure();
+      updateMissionUI();
+      updateDynamicUI();
+    }
+
+    // =========================================================================
+    // 5. RAFT PROTOCOL ENGINE
+    // =========================================================================
+    function getNode(id) {
+      return state.nodes.find(n => n.id === id);
+    }
+
+    function stepDownToFollower(node, newTerm, reason = '') {
+      const wasLeaderOrCandidate = node.role !== 'Follower';
+      node.role = 'Follower';
+      node.term = newTerm;
+      node.votedFor = null;
+      node.votesReceived.clear();
+      node.electionElapsed = 0;
+      node.electionTimeout = randomElectionTimeout();
+      if (wasLeaderOrCandidate && reason) {
+        logEvent(`[Term ${newTerm}] ${node.id} stepped down to Follower (${reason})`, 'info');
+      }
+    }
+
+    function startElection(node) {
+      if (!node.alive) return;
+      node.role = 'Candidate';
+      node.term += 1;
+      node.votedFor = node.id;
+      node.votesReceived = new Set([node.id]);
+      node.electionElapsed = 0;
+      node.electionTimeout = randomElectionTimeout();
+
+      sfx.play('vote');
+      logEvent(`[Term ${node.term}] ${node.id} timed out → Candidate (1/${NODE_COUNT} votes)`, 'candidate');
+
+      const lastLogIndex = node.log.length;
+      const lastLogTerm = lastLogIndex > 0 ? node.log[lastLogIndex - 1].term : 0;
+
+      // Broadcast RequestVote to all peers
+      state.nodes.forEach(peer => {
+        if (peer.id === node.id) return;
+        sendPacket({
+          type: 'RequestVote',
+          from: node.id,
+          to: peer.id,
+          term: node.term,
+          lastLogIndex,
+          lastLogTerm
+        });
+      });
+    }
+
+    function becomeLeader(node) {
+      if (!node.alive || node.role !== 'Candidate') return;
+      node.role = 'Leader';
+      node.heartbeatElapsed = 0;
+      state.stats.leadersElected += 1;
+
+      // Check Level 3 partition condition: Leader elected while partitions exist
+      if (state.partitions.size > 0) {
+        state.stats.partitionLeaderElected = true;
+      }
+
+      // Initialize leader volatile state
+      state.nodes.forEach(peer => {
+        node.nextIndex[peer.id] = node.log.length + 1;
+        node.matchIndex[peer.id] = peer.id === node.id ? node.log.length : 0;
+      });
+
+      sfx.play('leader');
+      logEvent(`[Term ${node.term}] ★ ${node.id} won majority (${node.votesReceived.size}/${NODE_COUNT}) → LEADER!`, 'leader');
+      addMarker('election', `${node.id} leader T${node.term}`);
+
+      // Immediately broadcast initial empty AppendEntries (heartbeat) to assert authority
+      broadcastAppendEntries(node);
+    }
+
+    function broadcastAppendEntries(leader) {
+      if (!leader.alive || leader.role !== 'Leader') return;
+      leader.heartbeatElapsed = 0;
+
+      state.nodes.forEach(peer => {
+        if (peer.id === leader.id) return;
+        const nextIdx = leader.nextIndex[peer.id] || (leader.log.length + 1);
+        const prevLogIndex = nextIdx - 1;
+        const prevLogTerm = prevLogIndex > 0 && leader.log[prevLogIndex - 1]
+          ? leader.log[prevLogIndex - 1].term
+          : 0;
+        const entries = leader.log.slice(prevLogIndex).map(e => ({ ...e }));
+
+        sendPacket({
+          type: 'AppendEntries',
+          from: leader.id,
+          to: peer.id,
+          term: leader.term,
+          prevLogIndex,
+          prevLogTerm,
+          entries,
+          leaderCommit: leader.commitIndex
+        });
+      });
+    }
+
+    function sendPacket(pkt) {
+      // Check if network link is cut right at send time
+      if (isLinkCut(pkt.from, pkt.to)) {
+        return; // Silently dropped by network partition
+      }
+      state.packets.push({
+        id: state.packetIdCounter++,
+        progress: 0, // 0 -> 1
+        ...pkt
+      });
+    }
+
+    function deliverPacket(pkt) {
+      const receiver = getNode(pkt.to);
+      if (!receiver || !receiver.alive) return;
+      // Also check if link was severed mid-flight
+      if (isLinkCut(pkt.from, pkt.to)) return;
+
+      // Rule for ALL servers: If RPC term > currentTerm, update term & convert to Follower
+      if (pkt.term > receiver.term) {
+        stepDownToFollower(receiver, pkt.term, `saw higher Term ${pkt.term} from ${pkt.from}`);
+      }
+
+      if (pkt.type === 'RequestVote') {
+        handleRequestVote(receiver, pkt);
+      } else if (pkt.type === 'VoteResponse') {
+        handleVoteResponse(receiver, pkt);
+      } else if (pkt.type === 'AppendEntries') {
+        handleAppendEntries(receiver, pkt);
+      } else if (pkt.type === 'AppendAck') {
+        handleAppendAck(receiver, pkt);
+      }
+    }
+
+    function handleRequestVote(node, pkt) {
+      if (pkt.term < node.term) {
+        sendPacket({
+          type: 'VoteResponse',
+          from: node.id,
+          to: pkt.from,
+          term: node.term,
+          voteGranted: false
+        });
+        return;
+      }
+
+      // Check Raft Log Completeness Rule (Election Restriction)
+      const myLastIndex = node.log.length;
+      const myLastTerm = myLastIndex > 0 ? node.log[myLastIndex - 1].term : 0;
+      const candidateLogUpToDate =
+        pkt.lastLogTerm > myLastTerm ||
+        (pkt.lastLogTerm === myLastTerm && pkt.lastLogIndex >= myLastIndex);
+
+      const canVote = (node.votedFor === null || node.votedFor === pkt.from) && candidateLogUpToDate;
+
+      if (canVote) {
+        node.votedFor = pkt.from;
+        node.electionElapsed = 0; // Reset timer when granting vote
+        sendPacket({
+          type: 'VoteResponse',
+          from: node.id,
+          to: pkt.from,
+          term: node.term,
+          voteGranted: true
+        });
+      } else {
+        sendPacket({
+          type: 'VoteResponse',
+          from: node.id,
+          to: pkt.from,
+          term: node.term,
+          voteGranted: false
+        });
+      }
+    }
+
+    function handleVoteResponse(node, pkt) {
+      if (node.role !== 'Candidate' || pkt.term !== node.term) return;
+      if (pkt.voteGranted) {
+        node.votesReceived.add(pkt.from);
+        if (node.votesReceived.size >= QUORUM) {
+          becomeLeader(node);
+        }
+      }
+    }
+
+    function handleAppendEntries(node, pkt) {
+      if (pkt.term < node.term) {
+        sendPacket({
+          type: 'AppendAck',
+          from: node.id,
+          to: pkt.from,
+          term: node.term,
+          success: false,
+          matchIndex: 0
+        });
+        return;
+      }
+
+      // Valid leader heartbeat/replication in current term
+      if (node.role !== 'Follower') {
+        stepDownToFollower(node, pkt.term, `recognized Leader ${pkt.from}`);
+      }
+      node.electionElapsed = 0;
+
+      // Consistency Check: Does follower have an entry at prevLogIndex with prevLogTerm?
+      if (pkt.prevLogIndex > 0) {
+        const localEntry = node.log[pkt.prevLogIndex - 1];
+        if (!localEntry || localEntry.term !== pkt.prevLogTerm) {
+          sendPacket({
+            type: 'AppendAck',
+            from: node.id,
+            to: pkt.from,
+            term: node.term,
+            success: false,
+            matchIndex: 0
+          });
+          return;
+        }
+      }
+
+      // Append any new entries & truncate conflicting uncommitted entries
+      let insertIdx = pkt.prevLogIndex;
+      for (const entry of pkt.entries) {
+        const existing = node.log[insertIdx];
+        if (existing && existing.term !== entry.term) {
+          // Conflict! Delete existing entry and all that follow it
+          node.log = node.log.slice(0, insertIdx);
+        }
+        if (!node.log[insertIdx]) {
+          node.log.push({ ...entry });
+        }
+        insertIdx++;
+      }
+
+      // Advance follower commitIndex
+      if (pkt.leaderCommit > node.commitIndex) {
+        node.commitIndex = Math.min(pkt.leaderCommit, node.log.length);
+      }
+
+      sendPacket({
+        type: 'AppendAck',
+        from: node.id,
+        to: pkt.from,
+        term: node.term,
+        success: true,
+        matchIndex: node.log.length
+      });
+    }
+
+    function handleAppendAck(leader, pkt) {
+      if (leader.role !== 'Leader' || pkt.term !== leader.term) return;
+
+      if (pkt.success) {
+        leader.matchIndex[pkt.from] = Math.max(leader.matchIndex[pkt.from] || 0, pkt.matchIndex);
+        leader.nextIndex[pkt.from] = leader.matchIndex[pkt.from] + 1;
+        advanceLeaderCommitIndex(leader);
+      } else {
+        // Decrement nextIndex and retry on next AppendEntries
+        leader.nextIndex[pkt.from] = Math.max(1, (leader.nextIndex[pkt.from] || 1) - 1);
+      }
+    }
+
+    function advanceLeaderCommitIndex(leader) {
+      // Find highest N > commitIndex such that a majority of matchIndex[i] >= N and log[N].term == currentTerm
+      for (let n = leader.log.length; n > leader.commitIndex; n--) {
+        if (leader.log[n - 1].term !== leader.term) continue;
+        let count = 1; // Leader itself
+        state.nodes.forEach(peer => {
+          if (peer.id !== leader.id && peer.alive && (leader.matchIndex[peer.id] || 0) >= n) {
+            count++;
+          }
+        });
+        if (count >= QUORUM) {
+          leader.commitIndex = n;
+          state.stats.maxCommitIndex = Math.max(state.stats.maxCommitIndex, n);
+          if (state.partitions.size > 0) {
+            state.stats.committedDuringPartition = true;
+          }
+          sfx.play('commit');
+          const entry = leader.log[n - 1];
+          logEvent(`[Term ${leader.term}] ✓ Quorum (${count}/${NODE_COUNT}) committed #${n}: ${entry.command}`, 'commit');
+          addMarker('commit', `commit #${n}`);
+          // Immediately notify followers of new commitIndex
+          broadcastAppendEntries(leader);
+          break;
+        }
+      }
+    }
+
+    // =========================================================================
+    // 6. USER INTERACTIONS & SCENARIO ACTIONS
+    // (All mutating actions call ensureLive() first: acting while viewing the
+    //  past FORKS the timeline — the viewed moment becomes the new present.)
+    // =========================================================================
+    function handleClientCommand(cmdStr) {
+      ensureLive();
+      const cleanCmd = (cmdStr || '').trim();
+      if (!cleanCmd) return;
+
+      // Find active leaders (in a partition there might briefly be an isolated old leader and a new majority leader)
+      const aliveLeaders = state.nodes.filter(n => n.alive && n.role === 'Leader');
+      if (aliveLeaders.length === 0) {
+        showArenaToast('⚠️ No active Leader! Wait for election or force a timeout.');
+        logEvent(`Client write "${cleanCmd}" rejected — no Leader available`, 'warn');
+        return;
+      }
+
+      // Prefer the leader in the highest term (the true majority leader if partitioned)
+      aliveLeaders.sort((a, b) => b.term - a.term);
+      const targetLeader = aliveLeaders[0];
+
+      targetLeader.log.push({ term: targetLeader.term, command: cleanCmd });
+      targetLeader.matchIndex[targetLeader.id] = targetLeader.log.length;
+      targetLeader.nextIndex[targetLeader.id] = targetLeader.log.length + 1;
+
+      logEvent(`[Term ${targetLeader.term}] Client → ${targetLeader.id}: appended "${cleanCmd}" (index #${targetLeader.log.length})`, 'client');
+      broadcastAppendEntries(targetLeader);
+
+      // Auto-increment default command helper
+      state.nextCmdCounter += 1;
+      const input = document.getElementById('client-cmd-input');
+      if (/^SET x=\d+$/.test(cleanCmd)) {
+        input.value = `SET x=${state.nextCmdCounter}`;
+      }
+      updateDynamicUI();
+    }
+
+    function toggleNodePower(nodeId) {
+      ensureLive();
+      const node = getNode(nodeId);
+      if (!node) return;
+      node.alive = !node.alive;
+      if (!node.alive) {
+        sfx.play('cut');
+        logEvent(`[Term ${node.term}] ✖ Server ${node.id} crashed / went offline`, 'danger');
+        addMarker('fault', `${node.id} down`);
+      } else {
+        // When a node recovers, it restarts as a Follower with reset election timer
+        node.role = 'Follower';
+        node.votedFor = null;
+        node.votesReceived.clear();
+        node.electionElapsed = 0;
+        node.electionTimeout = randomElectionTimeout();
+        logEvent(`[Term ${node.term}] ✔ Server ${node.id} restarted as Follower`, 'info');
+        addMarker('heal', `${node.id} back`);
+      }
+      updateDynamicUI();
+    }
+
+    function forceNodeTimeout(nodeId) {
+      ensureLive();
+      const node = getNode(nodeId);
+      if (!node || !node.alive) return;
+      startElection(node);
+      updateDynamicUI();
+    }
+
+    function toggleLinkPartition(idA, idB) {
+      ensureLive();
+      const key = linkKey(idA, idB);
+      if (state.partitions.has(key)) {
+        state.partitions.delete(key);
+        logEvent(`🔗 Network link ${idA} ↔ ${idB} healed`, 'info');
+        addMarker('heal', `heal ${idA}-${idB}`);
+        checkPartitionHealedMilestone();
+      } else {
+        state.partitions.add(key);
+        state.stats.partitionDetected = true;
+        sfx.play('cut');
+        logEvent(`✂️ Network link ${idA} ✕ ${idB} severed!`, 'danger');
+        addMarker('fault', `cut ${idA}-${idB}`);
+      }
+      updateLinksVisual();
+    }
+
+    function triggerSplitVoteScenario() {
+      ensureLive();
+      // Pick two alive followers (or nodes) to time out simultaneously in the next term
+      const alive = state.nodes.filter(n => n.alive);
+      if (alive.length < 2) {
+        showArenaToast('Need at least 2 online nodes for a split vote!');
+        return;
+      }
+      const maxTerm = Math.max(...state.nodes.map(n => n.term));
+      const n1 = alive[0];
+      const n2 = alive[1];
+      // Sync their terms so both start an election in maxTerm + 1 simultaneously
+      n1.term = maxTerm;
+      n2.term = maxTerm;
+      logEvent(`⚡ Simulating simultaneous timeout on ${n1.id} & ${n2.id} (Split Vote)!`, 'candidate');
+      startElection(n1);
+      startElection(n2);
+      showArenaToast(`⚡ Split Vote triggered between ${n1.id} & ${n2.id}!`);
+      updateDynamicUI();
+    }
+
+    function triggerMinorityMajorityPartition() {
+      ensureLive();
+      state.partitions.clear();
+      // Isolate Group A = [S1, S2] from Group B = [S3, S4, S5]
+      const groupA = ['S1', 'S2'];
+      const groupB = ['S3', 'S4', 'S5'];
+      groupA.forEach(a => {
+        groupB.forEach(b => {
+          state.partitions.add(linkKey(a, b));
+        });
+      });
+      state.stats.partitionDetected = true;
+      sfx.play('cut');
+      logEvent(`✂️ Partitioned cluster: Minority {S1, S2} isolated from Majority {S3, S4, S5}!`, 'danger');
+      addMarker('fault', '2 vs 3 partition');
+      showArenaToast('✂️ Partitioned: {S1, S2} vs {S3, S4, S5}');
+      updateLinksVisual();
+    }
+
+    function healAllPartitions() {
+      ensureLive();
+      if (state.partitions.size === 0) return;
+      state.partitions.clear();
+      logEvent(`🔗 All network partitions healed!`, 'info');
+      addMarker('heal', 'heal all');
+      showArenaToast('🔗 Network fully connected');
+      checkPartitionHealedMilestone();
+      updateLinksVisual();
+    }
+
+    function checkPartitionHealedMilestone() {
+      if (state.partitions.size === 0 && state.stats.committedDuringPartition) {
+        state.stats.healedAfterPartitionCommit = true;
+      }
+    }
+
+    function reviveAllNodes() {
+      ensureLive();
+      state.nodes.forEach(n => {
+        if (!n.alive) {
+          n.alive = true;
+          n.role = 'Follower';
+          n.votedFor = null;
+          n.electionElapsed = 0;
+          n.electionTimeout = randomElectionTimeout();
+        }
+      });
+      logEvent(`💚 All servers online`, 'info');
+      addMarker('heal', 'revive all');
+      updateDynamicUI();
+    }
+
+    // =========================================================================
+    // 7. RENDERING & GEOMETRY (PENTAGON TOPOLOGY)
+    // =========================================================================
+    // Coordinates in percentage (0..100) for responsive scaling
+    const NODE_POSITIONS = [
+      { x: 50, y: 17 }, // S1 Top
+      { x: 83, y: 41 }, // S2 Top-Right
+      { x: 71, y: 81 }, // S3 Bottom-Right
+      { x: 29, y: 81 }, // S4 Bottom-Left
+      { x: 17, y: 41 }  // S5 Top-Left
+    ];
+
+    function renderArenaStructure() {
+      const linksLayer = document.getElementById('links-layer');
+      const nodesLayer = document.getElementById('nodes-layer');
+      linksLayer.innerHTML = '';
+      nodesLayer.innerHTML = '';
+
+      // 1. Render all 10 pairwise network links
+      for (let i = 0; i < NODE_COUNT; i++) {
+        for (let j = i + 1; j < NODE_COUNT; j++) {
+          const idA = `S${i + 1}`;
+          const idB = `S${j + 1}`;
+          const pA = NODE_POSITIONS[i];
+          const pB = NODE_POSITIONS[j];
+          const key = linkKey(idA, idB);
+
+          const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+          g.setAttribute('class', 'link-group cursor-pointer');
+          g.dataset.link = key;
+
+          // Invisible wider hit area for effortless mobile/desktop clicking
+          const hitLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          hitLine.setAttribute('x1', `${pA.x}%`);
+          hitLine.setAttribute('y1', `${pA.y}%`);
+          hitLine.setAttribute('x2', `${pB.x}%`);
+          hitLine.setAttribute('y2', `${pB.y}%`);
+          hitLine.setAttribute('stroke', 'transparent');
+          hitLine.setAttribute('stroke-width', '18');
+          hitLine.setAttribute('class', 'link-hitarea');
+
+          // Visible network line
+          const visLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          visLine.setAttribute('x1', `${pA.x}%`);
+          visLine.setAttribute('y1', `${pA.y}%`);
+          visLine.setAttribute('x2', `${pB.x}%`);
+          visLine.setAttribute('y2', `${pB.y}%`);
+          visLine.setAttribute('stroke', '#1e293b');
+          visLine.setAttribute('stroke-width', '2');
+          visLine.setAttribute('class', 'link-active');
+          visLine.id = `vis-link-${key}`;
+
+          // Cut scissor indicator at midpoint
+          const midX = (pA.x + pB.x) / 2;
+          const midY = (pA.y + pB.y) / 2;
+          const cutBadge = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+          cutBadge.setAttribute('x', `${midX}%`);
+          cutBadge.setAttribute('y', `${midY}%`);
+          cutBadge.setAttribute('text-anchor', 'middle');
+          cutBadge.setAttribute('dominant-baseline', 'central');
+          cutBadge.setAttribute('font-size', '12');
+          cutBadge.setAttribute('fill', '#f43f5e');
+          cutBadge.setAttribute('class', 'hidden font-mono font-bold pointer-events-none');
+          cutBadge.id = `cut-badge-${key}`;
+          cutBadge.textContent = '✕';
+
+          g.appendChild(hitLine);
+          g.appendChild(visLine);
+          g.appendChild(cutBadge);
+
+          g.addEventListener('click', () => toggleLinkPartition(idA, idB));
+          linksLayer.appendChild(g);
+        }
+      }
+
+      // 2. Render 5 Interactive Server Cards
+      state.nodes.forEach((node, idx) => {
+        const pos = NODE_POSITIONS[idx];
+        const card = document.createElement('div');
+        card.id = `node-card-${node.id}`;
+        card.style.left = `${pos.x}%`;
+        card.style.top = `${pos.y}%`;
+        card.className = 'node-card pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 w-[142px] sm:w-[164px] bg-slate-900/95 border-2 border-slate-700 rounded-2xl p-2.5 backdrop-blur-md select-none';
+
+        card.innerHTML = `
+          <!-- Header: Node ID, Role Pill, Power Button -->
+          <div class="flex items-center justify-between gap-1 mb-1.5">
+            <div class="flex items-center gap-1.5">
+              <span class="font-mono font-extrabold text-xs sm:text-sm text-white">${node.id}</span>
+              <span id="role-badge-${node.id}" class="text-[9px] sm:text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">
+                Follower
+              </span>
+            </div>
+            <button id="power-btn-${node.id}" title="Crash / Restart Server"
+              class="w-6 h-6 rounded-lg bg-slate-800 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-[11px] flex items-center justify-center text-emerald-400 transition">
+              ⏻
+            </button>
+          </div>
+
+          <!-- Term & Commit Meta -->
+          <div class="flex items-center justify-between text-[10px] font-mono text-slate-400 mb-1.5 bg-slate-950/70 px-2 py-1 rounded-lg border border-slate-800/80">
+            <span>Term: <strong id="term-val-${node.id}" class="text-white">1</strong></span>
+            <span id="votes-or-commit-${node.id}" class="text-slate-300">Commit: 0</span>
+          </div>
+
+          <!-- Election Timeout / Heartbeat Progress Bar -->
+          <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mb-1.5" title="Election Timeout Timer">
+            <div id="timer-bar-${node.id}" class="h-full bg-sky-400 transition-all duration-75" style="width: 30%"></div>
+          </div>
+
+          <!-- Replicated Log Slots -->
+          <div class="mb-1.5">
+            <div class="flex items-center justify-between text-[9px] font-mono text-slate-400 mb-0.5">
+              <span>LOG ENTRIES</span>
+              <span id="log-count-${node.id}">0</span>
+            </div>
+            <div id="log-strip-${node.id}" class="flex items-center gap-1 overflow-x-auto min-h-[22px] bg-slate-950/90 border border-slate-800 rounded-lg px-1.5 py-0.5">
+              <span class="text-[9px] text-slate-600 font-mono italic">empty</span>
+            </div>
+          </div>
+
+          <!-- Force Timeout Action -->
+          <button id="timeout-btn-${node.id}"
+            class="w-full py-1 rounded-lg bg-slate-800/90 hover:bg-amber-500/20 border border-slate-700 hover:border-amber-500/40 text-[10px] font-mono font-semibold text-slate-300 hover:text-amber-300 transition">
+            ⏱ Force Timeout
+          </button>
+        `;
+
+        nodesLayer.appendChild(card);
+
+        document.getElementById(`power-btn-${node.id}`).addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleNodePower(node.id);
+        });
+        document.getElementById(`timeout-btn-${node.id}`).addEventListener('click', (e) => {
+          e.stopPropagation();
+          forceNodeTimeout(node.id);
+        });
+      });
+
+      updateLinksVisual();
+    }
+
+    function updateLinksVisual() {
+      for (let i = 0; i < NODE_COUNT; i++) {
+        for (let j = i + 1; j < NODE_COUNT; j++) {
+          const key = linkKey(`S${i + 1}`, `S${j + 1}`);
+          const line = document.getElementById(`vis-link-${key}`);
+          const badge = document.getElementById(`cut-badge-${key}`);
+          if (!line || !badge) continue;
+
+          if (state.partitions.has(key)) {
+            line.setAttribute('stroke', '#f43f5e');
+            line.setAttribute('stroke-width', '2');
+            line.setAttribute('stroke-dasharray', '5,5');
+            line.setAttribute('stroke-opacity', '0.55');
+            badge.classList.remove('hidden');
+          } else {
+            line.setAttribute('stroke', '#1e293b');
+            line.setAttribute('stroke-width', '2');
+            line.removeAttribute('stroke-dasharray');
+            line.setAttribute('stroke-opacity', '1');
+            badge.classList.add('hidden');
+          }
+        }
+      }
+    }
+
+    function updateDynamicUI() {
+      let maxTerm = 1;
+      const aliveLeaders = [];
+
+      state.nodes.forEach(node => {
+        if (node.term > maxTerm) maxTerm = node.term;
+        if (node.alive && node.role === 'Leader') aliveLeaders.push(node);
+
+        const card = document.getElementById(`node-card-${node.id}`);
+        const roleBadge = document.getElementById(`role-badge-${node.id}`);
+        const termVal = document.getElementById(`term-val-${node.id}`);
+        const metaEl = document.getElementById(`votes-or-commit-${node.id}`);
+        const timerBar = document.getElementById(`timer-bar-${node.id}`);
+        const logCount = document.getElementById(`log-count-${node.id}`);
+        const logStrip = document.getElementById(`log-strip-${node.id}`);
+        const powerBtn = document.getElementById(`power-btn-${node.id}`);
+        const timeoutBtn = document.getElementById(`timeout-btn-${node.id}`);
+
+        if (!card) return;
+
+        // Card styling by state
+        card.classList.remove('node-leader', 'node-candidate', 'node-follower', 'node-dead',
+          'border-emerald-500', 'border-amber-500', 'border-slate-700', 'border-rose-900');
+
+        if (!node.alive) {
+          card.classList.add('node-dead', 'border-rose-900');
+          roleBadge.textContent = 'OFFLINE';
+          roleBadge.className = 'text-[9px] sm:text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/30';
+          powerBtn.className = 'w-6 h-6 rounded-lg bg-rose-500/20 border border-rose-500/40 text-[11px] flex items-center justify-center text-rose-400 transition';
+          timeoutBtn.disabled = true;
+          timeoutBtn.classList.add('opacity-40', 'cursor-not-allowed');
+        } else {
+          powerBtn.className = 'w-6 h-6 rounded-lg bg-slate-800 hover:bg-rose-500/20 border border-slate-700 hover:border-rose-500/40 text-[11px] flex items-center justify-center text-emerald-400 transition';
+          timeoutBtn.disabled = false;
+          timeoutBtn.classList.remove('opacity-40', 'cursor-not-allowed');
+
+          if (node.role === 'Leader') {
+            card.classList.add('node-leader', 'border-emerald-500');
+            roleBadge.textContent = 'LEADER';
+            roleBadge.className = 'text-[9px] sm:text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+          } else if (node.role === 'Candidate') {
+            card.classList.add('node-candidate', 'border-amber-500');
+            roleBadge.textContent = 'CANDIDATE';
+            roleBadge.className = 'text-[9px] sm:text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40';
+          } else {
+            card.classList.add('node-follower', 'border-slate-700');
+            roleBadge.textContent = 'FOLLOWER';
+            roleBadge.className = 'text-[9px] sm:text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30';
+          }
+        }
+
+        termVal.textContent = node.term;
+        if (node.role === 'Candidate' && node.alive) {
+          metaEl.innerHTML = `<span class="text-amber-300 font-bold">Votes: ${node.votesReceived.size}/${QUORUM}</span>`;
+        } else {
+          metaEl.textContent = `Commit: ${node.commitIndex}`;
+        }
+
+        // Progress bar
+        if (!node.alive) {
+          timerBar.style.width = '0%';
+        } else if (node.role === 'Leader') {
+          const pct = Math.min(100, (node.heartbeatElapsed / HEARTBEAT_INTERVAL) * 100);
+          timerBar.style.width = `${pct}%`;
+          timerBar.className = 'h-full bg-emerald-400';
+        } else {
+          const pct = Math.min(100, (node.electionElapsed / node.electionTimeout) * 100);
+          timerBar.style.width = `${pct}%`;
+          timerBar.className = node.role === 'Candidate' ? 'h-full bg-amber-400' : 'h-full bg-sky-400';
+        }
+
+        // Log entries strip
+        logCount.textContent = node.log.length;
+        if (node.log.length === 0) {
+          logStrip.innerHTML = `<span class="text-[9px] text-slate-600 font-mono italic">empty</span>`;
+        } else {
+          logStrip.innerHTML = node.log.map((entry, idx) => {
+            const committed = (idx + 1) <= node.commitIndex;
+            const style = committed
+              ? 'bg-emerald-500/25 text-emerald-200 border-emerald-500/50'
+              : 'bg-amber-500/20 text-amber-200 border-amber-500/40 border-dashed';
+            return `<span title="Index #${idx + 1} | Term ${entry.term} | ${committed ? 'Committed' : 'Uncommitted'}"
+              class="px-1.5 py-0.5 rounded border text-[9px] font-mono whitespace-nowrap ${style}">
+              T${entry.term}:${entry.command}
+            </span>`;
+          }).join('');
+          logStrip.scrollLeft = logStrip.scrollWidth;
+        }
+      });
+
+      // Update Center Hub & Header Badges
+      document.getElementById('cluster-term-badge').innerHTML = `Max Term: <strong class="text-white">${maxTerm}</strong>`;
+      const centerLabel = document.getElementById('center-leader-label');
+      if (aliveLeaders.length === 1) {
+        centerLabel.textContent = `Leader: ${aliveLeaders[0].id} (Term ${aliveLeaders[0].term})`;
+        centerLabel.className = 'text-xs font-bold text-emerald-400';
+      } else if (aliveLeaders.length > 1) {
+        centerLabel.textContent = `Partitioned Leaders: ${aliveLeaders.map(l => `${l.id}(T${l.term})`).join(', ')}`;
+        centerLabel.className = 'text-xs font-bold text-rose-400';
+      } else {
+        centerLabel.textContent = 'No Leader (Electing...)';
+        centerLabel.className = 'text-xs font-bold text-amber-400';
+      }
+
+      renderPackets();
+      updateStateMachinePanel();
+      checkObjectives();
+    }
+
+    function renderPackets() {
+      const layer = document.getElementById('packets-layer');
+      layer.innerHTML = '';
+
+      state.packets.forEach(pkt => {
+        const fromNode = getNode(pkt.from);
+        const toNode = getNode(pkt.to);
+        if (!fromNode || !toNode) return;
+
+        const pA = NODE_POSITIONS[fromNode.index];
+        const pB = NODE_POSITIONS[toNode.index];
+        const curX = pA.x + (pB.x - pA.x) * pkt.progress;
+        const curY = pA.y + (pB.y - pA.y) * pkt.progress;
+
+        let color = '#38bdf8';
+        let label = 'RPC';
+        if (pkt.type === 'RequestVote') {
+          color = '#fbbf24';
+          label = 'RV';
+        } else if (pkt.type === 'VoteResponse') {
+          color = pkt.voteGranted ? '#c084fc' : '#f43f5e';
+          label = pkt.voteGranted ? 'V✓' : 'V✕';
+        } else if (pkt.type === 'AppendEntries') {
+          color = '#34d399';
+          label = pkt.entries.length > 0 ? `AE+${pkt.entries.length}` : 'HB';
+        } else if (pkt.type === 'AppendAck') {
+          color = pkt.success ? '#22d3ee' : '#fb7185';
+          label = pkt.success ? 'ACK' : 'NAK';
+        }
+
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', 'packet-el');
+
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', `${curX}%`);
+        circle.setAttribute('cy', `${curY}%`);
+        circle.setAttribute('r', '11');
+        circle.setAttribute('fill', '#0f172a');
+        circle.setAttribute('stroke', color);
+        circle.setAttribute('stroke-width', '2.5');
+        circle.setAttribute('filter', 'url(#glow-packet)');
+
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', `${curX}%`);
+        text.setAttribute('y', `${curY}%`);
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('dominant-baseline', 'central');
+        text.setAttribute('fill', color);
+        text.setAttribute('font-size', '8.5');
+        text.setAttribute('class', 'font-mono font-bold pointer-events-none');
+        text.textContent = label;
+
+        g.appendChild(circle);
+        g.appendChild(text);
+
+        // Allow player to click any packet in flight to drop it!
+        g.addEventListener('click', (e) => {
+          e.stopPropagation();
+          ensureLive(); // dropping a packet while viewing the past forks the timeline
+          state.packets = state.packets.filter(p => p.id !== pkt.id);
+          sfx.play('cut');
+          logEvent(`💥 Dropped ${pkt.type} (${pkt.from} → ${pkt.to}) in transit!`, 'warn');
+          addMarker('fault', 'packet dropped');
+          showArenaToast(`💥 Dropped ${pkt.type} (${pkt.from} → ${pkt.to})`);
+          renderPackets();
+        });
+
+        layer.appendChild(g);
+      });
+    }
+
+    function updateStateMachinePanel() {
+      // Find the highest committed log across alive nodes (or all nodes)
+      let bestNode = state.nodes[0];
+      state.nodes.forEach(n => {
+        if (n.commitIndex > bestNode.commitIndex) bestNode = n;
+      });
+
+      const container = document.getElementById('state-machine-entries');
+      const badge = document.getElementById('commit-count-badge');
+      const count = bestNode.commitIndex;
+      badge.textContent = `${count} Committed`;
+
+      if (count === 0) {
+        container.innerHTML = `<div class="text-slate-500 text-[11px] italic text-center py-3">No committed entries yet.</div>`;
+        return;
+      }
+
+      const committedSlice = bestNode.log.slice(0, count);
+      container.innerHTML = committedSlice.map((entry, idx) => `
+        <div class="flex items-center justify-between bg-slate-900 border border-emerald-500/30 rounded-lg px-2.5 py-1">
+          <div class="flex items-center gap-2">
+            <span class="text-emerald-400 font-bold">#${idx + 1}</span>
+            <span class="text-white">${entry.command}</span>
+          </div>
+          <span class="text-[10px] text-slate-400">Term ${entry.term}</span>
+        </div>
+      `).join('');
+      container.scrollTop = container.scrollHeight;
+    }
+
+    // =========================================================================
+    // 8. MISSION OBJECTIVES & EVENT LOGGING
+    // =========================================================================
+    function updateMissionUI() {
+      const cfg = LEVELS[state.level];
+      document.getElementById('mission-badge').textContent = cfg.badge;
+      document.getElementById('mission-title').textContent = cfg.title;
+      document.getElementById('mission-desc').textContent = cfg.desc;
+
+      // Update level tab highlights
+      document.querySelectorAll('.level-btn').forEach(btn => {
+        const lvl = Number(btn.dataset.level);
+        if (lvl === state.level) {
+          btn.className = 'level-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap bg-cyan-500/20 text-cyan-300 border border-cyan-500/40';
+        } else {
+          btn.className = 'level-btn px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap text-slate-400 hover:text-white hover:bg-slate-800/70';
+        }
+      });
+
+      const banner = document.getElementById('level-complete-banner');
+      if (state.levelCompleted && state.level < 4) {
+        banner.classList.remove('hidden');
+        document.getElementById('complete-title').textContent = cfg.completeTitle;
+        document.getElementById('complete-sub').textContent = cfg.completeSub;
+      } else {
+        banner.classList.add('hidden');
+      }
+
+      checkObjectives();
+    }
+
+    function checkObjectives() {
+      const cfg = LEVELS[state.level];
+      const listEl = document.getElementById('objectives-list');
+      const progEl = document.getElementById('objective-progress-text');
+
+      if (state.level === 4) {
+        progEl.textContent = 'FREE PLAY';
+        listEl.innerHTML = `
+          <li class="flex items-start gap-2 text-cyan-300">
+            <span class="mt-0.5">⚡</span>
+            <span>${cfg.objectives[0].text}</span>
+          </li>
+        `;
+        return;
+      }
+
+      let doneCount = 0;
+      listEl.innerHTML = cfg.objectives.map(obj => {
+        const passed = obj.check(state);
+        if (passed) doneCount++;
+        return `
+          <li class="flex items-start gap-2 ${passed ? 'text-emerald-300' : 'text-slate-300'}">
+            <span class="mt-0.5 font-mono font-bold">${passed ? '✅' : '⬜'}</span>
+            <span class="${passed ? 'line-through opacity-80' : ''}">${obj.text}</span>
+          </li>
+        `;
+      }).join('');
+
+      progEl.textContent = `${doneCount}/${cfg.objectives.length}`;
+
+      if (doneCount === cfg.objectives.length && !state.levelCompleted) {
+        state.levelCompleted = true;
+        sfx.play('win');
+        logEvent(`🎉 LEVEL ${state.level} COMPLETED!`, 'leader');
+        const banner = document.getElementById('level-complete-banner');
+        banner.classList.remove('hidden');
+        document.getElementById('complete-title').textContent = cfg.completeTitle;
+        document.getElementById('complete-sub').textContent = cfg.completeSub;
+      } else if (!state.levelCompleted) {
+        // Keep the banner coherent when rewinding past a completion
+        document.getElementById('level-complete-banner').classList.add('hidden');
+      }
+    }
+
+    function logEvent(message, category = 'info') {
+      const list = document.getElementById('event-log-list');
+      const row = document.createElement('div');
+
+      const colors = {
+        system: 'text-cyan-300 border-cyan-500/30 bg-cyan-950/20',
+        leader: 'text-emerald-300 border-emerald-500/30 bg-emerald-950/25',
+        candidate: 'text-amber-300 border-amber-500/30 bg-amber-950/20',
+        commit: 'text-emerald-200 border-emerald-400/40 bg-emerald-900/30 font-semibold',
+        client: 'text-sky-300 border-sky-500/30 bg-sky-950/20',
+        warn: 'text-amber-300 border-amber-500/30 bg-amber-950/20',
+        danger: 'text-rose-300 border-rose-500/30 bg-rose-950/25',
+        info: 'text-slate-300 border-slate-800 bg-slate-950/60'
+      };
+
+      const timeStr = state.simTime.toFixed(1).padStart(5, '0');
+      row.className = `px-2 py-1 rounded-lg border leading-snug ${colors[category] || colors.info}`;
+      row.innerHTML = `<span class="text-slate-500 mr-1.5">[${timeStr}s]</span>${message}`;
+
+      list.appendChild(row);
+      // Cap log history to 90 entries for crisp performance
+      while (list.children.length > 90) {
+        list.removeChild(list.firstChild);
+      }
+      list.scrollTop = list.scrollHeight;
+    }
+
+    function clearEventLog() {
+      document.getElementById('event-log-list').innerHTML = '';
+    }
+
+    let toastTimeout = null;
+    function showArenaToast(msg) {
+      const el = document.getElementById('arena-toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        el.classList.add('opacity-0');
+      }, 2200);
+    }
+
+    // =========================================================================
+    // 9. MAIN ANIMATION & SIMULATION LOOP
+    // =========================================================================
+    let lastFrameTime = null;
+
+    function advanceSimulationBy(simDt) {
+      if (simDt <= 0) return;
+      state.simTime += simDt;
+
+      // 1. Advance node timers
+      state.nodes.forEach(node => {
+        if (!node.alive) return;
+
+        if (node.role === 'Leader') {
+          node.heartbeatElapsed += simDt;
+          if (node.heartbeatElapsed >= HEARTBEAT_INTERVAL) {
+            broadcastAppendEntries(node);
+          }
+        } else {
+          node.electionElapsed += simDt;
+          if (node.electionElapsed >= node.electionTimeout) {
+            startElection(node);
+          }
+        }
+      });
+
+      // 2. Advance in-flight RPC packets
+      const remainingPackets = [];
+      for (const pkt of state.packets) {
+        pkt.progress += simDt / PACKET_TRAVEL_TIME;
+        if (pkt.progress >= 1) {
+          deliverPacket(pkt);
+        } else {
+          remainingPackets.push(pkt);
+        }
+      }
+      state.packets = remainingPackets;
+    }
+
+    function setSimulationSpeed(newSpeed) {
+      // Pressing play while viewing the past FORKS: the viewed moment
+      // becomes the new present, the discarded future is gone.
+      if (newSpeed > 0 && HISTORY.cursor !== -1) {
+        ensureLive();
+      }
+      state.speed = newSpeed;
+      if (newSpeed > 0) {
+        state.lastActiveSpeed = newSpeed;
+      }
+      document.querySelectorAll('.speed-btn').forEach(b => {
+        const isSelected = Number(b.dataset.speed) === newSpeed;
+        b.className = isSelected
+          ? 'speed-btn px-2.5 py-1 rounded-lg text-xs font-mono font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition'
+          : 'speed-btn px-2 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 hover:text-white transition';
+      });
+    }
+
+    function stepSimulation(stepSeconds = 0.25) {
+      if (HISTORY.cursor !== -1) ensureLive(); // stepping forward from the past forks
+      // Automatically pause continuous playback when stepping manually
+      if (state.speed !== 0) {
+        setSimulationSpeed(0);
+      }
+      advanceSimulationBy(stepSeconds);
+      updateDynamicUI();
+      pushSnapshot(true); // stepping is recorded, so ← can walk it back
+      showArenaToast(`⏭ Stepped +${stepSeconds.toFixed(2)}s (t = ${state.simTime.toFixed(2)}s)`);
+    }
+
+    function tickSimulation(dt) {
+      if (state.speed === 0) return;
+      advanceSimulationBy(dt * state.speed);
+    }
+
+    function gameLoop(timestamp) {
+      if (!lastFrameTime) lastFrameTime = timestamp;
+      const rawDt = Math.min(0.1, (timestamp - lastFrameTime) / 1000);
+      lastFrameTime = timestamp;
+
+      if (HISTORY.rewinding) {
+        rewindStep(rawDt);
+      } else if (HISTORY.cursor === -1) {
+        tickSimulation(rawDt);
+        if (state.speed > 0) pushSnapshot(false);
+      }
+      // If cursor !== -1 and not rewinding: frozen on a viewed moment. Do nothing.
+
+      updateDynamicUI();
+      updateTimelineUI();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // =========================================================================
+    // 10. TIME MACHINE — SNAPSHOT HISTORY, REWIND, SCRUB & TIMELINE FORKING
+    // =========================================================================
+    function serializeState() {
+      return {
+        simTime: state.simTime,
+        level: state.level,
+        levelCompleted: state.levelCompleted,
+        nextCmdCounter: state.nextCmdCounter,
+        packetIdCounter: state.packetIdCounter,
+        partitions: [...state.partitions],
+        stats: { ...state.stats },
+        nodes: state.nodes.map(n => ({
+          id: n.id,
+          index: n.index,
+          role: n.role,
+          term: n.term,
+          votedFor: n.votedFor,
+          votesReceived: [...n.votesReceived],
+          alive: n.alive,
+          log: n.log.map(e => ({ ...e })),
+          commitIndex: n.commitIndex,
+          nextIndex: { ...n.nextIndex },
+          matchIndex: { ...n.matchIndex },
+          electionTimeout: n.electionTimeout,
+          electionElapsed: n.electionElapsed,
+          heartbeatElapsed: n.heartbeatElapsed
+        })),
+        packets: state.packets.map(p => ({ ...p }))
+      };
+    }
+
+    function restoreSnapshot(snap) {
+      state.simTime = snap.simTime;
+      state.levelCompleted = snap.levelCompleted;
+      state.nextCmdCounter = snap.nextCmdCounter;
+      state.packetIdCounter = snap.packetIdCounter;
+      state.partitions = new Set(snap.partitions);
+      state.stats = { ...snap.stats };
+      state.packets = snap.packets.map(p => ({ ...p }));
+      state.nodes = snap.nodes.map(n => ({
+        id: n.id,
+        index: n.index,
+        role: n.role,
+        term: n.term,
+        votedFor: n.votedFor,
+        votesReceived: new Set(n.votesReceived),
+        alive: n.alive,
+        log: n.log.map(e => ({ ...e })),
+        commitIndex: n.commitIndex,
+        nextIndex: { ...n.nextIndex },
+        matchIndex: { ...n.matchIndex },
+        electionTimeout: n.electionTimeout,
+        electionElapsed: n.electionElapsed,
+        heartbeatElapsed: n.heartbeatElapsed
+      }));
+      HISTORY.lastSnapT = snap.simTime;
+      updateLinksVisual();
+    }
+
+    function pushSnapshot(force) {
+      if (!force && state.simTime - HISTORY.lastSnapT < HISTORY.snapInterval) return;
+      if (force && HISTORY.snapshots.length && state.simTime - HISTORY.lastSnapT < 0.02) return;
+      HISTORY.snapshots.push(serializeState());
+      HISTORY.lastSnapT = state.simTime;
+      while (HISTORY.snapshots.length > HISTORY.maxSnapshots) {
+        HISTORY.snapshots.shift();
+        if (HISTORY.cursor !== -1) HISTORY.cursor = Math.max(0, HISTORY.cursor - 1);
+      }
+      // Prune markers that fell out of the recorded window
+      if (HISTORY.snapshots.length) {
+        const t0 = HISTORY.snapshots[0].simTime;
+        if (HISTORY.markers.length && HISTORY.markers[0].t < t0 - 0.001) {
+          HISTORY.markers = HISTORY.markers.filter(m => m.t >= t0 - 0.001);
+        }
+      }
+    }
+
+    function addMarker(kind, label) {
+      HISTORY.markers.push({ t: state.simTime, kind, label });
+      if (HISTORY.markers.length > 500) HISTORY.markers.shift();
+      timelineRenderKey = ''; // force marker layer re-render
+    }
+
+    // Fork: the viewed past becomes the new present; the discarded future is dropped.
+    function ensureLive() {
+      if (HISTORY.cursor === -1) return;
+      HISTORY.snapshots.length = HISTORY.cursor + 1;
+      const cutT = HISTORY.snapshots[HISTORY.cursor].simTime;
+      HISTORY.markers = HISTORY.markers.filter(m => m.t <= cutT + 0.001);
+      HISTORY.cursor = -1;
+      HISTORY.rewinding = false;
+      HISTORY.lastSnapT = state.simTime;
+      addMarker('fork', 'Timeline forked');
+      logEvent('⏳ Timeline FORKED — the past is now the present; the old future is discarded', 'system');
+      showArenaToast(`⏳ Forked a new timeline at t=${state.simTime.toFixed(1)}s`);
+    }
+
+    function toggleRewind() {
+      if (HISTORY.rewinding) {
+        HISTORY.rewinding = false;
+        return;
+      }
+      if (HISTORY.snapshots.length < 2) {
+        showArenaToast('⏳ Not enough history yet — let the simulation run first');
+        return;
+      }
+      pushSnapshot(true); // start rewinding from *now*
+      HISTORY.cursor = HISTORY.snapshots.length - 1;
+      HISTORY.rewinding = true;
+      showArenaToast('◀◀ Rewinding — press R or any ▶ speed to stop');
+    }
+
+    // VCR-style backward playback, driven by the game loop
+    function rewindStep(dt) {
+      const snaps = HISTORY.snapshots;
+      if (HISTORY.cursor <= 0) {
+        HISTORY.rewinding = false;
+        showArenaToast('⏳ Reached the start of recorded history');
+        return;
+      }
+      const target = snaps[HISTORY.cursor].simTime - dt * REWIND_SPEED;
+      while (HISTORY.cursor > 0 && snaps[HISTORY.cursor].simTime > target) {
+        HISTORY.cursor--;
+      }
+      restoreSnapshot(snaps[HISTORY.cursor]);
+    }
+
+    function stepBack(seconds) {
+      if (HISTORY.cursor === -1) pushSnapshot(true);
+      const snaps = HISTORY.snapshots;
+      if (snaps.length < 2) {
+        showArenaToast('⏳ Not enough history yet');
+        return;
+      }
+      if (HISTORY.cursor === -1) HISTORY.cursor = snaps.length - 1;
+      const target = snaps[HISTORY.cursor].simTime - seconds;
+      while (HISTORY.cursor > 0 && snaps[HISTORY.cursor].simTime > target) {
+        HISTORY.cursor--;
+      }
+      HISTORY.rewinding = false;
+      restoreSnapshot(snaps[HISTORY.cursor]);
+      showArenaToast(`◀ t = ${snaps[HISTORY.cursor].simTime.toFixed(2)}s`);
+    }
+
+    // Jump to the latest recorded moment WITHOUT forking (timeline intact)
+    function jumpToLive() {
+      HISTORY.rewinding = false;
+      if (HISTORY.cursor !== -1 && HISTORY.snapshots.length) {
+        restoreSnapshot(HISTORY.snapshots[HISTORY.snapshots.length - 1]);
+        HISTORY.cursor = -1;
+      }
+    }
+
+    // ----- Timeline UI -----
+    let timelineRenderKey = '';
+
+    function updateTimelineUI() {
+      const snaps = HISTORY.snapshots;
+      const scrub = document.getElementById('scrub');
+      const hasHistory = snaps.length >= 2;
+      scrub.disabled = !hasHistory;
+      scrub.max = Math.max(0, snaps.length - 1);
+
+      const viewIdx = HISTORY.cursor === -1 ? snaps.length - 1 : HISTORY.cursor;
+      if (document.activeElement !== scrub) {
+        scrub.value = Math.max(0, viewIdx);
+      }
+
+      const denom = Math.max(1, snaps.length - 1);
+      const pct = (Math.max(0, viewIdx) / denom) * 100;
+      document.getElementById('scrub-fill').style.width = pct + '%';
+      document.getElementById('scrub-head').style.left = pct + '%';
+      document.getElementById('scrubber-track').classList.toggle('playhead-past', HISTORY.cursor !== -1);
+
+      // Badge & time label
+      const badge = document.getElementById('time-mode-badge');
+      if (HISTORY.rewinding) {
+        badge.textContent = '◀◀ REWINDING';
+        badge.className = 'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse';
+      } else if (HISTORY.cursor !== -1) {
+        badge.textContent = 'VIEWING PAST';
+        badge.className = 'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30';
+      } else {
+        badge.textContent = 'LIVE';
+        badge.className = 'text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+      }
+
+      const viewing = HISTORY.cursor !== -1;
+      const curT = viewing ? snaps[HISTORY.cursor].simTime : state.simTime;
+      const latestT = snaps.length ? snaps[snaps.length - 1].simTime : state.simTime;
+      document.getElementById('time-label').textContent = viewing
+        ? `t = ${curT.toFixed(1)}s / ${latestT.toFixed(1)}s`
+        : `t = ${state.simTime.toFixed(1)}s`;
+
+      document.getElementById('arena-container').classList.toggle('viewing-past', viewing);
+      document.getElementById('rewind-watermark').classList.toggle('hidden', !HISTORY.rewinding);
+
+      // Markers: rebuild only when the timeline shape changes
+      const key = `${snaps.length}:${HISTORY.markers.length}:${snaps.length ? snaps[0].simTime.toFixed(2) : 'none'}`;
+      if (key !== timelineRenderKey) {
+        timelineRenderKey = key;
+        renderTimelineMarkers();
+      }
+    }
+
+    function renderTimelineMarkers() {
+      const layer = document.getElementById('marker-layer');
+      const snaps = HISTORY.snapshots;
+      if (snaps.length < 2) {
+        layer.innerHTML = '';
+        return;
+      }
+      const t0 = snaps[0].simTime;
+      const tN = snaps[snaps.length - 1].simTime;
+      const span = Math.max(0.001, tN - t0);
+      layer.innerHTML = HISTORY.markers.map(m => {
+        const pos = Math.max(0, Math.min(100, ((m.t - t0) / span) * 100));
+        return `<div class="timeline-marker marker-${m.kind}" style="left:${pos.toFixed(2)}%" title="${m.label} (t=${m.t.toFixed(1)}s)"></div>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 11. EVENT LISTENERS & BOOTSTRAP
+    // =========================================================================
+    function bindControls() {
+      state.lastActiveSpeed = 1;
+
+      // Level buttons
+      document.querySelectorAll('.level-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          initLevel(Number(btn.dataset.level));
+        });
+      });
+
+      // Next level button
+      document.getElementById('btn-next-level').addEventListener('click', () => {
+        const next = Math.min(4, state.level + 1);
+        initLevel(next);
+      });
+
+      // Reset level
+      document.getElementById('btn-reset-level').addEventListener('click', () => {
+        initLevel(state.level);
+      });
+
+      // Speed controls
+      document.querySelectorAll('.speed-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setSimulationSpeed(Number(btn.dataset.speed));
+        });
+      });
+
+      // Single-step button (+0.25s simulation time)
+      document.getElementById('btn-step').addEventListener('click', () => {
+        stepSimulation(0.25);
+      });
+
+      // ---- Time Machine controls ----
+      document.getElementById('btn-rewind').addEventListener('click', toggleRewind);
+      document.getElementById('btn-live').addEventListener('click', jumpToLive);
+
+      const scrub = document.getElementById('scrub');
+      scrub.addEventListener('input', (e) => {
+        const snaps = HISTORY.snapshots;
+        if (snaps.length < 2) return;
+        HISTORY.rewinding = false;
+        const idx = Math.max(0, Math.min(snaps.length - 1, Number(e.target.value)));
+        restoreSnapshot(snaps[idx]);
+        // The very end of the scrubber counts as "live"
+        HISTORY.cursor = (idx === snaps.length - 1) ? -1 : idx;
+        if (state.speed !== 0) setSimulationSpeed(0);
+      });
+
+      // Keyboard shortcuts: Space pause/play, S/→ step forward, R rewind, ← step back
+      document.addEventListener('keydown', (e) => {
+        const tag = document.activeElement?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+        if (e.code === 'Space') {
+          e.preventDefault();
+          setSimulationSpeed(state.speed === 0 ? (state.lastActiveSpeed || 1) : 0);
+        } else if (e.key === 's' || e.key === 'S' || e.code === 'ArrowRight') {
+          e.preventDefault();
+          stepSimulation(0.25);
+        } else if (e.key === 'r' || e.key === 'R') {
+          e.preventDefault();
+          toggleRewind();
+        } else if (e.code === 'ArrowLeft') {
+          e.preventDefault();
+          stepBack(0.25);
+        }
+      });
+
+      // Sound toggle
+      document.getElementById('btn-sound').addEventListener('click', () => {
+        const on = sfx.toggle();
+        document.getElementById('sound-icon').textContent = on ? '🔊' : '🔇';
+      });
+
+      // Client command submission
+      document.getElementById('btn-send-cmd').addEventListener('click', () => {
+        const val = document.getElementById('client-cmd-input').value;
+        handleClientCommand(val);
+      });
+      document.getElementById('client-cmd-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          handleClientCommand(e.target.value);
+        }
+      });
+      document.querySelectorAll('.preset-cmd-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const cmd = btn.dataset.preset;
+          document.getElementById('client-cmd-input').value = cmd;
+          handleClientCommand(cmd);
+        });
+      });
+
+      // Chaos / Scenario buttons
+      document.getElementById('btn-split-vote').addEventListener('click', triggerSplitVoteScenario);
+      document.getElementById('btn-partition-majority').addEventListener('click', triggerMinorityMajorityPartition);
+      document.getElementById('btn-heal-all').addEventListener('click', healAllPartitions);
+      document.getElementById('btn-revive-all').addEventListener('click', reviveAllNodes);
+
+      // Clear log
+      document.getElementById('btn-clear-logs').addEventListener('click', clearEventLog);
+    }
+
+    window.onload = function () {
+      bindControls();
+      initLevel(1);
+      requestAnimationFrame(gameLoop);
+    };
+  </script>
+</body>
+</html>
