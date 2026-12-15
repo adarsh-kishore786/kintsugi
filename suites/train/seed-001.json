@@ -1,0 +1,11 @@
+{
+  "seed": 1,
+  "nodes": 3,
+  "ops": [
+    { "id": 1, "at": 0, "kind": "put", "key": "alpha", "value": "1", "client": 1 },
+    { "id": 2, "at": 20, "kind": "get", "key": "alpha", "client": 2 }
+  ],
+  "faults": [
+    { "at": 2, "kind": "crash", "node": 0 }
+  ]
+}

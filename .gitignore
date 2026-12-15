@@ -1,0 +1,17 @@
+# Local planning docs — not part of the code repository
+/*.md
+!/README.md
+*.pdf
+.env
+
+# Build output
+bin/
+dist/
+web/dist/
+web/node_modules/
+node_modules/
+
+# Runtime artifacts
+runs/
+*.log
+.DS_Store
