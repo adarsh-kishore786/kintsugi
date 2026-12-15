@@ -94,18 +94,57 @@ Two families of entries, strictly separated by author:
 The author split is a security boundary: a store that could emit
 physics entries could forge evidence.
 
+### Example — the trace for the §2 schedule
+
+`runs/42/trace.jsonl` — 11 lines, one entry per line; a line's position
+in the file is its identity:
+
+```jsonl
+{"at":0,"kind":"accept","node":0,"op":1}
+{"at":0,"kind":"send","from":0,"to":1,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}
+{"at":0,"kind":"send","from":0,"to":2,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}
+{"at":0,"kind":"ack","node":0,"op":1}
+{"at":2,"kind":"deliver","from":0,"to":1}
+{"at":2,"kind":"confirm","from":1,"to":0,"op":1}
+{"at":2,"kind":"deliver","from":0,"to":2}
+{"at":2,"kind":"confirm","from":2,"to":0,"op":1}
+{"at":11,"kind":"crash","node":0}
+{"at":15,"kind":"read","node":1,"op":4,"value":"2","found":true}
+{"at":20,"kind":"partition","a":0,"b":1}
+```
+
+What this trace is: the naive store (acks before quorum) — note the
+premature `ack` on line 4, before any `confirm`. The crash on line 9
+landed after replication had completed (confirms on lines 6 and 8), so
+the promise was kept: the read on line 10 returns `"2"` and this
+schedule **passes**. Move the crash one tick after the ack (before the
+delivers) and the same store loses the write — the schedule, not the
+store, decided which ack became a lie.
+
+The stub store would instead produce `reject` entries and
+`read ... "found":false`.
+
 ## 4. Result — the verdict
+
+Failing (a different schedule — one where a crash lands between the ack
+and replication):
 
 ```json
 {
-  "seed": 42,
-  "schedule": "train/seed-007.json",
+  "seed": 108,
+  "schedule": "train/seed-019.json",
   "pass": false,
   "invariant": "no-lost-acknowledged-write",
   "op": 3,
   "trace_line": 17,
   "detail": "put alpha=2 acked at line 13; read at line 17 returned miss"
 }
+```
+
+Passing (the §2 schedule's trace from §3):
+
+```json
+{ "seed": 42, "schedule": "train/seed-007.json", "pass": true }
 ```
 
 | Field | Meaning |
