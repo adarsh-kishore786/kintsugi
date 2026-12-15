@@ -1,4 +1,5 @@
 .PHONY: build test run
+all: build run
 
 build:
 	go build ./...
