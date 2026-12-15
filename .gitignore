@@ -2,6 +2,7 @@
 /*.md
 !/README.md
 /lessons.md
+/questions.md
 *.pdf
 .env
 

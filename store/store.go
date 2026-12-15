@@ -38,6 +38,15 @@ func (n *Node) del(key string) { delete(n.Data, key) }
 // convention: nothing outside this package mutates node state directly.
 type Cluster struct {
 	Nodes []*Node
+
+	// Leader is the node ID that currently coordinates the cluster.
+	// It is STATE, not a constant: today it starts at 0 and nothing
+	// moves it, but once elections exist, store logic will change it —
+	// and "one leader per term" becomes checkable. Note that while
+	// replication is synchronous (all nodes identical), changing Leader
+	// is unobservable: which node answers a read only matters once
+	// replicas can disagree.
+	Leader int
 }
 
 // New creates an n-node cluster.
@@ -45,7 +54,7 @@ func New(n int) *Cluster {
 	if n < 1 {
 		n = 1
 	}
-	c := &Cluster{Nodes: make([]*Node, n)}
+	c := &Cluster{Nodes: make([]*Node, n), Leader: 0}
 	for i := range c.Nodes {
 		c.Nodes[i] = newNode(i)
 	}
@@ -70,11 +79,13 @@ func (c *Cluster) Put(key, value string) bool {
 
 // Get returns the value for key and whether it was found.
 //
-// v0: all replicas are identical, so any node answers. Once replication
-// becomes asynchronous, "which node answers, and is its answer safe to
-// serve" is a protocol decision — and a classic bug site.
+// v0: the leader answers. All replicas are identical, so this routing
+// is unobservable today — but the decision site now exists, which is
+// what matters: "which node answers, and is its answer safe to serve"
+// becomes a real protocol decision (and a classic bug site) once
+// replication is asynchronous.
 func (c *Cluster) Get(key string) (string, bool) {
-	return c.Nodes[0].get(key)
+	return c.Nodes[c.Leader].get(key)
 }
 
 // Delete removes key and reports whether the delete was acknowledged.
