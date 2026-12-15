@@ -1,73 +1,52 @@
 # Kintsugi
 
-A replicated key-value store evolved by agents against a deterministic fault simulator.
+A replicated key-value store evolved by agents against a deterministic
+fault simulator. The product is the repair loop, not the database.
 
-The simulator kills nodes, partitions the network, and delays, reorders and drops messages. Every failure is a replayable trace. Agents propose patches, each patch is scored by how many fault schedules it survives, and the survivors seed the next generation.
+## Status
+
+Ground-up rebuild in progress. Current state: **store v0**, the
+synchronous baseline.
 
 ## Layout
 
 ```
-cmd/kintsugi/          CLI: sim, replay, serve
-internal/model/        schedule, trace and verdict types
-internal/store/        the replicated store under test
-internal/sim/          deterministic event loop and network model
-internal/check/        invariant checks
-internal/suite/        schedule loading
-internal/runner/       run a suite
-internal/score/        fitness and regression gate
-internal/agent/        fixer interface (stub)
-internal/nexus/        Fireworks/Nexus client
-internal/dashboard/    read-only stats API and SSE stream
-suites/train/          schedules used for repair
-suites/heldout/        schedules never used for repair
-web/                   TypeScript dashboard
+store/          the store under test — the ONLY directory agents may edit
+cmd/kintsugi/   smoke test / CLI entry point
+web/            TypeScript dashboard (shares only a results schema with the core)
 ```
 
-Planning documents are intentionally gitignored; only this README is tracked.
+Build order: store (protocol, no simulator) -> model (frozen trace and
+schedule schema) -> simulator (virtual time, event queue, faults) ->
+checker (invariants) -> repair loop (runner, orchestrator, scorer,
+Nexus).
+
+## The frozen API
+
+Cluster-level client API, signatures never change — only implementations:
+
+```go
+Put(key, value string) bool   // acknowledged?
+Get(key string) (string, bool)
+Delete(key string) bool       // acknowledged?
+```
+
+Node helpers are internal. "Which node answers a Get" is an
+implementation decision, not part of the API.
+
+## Ownership (the wall)
+
+- The store owns every **decision** (ack policy, replication, read
+  routing, recovery). The simulator owns every **physical fact**
+  (delivery, faults, timing).
+- The simulator, checker and schedules are frozen to agents and frozen
+  to the team once suites are generated.
+- After bugs are planted in `store/`, no human edits `store/` again —
+  only the repair loop does, via accepted patches.
 
 ## Run
 
 ```sh
-go run ./cmd/kintsugi sim -suite suites/train
-go run ./cmd/kintsugi replay -schedule suites/train/seed-001.json
-go run ./cmd/kintsugi serve -addr :8080
+make test   # unit tests
+make run    # smoke test
 ```
-
-Dashboard:
-
-```sh
-cd web
-npm install
-npm run dev
-```
-
-The Go server serves `web/dist` when it exists, otherwise `web/`. The Vite dev server proxies `/api` to `localhost:8080`.
-
-## Nexus
-
-The repair loop calls an OpenAI-compatible endpoint, defaulting to Fireworks with model `auto`:
-
-```sh
-export FIREWORKS_API_KEY=...
-export NEXUS_BASE_URL=https://api.fireworks.ai/inference/v1
-export NEXUS_MODEL=auto
-```
-
-Each patch attempt is a separate call, and the response's serving model is recorded.
-
-## Determinism rules
-
-These are not optional. A non-deterministic simulator makes replay a lie.
-
-- The store is a pure `step(state, event) -> (state, effects)`.
-- Virtual time in integer ticks; no wall clock.
-- One explicit seeded RNG; no global randomness.
-- No goroutines or channels in the protocol logic.
-- No map iteration order in protocol decisions.
-- One event queue with a stable tie-breaker (sequence number).
-
-## Status
-
-Starter code. The simulator, store, checker and CLI run end to end. The repair loop, worktree runner and Nexus integration are stubs to fill in next.
-
-The sample suite deliberately fails: `seed-001` and `seed-002` lose an acknowledged write because the store acknowledges before a quorum has the value.
