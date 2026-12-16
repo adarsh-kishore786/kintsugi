@@ -7,49 +7,17 @@
 package sim
 
 import (
-	"encoding/json"
-	"fmt"
-	"os"
+	"sort"
 
 	"github.com/adarsh-kishore786/kintsugi/store"
 )
 
-// Schedule is the input script for one simulation run.
-type Schedule struct {
-	Seed   int64   `json:"seed"`
-	Nodes  int     `json:"nodes"`
-	Events []Event `json:"events"`
-}
-
-// Event is either a client operation or a fault injection.
-type Event struct {
-	At    int64  `json:"at"`
-	Op    *Op    `json:"op,omitempty"`
-	Fault *Fault `json:"fault,omitempty"`
-}
-
-// Op is one client operation in a schedule.
-type Op struct {
-	ID     int    `json:"id"`
-	Client int    `json:"client"`
-	Kind   string `json:"kind"` // put, get, delete
-	Key    string `json:"key"`
-	Value  string `json:"value,omitempty"`
-	To     int    `json:"to"`
-}
-
-// Fault is one timed fault event in a schedule.
-type Fault struct {
-	Kind string `json:"kind"` // crash, restart, partition, heal
-	Node int    `json:"node,omitempty"`
-	A    int    `json:"a,omitempty"`
-	B    int    `json:"b,omitempty"`
-}
-
 // Sim holds the deterministic testing environment for one run.
 type Sim struct {
-	Schedule Schedule
-	Cluster  *store.Cluster
+	Schedule    Schedule
+	Cluster     *store.Cluster
+	crashed     map[int]bool
+	partitioned map[link]bool
 }
 
 // New creates a simulation environment and its n-node cluster from a
@@ -61,27 +29,11 @@ func New(schedule Schedule) *Sim {
 	}
 
 	return &Sim{
-		Schedule: schedule,
-		Cluster:  store.New(n),
+		Schedule:    schedule,
+		Cluster:     store.New(n),
+		crashed:     make(map[int]bool),
+		partitioned: make(map[link]bool),
 	}
-}
-
-// ParseSchedule decodes a schedule JSON document.
-func ParseSchedule(data []byte) (Schedule, error) {
-	var s Schedule
-	if err := json.Unmarshal(data, &s); err != nil {
-		return Schedule{}, fmt.Errorf("parse schedule: %w", err)
-	}
-	return s, nil
-}
-
-// LoadSchedule reads and decodes a schedule JSON file.
-func LoadSchedule(path string) (Schedule, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return Schedule{}, err
-	}
-	return ParseSchedule(data)
 }
 
 // Load creates a simulation environment from a schedule file.
@@ -93,11 +45,47 @@ func Load(path string) (*Sim, error) {
 	return New(schedule), nil
 }
 
-// Delay returns how many virtual ticks a message takes to propagate from
-// one node to another.
-//
-// TODO(physics): replace the constant with per-link base latency, jitter,
-// and active delay faults once the schedule can modify network physics.
-func (s *Sim) Delay(from, to int) int64 {
-	return 1
+// Run executes the schedule against the cluster and returns the trace.
+// Same schedule + same store code must produce a byte-identical trace.
+func Run(schedule Schedule) Trace {
+	return New(schedule).Run()
+}
+
+// Run executes this simulation's schedule against its cluster.
+func (s *Sim) Run() Trace {
+	events := make([]Event, len(s.Schedule.Events))
+	copy(events, s.Schedule.Events)
+	sort.SliceStable(events, func(i, j int) bool {
+		return events[i].At < events[j].At
+	})
+
+	trace := make(Trace, 0, len(events))
+	for _, event := range events {
+		if event.Fault != nil {
+			trace = append(trace, s.applyFault(event.At, event.Fault))
+		}
+		if event.Op != nil {
+			trace = append(trace, s.stepOp(event.At, event.Op)...)
+		}
+	}
+	return trace
+}
+
+// stepOp drives the store through one client operation and translates its
+// emitted effects into trace entries.
+func (s *Sim) stepOp(at int64, op *Op) Trace {
+	effects := s.Cluster.Step(store.Event{
+		Kind:   op.Kind,
+		Node:   op.To,
+		Op:     op.ID,
+		Client: op.Client,
+		Key:    op.Key,
+		Value:  op.Value,
+	})
+
+	trace := make(Trace, 0, len(effects))
+	for _, effect := range effects {
+		trace = append(trace, effectToEntry(at, effect))
+	}
+	return trace
 }
