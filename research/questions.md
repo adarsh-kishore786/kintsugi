@@ -162,9 +162,9 @@ freshness. Break exactly that correlation.)
 
 ---
 
-## Decisions for the team (not mine alone)
+## Decisions for the team (settled 2026-12-16 — see `research/goal.md`)
 
-- Raft-lite vs primary-backup-with-quorum as the store's protocol
-- Invariant suite only, or also bounded linearizability (Porcupine)
-- Suite size (target 10,000+) and patch fan-out per generation
-- One Nexus `auto` call per patch attempt vs a pinned model
+- ~~Raft-lite vs primary-backup-with-quorum as the store's protocol~~ → the protocol is not prescribed; it evolves out of the loop from the stub floor.
+- ~~Invariant suite only, or also bounded linearizability (Porcupine)~~ → invariant suite (five safety + liveness floor) first; Porcupine optional, not v1.
+- ~~Suite size and patch fan-out per generation~~ → target 10k+ schedules; heal fan-out K=8 per failure class default.
+- ~~One Nexus `auto` call per patch attempt vs a pinned model~~ → one `auto` call per attempt (pinned ids are 403 on Pro/Team); served model logged per attempt.

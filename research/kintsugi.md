@@ -8,7 +8,7 @@ For a platform team that has to prove a store survives partitions before launch:
 
 - **Store:** a minimal replicated KV store (3 nodes) with `Put`, `Get`, `Delete` and a small replication protocol.
 - **Simulator:** a single-threaded discrete-event model with virtual time and seeded schedules. Same seed plus same code gives the same trace.
-- **Repair loop:** run the suite, cluster failures by invariant, dispatch parallel fix agents, score every candidate on the full suite, keep the best, repeat.
+- **Two adversarial loops:** an attack loop proposes new fault schedules; a heal loop dispatches parallel fix agents, scores every candidate on the full suite, keeps the best, and repeats.
 - **Fitness:** schedules survived. Binary, objective, and impossible to benchmark-game.
 
 Throughput is structural, not decorative: thousands of schedules per generation and several candidate patches per failure class. The central artifact is a **scaling curve** — more agents, better store, same budget. Nexus routes each patch attempt and the dashboard records which model served which candidate.
@@ -18,7 +18,7 @@ Throughput is structural, not decorative: thousands of schedules per generation 
 - **Not a production database.** It is a testbed for evolving one under adversarial schedules.
 - **Not a Jepsen clone.** Jepsen tests real systems; we evolve one inside a model.
 - **Not a general coding agent.** The agent edits the store, never the simulator or the checker.
-- **Not "AI writes a database from scratch."** It starts from a deliberately buggy store with planted bugs.
+- **Not unconstrained code generation.** The store starts as an honest stub floor — no hand-written protocol, no planted bugs — and the protocol evolves out of the repair loop inside a frozen verifier.
 
 ## User value
 
@@ -40,14 +40,14 @@ These interfaces are fixed before any agent runs. Changing them mid-week is fata
 
 | Piece | Decision |
 | --- | --- |
-| Store API | `Put(k, v)`, `Get(k)`, `Delete(k)`; per-client session IDs for read-your-writes |
-| Topology | 3 nodes, one protocol |
+| Store API | `Put(k, v)`, `Get(k)`, `Delete(k)`; per-client session IDs (`store/contract.md`) |
+| Topology | 3 nodes, one protocol (the protocol itself evolves from the stub floor) |
 | Language | **Go** for the core; **TypeScript** for the dashboard |
-| Schedule format | JSON: seed, client operations, fault events with virtual timestamps |
-| Trace format | JSONL: every message, state transition and verdict, replayable by seed |
-| Invariants | No lost acknowledged write; monotonic reads; one leader per term; log matching; committed entries survive restart |
-| Linearizability | Bounded histories only (short op windows), not full Jepsen-style checking |
-| Agent write scope | `store/` only; simulator, checker and schedules are read-only, enforced by a diff path allowlist |
+| Schedule format | JSON: seed, nodes, events (`at`, `op.to`, fault kinds crash/restart/partition/heal; delay/drop/reorder/duplicate later) — `sim/contract.md` |
+| Trace format | JSONL: store effects vs physics entries, line-number identity, byte-identical replay — `sim/contract.md` |
+| Invariants | Five safety invariants + the liveness floor (invariant 6) — `sim/invariants.md` |
+| Linearizability | Invariant suite first; bounded linearizability (Porcupine) optional, not v1 |
+| Agent write scope | `store/` only; simulator, checker and schedules are read-only to agents, enforced by a diff path allowlist; attack agents propose schedules only via the admission door (`research/loop.md`) |
 
 ## Components
 
@@ -55,20 +55,20 @@ Ten pieces. The first five are the testbed; the last five are the repair loop ar
 
 | # | Component | Responsibility | In → Out | Owner |
 | --- | --- | --- | --- | --- |
-| 1 | **Store under test** (Go) | Replicated KV state machine and protocol | events → state, outgoing messages | P2 |
-| 2 | **Deterministic simulator** (Go) | Event loop, virtual time, network and faults | schedule + code → trace | P1 |
-| 3 | **Trace recorder / replayer** (Go) | Deterministic replay by seed and code hash | trace → identical trace | P1 |
-| 4 | **Invariant checker** (Go) | Decide pass/fail and name the violation | trace → verdict | P2 |
-| 5 | **Fault suite** (Go) | Versioned train and held-out schedules | seed → schedule | P1 |
-| 6 | **Patch runner** (Go) | Isolated worktree, build, full-suite run | diff → results | P2 |
-| 7 | **Agent orchestrator** (Go) | Cluster failures, fan out fix agents | failures → candidate diffs | P3 |
-| 8 | **Scorer / selector** (Go) | Fitness, regression gate, selection | results → accepted patch | P3 |
-| 9 | **Nexus integration** (Go) | Route each patch attempt, record serving model | prompt → patch + routing | P3 |
-| 10 | **Dashboard / telemetry** (TypeScript) | Live counters, scaling curve, trace view, cost | results → screen | P3 |
+| 1 | **Store under test** (Go) | Replicated KV state machine and protocol, evolved from the stub floor | events → state, effects | Infra (stub floor) / agents (implementation) |
+| 2 | **Deterministic simulator** (Go) | Event loop, virtual time, network and faults, delivery | schedule + code → trace | Infra |
+| 3 | **Trace recorder / replayer** (Go) | Deterministic replay by seed and code hash | trace → identical trace | Infra |
+| 4 | **Invariant checker** (Go) | Five safety invariants + liveness floor; name the violation | trace → verdict | Infra |
+| 5 | **Fault suite + admission door** (Go) | Versioned train and sealed held-out schedules; validated append-only admission (`research/loop.md`) | proposal → schedule | Infra |
+| 6 | **Attack loop** (Go) | Agents propose new schedules; validated admission; novelty/hypothesis steering | store + suite → proposals | Harness (madhav) |
+| 7 | **Patch runner / cascade** (Go) | Isolated worktree, build, target seed, full suite, regression gate | diff → results | Harness (madhav) |
+| 8 | **Heal loop / orchestrator** (Go) | Cluster failures, fan out fix agents, retry with feedback, merge | failures → candidate diffs → accepted patch | Harness (madhav) |
+| 9 | **Nexus integration** (Go) | Route each patch attempt, record serving model, tokens, cost | prompt → patch + routing | Harness (madhav) |
+| 10 | **Dashboard / telemetry** (TypeScript) | Live counters, scaling curve, trace view, cost | results → screen | Harness (madhav) |
 
 ### 1. Store under test
 
-One language, three nodes, one protocol. The store is written as a pure state machine, `step(state, event) → (state, effects)`, so the simulator can drive it without real sockets or threads. Bugs are planted deliberately across election, log truncation, commit index, read path, duplicate suppression and restart recovery. The agent may edit `store/` only.
+One language, three nodes, one protocol. The store is written as a pure state machine, `step(state, event) → (state, effects)`, so the simulator can drive it without real sockets or threads. It starts as an honest stub floor (frozen API, no protocol): every decision — ack policy, replication, read routing, recovery — is built by the repair loop. The agent may edit `store/` only.
 
 ### 2. Deterministic simulator
 
@@ -80,19 +80,19 @@ Every message, state transition, fault and verdict is appended to a JSONL trace 
 
 ### 4. Invariant checker
 
-The invariant suite runs on every trace: no lost acknowledged write, monotonic reads, one leader per term, log matching, committed entries survive restart. Bounded linearizability is checked on short histories with **Porcupine** if the store is Go. The verdict names the violated invariant and the shortest failing prefix, which is what the fix agent receives.
+The invariant suite runs on every trace: five safety invariants (no lost acknowledged write, monotonic reads, one leader per term, log matching, committed entries survive restart) plus the liveness floor in fault-free windows (`sim/invariants.md`). Bounded linearizability with **Porcupine** is optional and not v1. The verdict names the violated invariant and the shortest failing prefix, which is what the heal agent receives.
 
 ### 5. Fault suite
 
-Two directories: `suites/train/` and `suites/heldout/`. Each schedule is JSON with a seed, client operations and timed fault events. Profiles cover crash-only, partition-heavy, delay/reorder and mixed. Held-out seeds are never used for repair, only for the final number.
+Two directories: `suites/train/` and `suites/heldout/`. Each schedule is JSON (`sim/contract.md` §2). Profiles cover crash-only, partition-heavy, delay/reorder and mixed. Train grows append-only through the validated admission door (`research/loop.md`); held-out is sealed and only ever produces the final number.
 
-### 6. Patch runner
+### 6. Patch runner / evaluation cascade
 
-Each candidate diff is applied in a fresh **git worktree**, restricted to `store/` by a path allowlist. The runner builds it, executes the full suite with resource limits, and writes a results record. A patch that only passes the failing seed is rejected here.
+Each candidate diff is applied in a fresh **git worktree** (temp copy in harness v0), restricted to `store/` by a path allowlist. The runner evaluates cheap-to-expensive and stops at the first failure: apply+build → replay the target failing seed → full train suite → regression gate. Timings per stage are logged so the scaling experiment can tell verify-bound from inference-bound.
 
-### 7. Agent orchestrator
+### 7. Agent orchestrator (attack + heal)
 
-Failures are clustered by `(invariant, trace signature)`. For each cluster it assembles a compact context — violated invariant, shortest failing prefix, relevant code slice, prior accepted fixes — and fans out K fix agents in parallel. Each returns a unified diff. Nothing else in the repo is writable.
+Failures are clustered by `(invariant, trace signature)`. For each class the heal loop assembles a compact context — violated invariant, failing trace prefix, whole store code, prior accepted fixes — and fans out K fix candidates; each candidate is one `auto` call, with one retry round feeding the new verdict back. The attack loop proposes new schedules (mechanism first, then schedule JSON) through the validated admission door; heal never sees attack reasoning. Nothing else in the repo is writable.
 
 ### 8. Scorer / selector
 
@@ -146,29 +146,27 @@ schedules ──> runner ──> traces ──> cluster ──> fix agents ─�
 
 | Area | Decision |
 | --- | --- |
-| Starting point | A deliberately buggy store with 8–12 planted bugs across election, log, commit, reads and recovery |
+| Starting point | Honest stub floor: frozen API, no protocol, no planted bugs; protocol evolves out of the loop |
 | Simulator | Discrete-event, virtual time, single-threaded, seeded RNG, no real sockets |
 | Patch isolation | Git worktree per candidate, process limits, deterministic rerun |
-| Reward-hacking guard | Agent cannot edit simulator, checker or schedules; patch diff is path-filtered |
+| Reward-hacking guard | Agent cannot edit simulator, checker or suites; patch diff is path-filtered; attack schedules enter only via the validated admission door |
 | Overfitting guard | Held-out schedule suite; regression gate on every fixed seed |
-| Person 1 | Simulator, virtual time, deterministic replay, fault-suite generator |
-| Person 2 | Store, planted bugs, invariant checks, worktree runner |
-| Person 3 | Agent orchestration, Nexus, scoring/selection, dashboard |
+| Infra | Adarsh + Abhinav: simulator, checker, suites + admission door, store API surface |
+| Harness | madhav: attack loop, heal loop, orchestrator, patch evaluation, Nexus, scoring/selection, results log, dashboard |
 
-The trace and schedule formats are the shared contract. All three agree on them on Day 1 and do not change them. Person 1 owns the simulator's determinism; Person 2 owns the store's bug surface; Person 3 owns the fitness function. No one edits another's area without a review.
+The schedule and trace formats are the shared contract (`sim/contract.md`, `store/contract.md`); all three agree on them and do not change them. Infra owns the testbed's determinism and verdicts; the harness owns the loops and the fitness function. No one edits another's area without a review. Design docs: `agents/DESIGN.md`, `research/loop.md`, `research/spec-cli.md`.
 
 ## Schedule
 
-Building runs Dec 15–19 with Dec 17 as a rest day. Submissions close Dec 21 at 07:59 UTC (13:29 IST).
+Building runs Dec 15–20, no rest days. Submissions close Dec 21 at 07:59 UTC (13:29 IST).
 
 | Date | Goal |
 | --- | --- |
-| Dec 15 | Simulator skeleton, virtual time, deterministic replay, one planted bug, store interface |
-| Dec 16 | Fault-suite generator, invariant checks, worktree runner, dashboard skeleton |
-| Dec 17 | Rest |
-| Dec 18 | Repair loop: parallel patches, full-suite scoring, regression gate, Nexus calls |
-| Dec 19 | Scale to thousands of schedules, evaluation, demo recording |
-| Dec 20 | Buffer and submission |
+| Dec 16 | Testbed skeleton on the stub floor; harness v0 in `agents/` (heal + attack round-trip, cascade, attempts log) |
+| **Dec 17 (Thu)** | **Early demo checkpoint** — the loop on real agents, end-to-end at small scale |
+| Dec 18 | First full generation cycle (~300 schedules); Nexus Analytics + Savings screenshots; submission registered |
+| Dec 19 | Scale to 10k+ schedules; scaling experiment; sealed held-out final run |
+| Dec 20 | Buffer, README, video, submission |
 
 ## Evaluation and demo
 
@@ -176,21 +174,19 @@ The headline is a **scaling curve**, not a single number: does more agent throug
 
 ### The scaling experiment
 
-Run the same repair problem at concurrency **1, 5, 10, 25 and 50 agents**, twice: once with a fixed 10-minute wall clock and once with a fixed token budget. Report the median of three runs, with the interquartile range. The curve is the demo.
+Run the same repair problem at **heal concurrency {1, 5, 25}**, fixed wall clock, **one run per point reported as single runs** (no median/IQR claim). Only the heal fan-out scales; the attack loop runs at a fixed rate in all runs. Publish the curve even if it is flat. Locked 2026-12-16 (see `research/goal.md`).
 
 | Concurrency | Held-out survival | Time to first accepted fix | Fixes accepted | Tokens per fix | Cost per fix |
 | --- | --- | --- | --- | --- | --- |
 | 1 | | | | | |
 | 5 | | | | | |
-| 10 | | | | | |
 | 25 | | | | | |
-| 50 | | | | | |
 
 ### Metric table
 
 | Metric | Definition | Baseline | Target | Where shown |
 | --- | --- | --- | --- | --- |
-| Held-out survival | Share of never-used seeds with no invariant violation | buggy store at start | 100% | dashboard, final slide |
+| Held-out survival | Share of never-used seeds with no invariant violation | stub floor at start | 100% | dashboard, final slide |
 | Schedules survived | Absolute count on the full suite | 0 at start | 10,000+ | dashboard counter |
 | Time to first fix | Wall clock from first failure to first accepted patch | — | < 10 min | scaling table |
 | Fixes accepted | Patches that improved the suite with zero regressions | — | one per generation | generation timeline |
@@ -274,10 +270,10 @@ Documentation is only 5% of the score, but a missing Analytics or Savings screen
 
 - **Determinism is the whole product.** Real concurrency, wall-clock time, map iteration order and floating point all break replay. Single-threaded event loop, virtual time, seeded RNG, deterministic containers.
 - **The simulator is a model, not the network.** Fidelity limits what "survives" proves. Say so on screen.
-- **Agents may not fix deep protocol bugs.** Plant bugs of varying difficulty, keep partial progress visible, and keep a hard-bug backlog.
-- **Reward hacking.** The agent must never edit the checker or the schedules; enforce path allowlists and review diffs.
+- **Agents may not build deep protocol behavior.** Keep partial progress visible; hard failure classes emerge from the attack loop and form the backlog.
+- **Reward hacking.** The agent must never edit the checker or the suites; enforce path allowlists, the admission door, and review diffs.
 - **Overfitting.** A patch that fixes one seed and nothing else is not a fix. The full suite and held-out suite decide.
-- **Time.** A correct protocol is hard; a *simple* protocol with planted bugs is tractable. Keep the store small.
+- **Time.** A correct protocol is hard; a *simple* protocol grown from a stub floor is tractable. Keep the store small.
 
 Prior work, checked by title only:
 
@@ -289,10 +285,11 @@ Prior work, checked by title only:
 - [SWE-bench](https://www.swebench.com/) and [Agentless](https://github.com/OpenAutoCoder/Agentless) (LLM program repair)
 - [AlphaEvolve](https://deepmind.google/blog/alphaevolve-a-gemini-powered-coding-agent-for-designing-advanced-algorithms/) and [Darwin Gödel Machine](https://sakana.ai/dgm/) (evolutionary coding)
 
-## Open decisions
+## Decisions settled (2026-12-16)
 
-- Protocol: Raft-lite, or primary-backup with quorum?
-- Start from a store we write buggy, or fork a toy implementation?
-- Invariant suite only, or bounded linearizability as well?
-- Suite size and patch fan-out per generation.
-- Whether each patch is a separate Nexus `auto` call or a pinned model.
+- **Language:** Go for the core, TypeScript for the dashboard.
+- **Starting point:** honest stub floor; the protocol evolves out of the loop (no planted bugs).
+- **Invariants:** five safety invariants + liveness floor; bounded linearizability (Porcupine) optional, not v1.
+- **Suite size / fan-out:** target 10k+ schedules; heal fan-out K=8 per class default (prompt variants for diversity).
+- **Nexus:** every patch attempt is one `auto` call (pinned model ids are 403 on Pro/Team); serving model logged per attempt.
+- **Scaling experiment:** heal concurrency {1, 5, 25}, fixed wall clock, one run per point.

@@ -1,0 +1,8 @@
+{
+  "seed": 1,
+  "nodes": 3,
+  "events": [
+    { "at": 0, "op": { "id": 1, "client": 1, "kind": "put", "key": "alpha", "value": "1", "to": 0 } },
+    { "at": 5, "op": { "id": 2, "client": 1, "kind": "get", "key": "alpha", "to": 0 } }
+  ]
+}

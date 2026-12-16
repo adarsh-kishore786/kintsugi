@@ -13,3 +13,7 @@ node_modules/
 runs/
 *.log
 .DS_Store
+
+# Harness runtime artifacts
+agents/results/
+agents/suite/nearmiss/

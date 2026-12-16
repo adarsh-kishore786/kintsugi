@@ -6,6 +6,14 @@ Agents grow a correct replicated key-value store out of an honest stub
 floor, inside a deterministic fault simulator, under adversarial
 schedules — and every step is reproducible from a seed.
 
+Where things live: `store/` (the only directory agents may edit),
+`agents/` (the attack/heal harness; design in `agents/DESIGN.md`),
+`sim/` (simulator + contracts + invariants), `research/` (this anchor,
+design docs, study questions, harness digests), `web/` (dashboard).
+Frozen technical interfaces: `sim/contract.md`, `store/contract.md`,
+`sim/invariants.md`. Admission-door policies: `research/loop.md` and
+`research/spec-cli.md`. Harness research: `research/01`–`04`.
+
 The name is the product. Kintsugi repairs broken pottery with visible
 gold; every fix this system accepts leaves a seam — a replayable
 trace, a regression seed, a generation in the record.
@@ -63,13 +71,16 @@ Consequences we accept:
 
 **Infra — the frozen testbed** (Adarsh + Abhinav): the simulator
 (integer virtual time, one seeded RNG owned by the simulator, per-link
-faults), the checker (five safety invariants + the liveness floor, the
-oracle, the regime rules), the suites (train + sealed held-out) with a
-validated append-only admission door, the patch runner (worktree
-isolation, diff path filter, stub rejection), and the results store.
+faults, message delivery), the checker (five safety invariants + the
+liveness floor, the oracle, the regime rules), the suites (train +
+sealed held-out) with the validated append-only admission door
+(`research/loop.md`, `research/spec-cli.md`), and the store API surface
+(the stub floor).
 
 **Agents — the harness, the product** (madhav): two adversarial loops
-plus the glue that makes them honest.
+plus the glue that makes them honest — orchestrator, patch evaluation
+(worktree + cascade + regression gate), results log, scoring/selection,
+Nexus integration, dashboard.
 
 - **The heal loop:** best-of-N patch candidates per failure class,
   scored mechanically on the **full suite** with the **regression
@@ -145,7 +156,7 @@ survival, zero regressions.
 
 | Date | Goal |
 | --- | --- |
-| Dec 16 | Testbed end-to-end on the stub floor (schedule → sim → trace → verdict fails the liveness floor). Harness skeleton: runner, one heal round-trip, results log. |
+| Dec 16 | Testbed skeleton on the stub floor (schedule → sim → trace). Harness v0 in `agents/`: heal + attack round-trip, cascade, attempts log. |
 | **Dec 17 (Thu)** | **Early demo checkpoint — the first checkpoint.** The loop, on real agents, shown working end-to-end at small scale. |
 | Dec 18 | First full generation cycle (~300 schedules). Nexus Analytics + Savings screenshots captured (eligibility gate). Submission registered — submissions open. |
 | Dec 19 | Scale to 10k+ schedules. The scaling experiment. Sealed held-out final run. |
@@ -191,12 +202,18 @@ survival, zero regressions.
 
 ## Open items
 
-- Attack-admission requirements (R1–R7) handed to infra: proposal
-  channel, deterministic validator, non-degeneracy floor, content-hash
-  dedup, append-only immutable history, quotas, and the per-schedule
-  feedback record with a state fingerprint — the attack loop's only
-  steering signal.
-  a database" line contradict the locked pivot).
+- Admission door: policies are written (`research/loop.md`),
+  mechanics are specced (`research/spec-cli.md`), implementation is
+  pending on the infra side. Until then the harness uses dev-only
+  placeholders in `agents/devcheck/` and `agents/suite/` — see
+  `agents/DESIGN.md` §2 for the swap plan.
+- Infra gaps on the harness critical path: message delivery in `sim/`
+  (sends are recorded but not delivered back as events), the real
+  checker/verdict, and the `kintsugi` commands (`validate`, `admit`,
+  `feedback`, `run`, `replay`).
+- Open decisions listed in `research/spec-cli.md` (runs/ path keying,
+  fault-state legality in `validate`, quota semantics, fingerprint
+  alphabet versioning) — decide with infra before wiring the real door.
 - Village-raid dashboard: wanted, but internals first — polish only
   after the loop works, and every visual element must map to a
   measured number.
