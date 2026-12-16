@@ -105,8 +105,18 @@ func (s *Sim) Run() Trace {
 }
 
 // stepOp drives the store through one client operation and translates its
-// emitted effects into trace entries.
+// emitted effects into trace entries. A client op addressed to a crashed
+// node never reaches the store; the simulator records a loud rejection.
 func (s *Sim) stepOp(at int64, op *Op) Trace {
+	if s.crashed[op.To] {
+		return s.appendEffects(at, []store.Effect{{
+			Kind:   "reject",
+			Node:   op.To,
+			Op:     op.ID,
+			Reason: "node crashed",
+		}})
+	}
+
 	effects := s.stepper.Step(store.Event{
 		Kind:   op.Kind,
 		Node:   op.To,

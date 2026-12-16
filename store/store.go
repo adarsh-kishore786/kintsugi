@@ -2,7 +2,7 @@
 
 // OWNERSHIP: this package is the only directory that repair agents may modify.
 
-// The client-facing API below is a frozen contract — signatures never change, only their implementation.
+// The client-facing API is a frozen contract — signatures never change, only their implementation.
 // Get, Put and Delete
 
 package store
