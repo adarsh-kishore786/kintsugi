@@ -7,6 +7,7 @@
 package sim
 
 import (
+	"math/rand"
 	"sort"
 
 	"github.com/adarsh-kishore786/kintsugi/store"
@@ -18,10 +19,13 @@ type Sim struct {
 	Cluster     *store.Cluster
 	crashed     map[int]bool
 	partitioned map[link]bool
+	rng         *rand.Rand
 }
 
 // New creates a simulation environment and its n-node cluster from a
 // schedule.
+// The seed should be supplied by the schedule and hence by the cmd
+// tool that generates the schedule
 func New(schedule Schedule) *Sim {
 	n := schedule.Nodes
 	if n < 1 {
@@ -33,6 +37,7 @@ func New(schedule Schedule) *Sim {
 		Cluster:     store.New(n),
 		crashed:     make(map[int]bool),
 		partitioned: make(map[link]bool),
+		rng:         rand.New(rand.NewSource(schedule.Seed)),
 	}
 }
 
