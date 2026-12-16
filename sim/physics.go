@@ -15,10 +15,18 @@ func makeLink(a, b int) link {
 	return link{a: a, b: b}
 }
 
-// Delay returns how many virtual ticks a message takes to propagate from one node to another.
-// TODO(physics): replace the constant with per-link base latency, jitter, and active delay faults once the schedule can modify network physics.
+const (
+	baseLatency int64 = 2
+	maxJitter   int64 = 1
+)
+
+// Delay returns how many virtual ticks a message takes to propagate from
+// one node to another. Base latency is fixed per link today; jitter is
+// drawn from the simulator's seeded RNG so replay is deterministic.
+// TODO(physics): make base latency per-link and add active delay faults
+// once the schedule can modify network physics.
 func (s *Sim) Delay(from, to int) int64 {
-	return 2
+	return baseLatency + s.rng.Int63n(maxJitter+1)
 }
 
 // applyFault updates simulator physics state and emits the corresponding

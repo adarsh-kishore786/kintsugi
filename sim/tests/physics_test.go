@@ -1,19 +1,49 @@
 package sim_test
 
 import (
+	"math/rand"
 	"testing"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
 	"github.com/adarsh-kishore786/kintsugi/store"
 )
 
-func TestDelayStub(t *testing.T) {
-	s := sim.New(sim.Schedule{Nodes: 3})
-	if got := s.Delay(0, 1); got != 2 {
-		t.Fatalf("Delay(0,1) = %d, want 2", got)
+func TestDelayUsesSeededJitter(t *testing.T) {
+	const seed int64 = 42
+	a := sim.New(sim.Schedule{Seed: seed, Nodes: 3})
+	b := sim.New(sim.Schedule{Seed: seed, Nodes: 3})
+	ref := rand.New(rand.NewSource(seed))
+	seen := make(map[int64]bool)
+
+	for i := 0; i < 20; i++ {
+		got := a.Delay(0, 1)
+		if other := b.Delay(0, 1); got != other {
+			t.Fatalf("draw %d: same-seed delay %d != %d", i, got, other)
+		}
+		want := int64(2) + ref.Int63n(2)
+		if got != want {
+			t.Fatalf("draw %d: delay %d, want %d", i, got, want)
+		}
+		seen[got] = true
 	}
-	if got := s.Delay(2, 0); got != 2 {
-		t.Fatalf("Delay(2,0) = %d, want 2", got)
+	if len(seen) < 2 {
+		t.Fatal("jitter never varied across 20 draws")
+	}
+}
+
+func TestDelayDifferentSeedsDiffer(t *testing.T) {
+	a := sim.New(sim.Schedule{Seed: 1, Nodes: 3})
+	b := sim.New(sim.Schedule{Seed: 2, Nodes: 3})
+
+	allSame := true
+	for i := 0; i < 20; i++ {
+		if a.Delay(0, 1) != b.Delay(0, 1) {
+			allSame = false
+			break
+		}
+	}
+	if allSame {
+		t.Fatal("different seeds produced identical delay streams")
 	}
 }
 

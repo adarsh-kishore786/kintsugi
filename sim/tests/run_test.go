@@ -86,6 +86,29 @@ func TestRunAllFaults(t *testing.T) {
 	}
 }
 
+func TestRepeatedRunResetsJitterState(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  42,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+		},
+	}
+
+	s := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes))
+	first, err := s.Run().JSONL()
+	if err != nil {
+		t.Fatalf("first JSONL returned error: %v", err)
+	}
+	second, err := s.Run().JSONL()
+	if err != nil {
+		t.Fatalf("second JSONL returned error: %v", err)
+	}
+	if string(first) != string(second) {
+		t.Fatalf("repeated Run changed jittered trace\nfirst:\n%s\nsecond:\n%s", first, second)
+	}
+}
+
 func TestRunIsDeterministic(t *testing.T) {
 	schedule := sim.Schedule{
 		Seed:  99,

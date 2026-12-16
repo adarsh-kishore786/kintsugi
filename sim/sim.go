@@ -84,6 +84,9 @@ func Run(schedule Schedule) Trace {
 // Run executes this simulation's schedule against its cluster.
 func (s *Sim) Run() Trace {
 	s.queue = &eventQueue{}
+	s.crashed = make(map[int]bool)
+	s.partitioned = make(map[link]bool)
+	s.rng = rand.New(rand.NewSource(s.Schedule.Seed))
 	for _, ev := range s.Schedule.Events {
 		s.queue.push(queuedEvent{at: ev.At, op: ev.Op, fault: ev.Fault})
 	}

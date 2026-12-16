@@ -13,7 +13,7 @@ any store is the experiment.
 
 | Field | Meaning |
 | --- | --- |
-| `seed` | the generator's RNG seed; regenerates this schedule exactly. Meaningful only together with the generator's code hash. |
+| `seed` | the generator's RNG seed; regenerates this schedule exactly. Meaningful only together with the generator's code hash. Also seeds simulator-side physics randomness. |
 | `nodes` | cluster size (3). |
 | `events[].at` | virtual tick, an integer. Ticks order events; same-tick ties break by file order. |
 | `op.id` | operation id, unique within the schedule. Threads through every trace entry and the verdict. Also the dedup key if a client retries. |
@@ -113,10 +113,10 @@ This is a naive DB that acks before replicating. Here, no error occured as the r
 {"at":0,"kind":"send","from":0,"to":1,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}
 {"at":0,"kind":"send","from":0,"to":2,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}
 {"at":0,"kind":"ack","node":0,"op":1}
-{"at":2,"kind":"deliver","from":0,"to":1}
-{"at":2,"kind":"confirm","from":1,"to":0,"op":1}
-{"at":2,"kind":"deliver","from":0,"to":2}
-{"at":2,"kind":"confirm","from":2,"to":0,"op":1}
+{"at":3,"kind":"deliver","from":0,"to":1}
+{"at":3,"kind":"confirm","from":1,"to":0,"op":1}
+{"at":3,"kind":"deliver","from":0,"to":2}
+{"at":3,"kind":"confirm","from":2,"to":0,"op":1}
 {"at":11,"kind":"crash","node":0}
 {"at":15,"kind":"read","node":1,"op":4,"value":"2","found":true}
 {"at":20,"kind":"partition","a":0,"b":1}
@@ -159,17 +159,17 @@ We have the same naive DB as before, but now the failure happened *before* it co
 {"at":0,"kind":"ack","node":0,"op":1}
 {"at":2,"kind":"deliver","from":0,"to":1}
 {"at":2,"kind":"confirm","from":1,"to":0,"op":1}
-{"at":2,"kind":"deliver","from":0,"to":2}
-{"at":2,"kind":"confirm","from":2,"to":0,"op":1}
+{"at":3,"kind":"deliver","from":0,"to":2}
+{"at":3,"kind":"confirm","from":2,"to":0,"op":1}
 {"at":4,"kind":"read","node":1,"op":2,"value":"1","found":true}
 {"at":5,"kind":"accept","node":0,"op":3}
 {"at":5,"kind":"send","from":0,"to":1,"msg":{"type":"replicate","op":3,"key":"alpha","value":"2"}}
 {"at":5,"kind":"send","from":0,"to":2,"msg":{"type":"replicate","op":3,"key":"alpha","value":"2"}}
 {"at":5,"kind":"ack","node":0,"op":3}
 {"at":6,"kind":"crash","node":0}
-{"at":7,"kind":"drop","from":0,"to":1}
 {"at":7,"kind":"drop","from":0,"to":2}
 {"at":8,"kind":"read","node":1,"op":4,"value":"","found":false}
+{"at":8,"kind":"drop","from":0,"to":1}
 ```
 
 
@@ -182,8 +182,8 @@ We have the same naive DB as before, but now the failure happened *before* it co
   "pass": false,
   "invariant": "no-lost-acknowledged-write",
   "op": 3,
-  "trace_line": 17,
-  "detail": "put alpha=2 acked at line 13; read at line 17 returned miss"
+  "trace_line": 16,
+  "detail": "put alpha=2 acked at line 13; read at line 16 returned miss"
 }
 ```
 
