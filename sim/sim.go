@@ -81,6 +81,10 @@ func Run(schedule Schedule) Trace {
 	return New(schedule).Run()
 }
 
+// MaxProcessedEvents bounds one Run so a store that keeps generating
+// messages forever cannot hang the simulator.
+const MaxProcessedEvents = 10_000
+
 // Run executes this simulation's schedule against its cluster.
 func (s *Sim) Run() Trace {
 	s.queue = &eventQueue{}
@@ -92,7 +96,12 @@ func (s *Sim) Run() Trace {
 	}
 
 	trace := make(Trace, 0, len(s.Schedule.Events))
+	processed := 0
 	for !s.queue.empty() {
+		if processed >= MaxProcessedEvents {
+			break
+		}
+		processed++
 		ev := s.queue.pop()
 		if ev.fault != nil {
 			trace = append(trace, s.applyFault(ev.at, ev.fault)...)
