@@ -166,5 +166,7 @@ freshness. Break exactly that correlation.)
 
 - ~~Raft-lite vs primary-backup-with-quorum as the store's protocol~~ → the protocol is not prescribed; it evolves out of the loop from the stub floor.
 - ~~Invariant suite only, or also bounded linearizability (Porcupine)~~ → invariant suite (five safety + liveness floor) first; Porcupine optional, not v1.
-- ~~Suite size and patch fan-out per generation~~ → target 10k+ schedules; heal fan-out K=8 per failure class default.
+- ~~Suite size and patch fan-out per generation~~ → target 10k+ schedules; one heal agent with bounded turns (no parallel sampling); attack fan-out 2–3 attempts/cycle (mixed modes).
 - ~~One Nexus `auto` call per patch attempt vs a pinned model~~ → one `auto` call per attempt (pinned ids are 403 on Pro/Team); served model logged per attempt.
+- **Scaling experiment (re-locked Dec 16):** attack fan-out {1, 5, 25}, fixed wall clock, one run per point; held-out suite is the benchmark.
+- **Vocabulary (Dec 17):** invariant slugs were neutralised in `sim/invariants.md` (`coordination-uniqueness`, `history-prefix-agreement`, `durable-write-survive-restart`); the study questions below keep their original wording.

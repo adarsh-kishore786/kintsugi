@@ -17,3 +17,4 @@ runs/
 # Harness runtime artifacts
 agents/results/
 agents/suite/nearmiss/
+agents/workspaces/

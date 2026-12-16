@@ -11,7 +11,7 @@ For a platform team that has to prove a store survives partitions before launch:
 - **Two adversarial loops:** an attack loop proposes new fault schedules; a heal loop dispatches parallel fix agents, scores every candidate on the full suite, keeps the best, and repeats.
 - **Fitness:** schedules survived. Binary, objective, and impossible to benchmark-game.
 
-Throughput is structural, not decorative: thousands of schedules per generation and several candidate patches per failure class. The central artifact is a **scaling curve** — more agents, better store, same budget. Nexus routes each patch attempt and the dashboard records which model served which candidate.
+Throughput is structural, not decorative: thousands of schedules per run, a fan-out of attack attempts per cycle, and one bounded-turn heal agent per cycle. The central artifact is a **scaling curve** — more adversarial discovery throughput, better store, same budget. Nexus routes each call and the dashboard records which model served which attempt.
 
 ## What this is not
 
@@ -80,7 +80,7 @@ Every message, state transition, fault and verdict is appended to a JSONL trace 
 
 ### 4. Invariant checker
 
-The invariant suite runs on every trace: five safety invariants (no lost acknowledged write, monotonic reads, one leader per term, log matching, committed entries survive restart) plus the liveness floor in fault-free windows (`sim/invariants.md`). Bounded linearizability with **Porcupine** is optional and not v1. The verdict names the violated invariant and the shortest failing prefix, which is what the heal agent receives.
+The invariant suite runs on every trace: five safety invariants (`no-lost-acknowledged-write`, `monotonic-reads`, `coordination-uniqueness`, `history-prefix-agreement`, `durable-write-survive-restart`) plus the `liveness-floor` in fault-free windows (`sim/invariants.md`, neutral protocol vocabulary). Bounded linearizability with **Porcupine** is optional and not v1. The verdict names the violated invariant and the shortest failing prefix, which is what the heal agent receives.
 
 ### 5. Fault suite
 
@@ -92,11 +92,11 @@ Each candidate diff is applied in a fresh **git worktree** (temp copy in harness
 
 ### 7. Agent orchestrator (attack + heal)
 
-Failures are clustered by `(invariant, trace signature)`. For each class the heal loop assembles a compact context — violated invariant, failing trace prefix, whole store code, prior accepted fixes — and fans out K fix candidates; each candidate is one `auto` call, with one retry round feeding the new verdict back. The attack loop proposes new schedules (mechanism first, then schedule JSON) through the validated admission door; heal never sees attack reasoning. Nothing else in the repo is writable.
+One cycle: run the suite → attack fan-out (2–3 attempts per cycle, mixed modes: hypothesis / mutation / swarm-toggle) → one heal agent → accept or exhaust → commit to a new branch (`kintsugi/gen-NNN`, chained from the previous cycle's branch). The heal agent is a single bounded-turn agent: all failures in one context (violated invariant, failing trace prefix, whole store code, prior accepted fixes, prior failed patches with mechanical rejection reasons); each turn may call read-only deterministic tools and proposes one patch, with cascade feedback as the next turn. Heal never sees attack reasoning. Nothing else in the repo is writable.
 
 ### 8. Scorer / selector
 
-Fitness is full-suite survival. A regression gate requires every previously fixed seed to keep passing. Ties break on cost and wall-clock time. The best patch per cluster is merged, its failing seeds join the regression set, and the next generation starts.
+Fitness is full-suite survival. A patch is accepted iff it causes **zero regressions** (every previously passing schedule still passes) and a **strict improvement** (≥ 1 previously failing schedule now passes) — partial fixes count, and remaining failures roll into the next cycle. One accepted patch per cycle ⇒ no merge conflicts. Ties break on cost and wall-clock time.
 
 ### 9. Nexus integration
 
@@ -174,9 +174,9 @@ The headline is a **scaling curve**, not a single number: does more agent throug
 
 ### The scaling experiment
 
-Run the same repair problem at **heal concurrency {1, 5, 25}**, fixed wall clock, **one run per point reported as single runs** (no median/IQR claim). Only the heal fan-out scales; the attack loop runs at a fixed rate in all runs. Publish the curve even if it is flat. Locked 2026-12-16 (see `research/goal.md`).
+Run the same repair problem at **attack fan-out {1, 5, 25}** (parallel attack attempts per cycle), fixed wall clock, **one run per point reported as single runs** (no median/IQR claim). The heal agent is fixed (one bounded-turn agent per cycle); only the parallel attack side scales. Isolated `scale-*` branch chains per arm. Publish the curve even if it is flat. Re-locked 2026-12-16 (see `research/goal.md`).
 
-| Concurrency | Held-out survival | Time to first accepted fix | Fixes accepted | Tokens per fix | Cost per fix |
+| Attack fan-out | Held-out survival | Time to first accepted fix | Fixes accepted | Tokens per fix | Cost per fix |
 | --- | --- | --- | --- | --- | --- |
 | 1 | | | | | |
 | 5 | | | | | |
@@ -200,8 +200,8 @@ Run the same repair problem at **heal concurrency {1, 5, 25}**, fixed wall clock
 
 ### Baselines we must beat
 
-- **Single agent** vs swarm at the same token budget.
-- **Greedy first patch** vs scored selection over several candidates.
+- **Low attack fan-out** vs high attack fan-out at the same token budget.
+- **Single-turn heal** vs bounded-turn heal agent with tools and feedback.
 - **Full-suite scoring** vs scoring only the failing seed — this is what exposes the false-fix rate.
 - **No regression gate** vs regression gate — show that patches otherwise break earlier fixes.
 - **Random patches** as a sanity floor; if the agents do not beat random, the loop is not working.
@@ -210,7 +210,7 @@ Run the same repair problem at **heal concurrency {1, 5, 25}**, fixed wall clock
 
 - Do not report total tokens generated or agent count as outcomes. They are inputs.
 - Pre-register the headline metric before the run; do not pick the best-looking one afterwards.
-- Three repeats, median and IQR. No single cherry-picked run.
+- One run per point, reported as single runs (no median/IQR claim); no single cherry-picked run.
 - The held-out suite is never used for repair, and its result is reported even if it is bad.
 - Publish the scaling curve even if it is flat. A flat curve is a finding, not a failure.
 
@@ -218,7 +218,7 @@ Run the same repair problem at **heal concurrency {1, 5, 25}**, fixed wall clock
 
 1. **The user and the pain.** A platform team's store loses acknowledged writes under a partition; fixing this by hand is weeks of specialist work.
 2. **The failure.** Show the replayable trace: partition, delayed message, lost write.
-3. **The loop.** Scaling curve builds live: concurrency rising, survivors climbing, fixes accepted.
+3. **The loop.** Scaling curve builds live: attack fan-out rising, survivors climbing, fixes accepted.
 4. **The proof.** Accept a patch; rerun the full suite; violations drop and the regression counter stays at zero.
 5. **The generalisation.** Run the held-out suite on screen.
 6. **Nexus.** Show routing per candidate, Analytics, and Savings; name the favorite-feature example from the build.
@@ -290,6 +290,6 @@ Prior work, checked by title only:
 - **Language:** Go for the core, TypeScript for the dashboard.
 - **Starting point:** honest stub floor; the protocol evolves out of the loop (no planted bugs).
 - **Invariants:** five safety invariants + liveness floor; bounded linearizability (Porcupine) optional, not v1.
-- **Suite size / fan-out:** target 10k+ schedules; heal fan-out K=8 per class default (prompt variants for diversity).
-- **Nexus:** every patch attempt is one `auto` call (pinned model ids are 403 on Pro/Team); serving model logged per attempt.
-- **Scaling experiment:** heal concurrency {1, 5, 25}, fixed wall clock, one run per point.
+- **Suite size / loops:** target 10k+ schedules; one heal agent with bounded turns (no parallel sampling); attack fan-out 2–3 attempts/cycle (mixed modes).
+- **Nexus:** every model call is one `auto` call (pinned model ids are 403 on Pro/Team); serving model logged per call.
+- **Scaling experiment:** attack fan-out {1, 5, 25}, fixed wall clock, one run per point; held-out suite is the benchmark.

@@ -3,42 +3,48 @@
 A replicated key-value store evolved by agents against a deterministic
 fault simulator. The product is the repair loop, not the database.
 
-**Start here:** `research/goal.md` (the anchor — what we are building
-and why), then `sim/contract.md`, `store/contract.md`,
-`sim/invariants.md` (frozen interfaces), `agents/DESIGN.md` (harness
-design), `research/loop.md` + `research/spec-cli.md` (admission door
-and CLI spec), `research/kintsugi.md` (design/plan), `research/lessons.md`
-(design knowledge), `research/questions.md` (open study questions).
+**For agents:** read `AGENTS.md` first. `research/` is human reading only.
 
-## Status (Dec 16 2026)
+**For humans:** start with `research/goal.md` (the anchor — what we are
+building and why), then `sim/contract.md`, `store/contract.md`,
+`sim/invariants.md` (frozen interfaces, neutral protocol vocabulary),
+`agents/DESIGN.md` (harness design), `research/loop.md` +
+`research/spec-cli.md` (admission door and CLI spec),
+`research/kintsugi.md` (design/plan), `research/lessons.md` (design
+knowledge), `research/questions.md` (open study questions).
+
+## Status (Dec 17 2026)
 
 - **Store:** honest stub floor — frozen client API (`Put`/`Get`/`Delete`),
   no protocol yet; the protocol evolves out of the repair loop.
-- **Simulator (`sim/`):** schedule JSON → deterministic trace; physics
-  for crash/restart/partition/heal. Message delivery loop and
-  delay/drop/reorder/duplicate faults are still pending.
+- **Simulator (`sim/`):** discrete-event queue, seeded RNG, crash /
+  restart / partition / heal physics, **message delivery** (sends are
+  scheduled and delivered back as store events; drops emitted on crash or
+  partition). Crash/restart recovery events are not yet delivered to the
+  store.
 - **Checker:** invariants frozen in `sim/invariants.md` (five safety
-  invariants + the liveness floor); the real checker package is pending
-  — prototype checks live in `store/tests/invariants_test.go`.
-- **Harness (`agents/`):** v0 attack/heal loops — Nexus `auto` heal
-  agent with spec-variant prompt + retry round, evaluation cascade
-  (apply+build → target seed → full suite → regression gate), merge to
-  `store/`, attack agent proposing schedules through a placeholder
-  validator, attempts log at `agents/results/attempts.jsonl`.
-  Dev-only placeholders (`agents/devcheck`, temp-copy evaluator) stand
-  in for the real checker/validator/runner — see `agents/DESIGN.md` §2.
-- **CLI (`cmd/kintsugi/`):** orchestrator skeleton; the `kintsugi`
-  commands are specced in `research/spec-cli.md`.
+  invariants + the liveness floor, neutral slugs); the real checker
+  package is pending — prototype checks live in
+  `store/tests/invariants_test.go`.
+- **CLI (`cmd/kintsugi/`):** command skeleton wired; `kintsugi bounds
+  --json` works (single source of limits, `bounds-v1` / `fp-v1`); other
+  commands return "not implemented" until their backends are injected.
+- **Harness (`agents/`):** v0 code (heal/attack round-trip, cascade,
+  attempts log) predates the locked v2 design in `agents/DESIGN.md`:
+  cycle = suite → attack fan-out → one bounded-turn heal agent → accept
+  (zero regressions + strict improvement) → commit to `kintsugi/gen-NNN`
+  branch chain. Dev-only placeholders in `agents/devcheck/` and the
+  temp-copy evaluator stand in for infra's checker/validator/runner.
 - **Dashboard (`web/`):** skeleton (TypeScript).
 
 ## Layout
 
 ```
 store/          the store under test — the ONLY directory agents may edit
-agents/         attack/heal harness: prompts, Nexus client, cascade, logs
+agents/         attack/heal harness: loops, Nexus client, cascade, logs, placeholders
 sim/            deterministic simulator, contracts, invariants
-research/       anchor, design docs, study questions, harness digests
-cmd/kintsugi/   CLI / orchestrator entry point
+research/       human-only: anchor, design docs, study questions, digests
+cmd/kintsugi/   CLI skeleton + bounds
 web/            TypeScript dashboard (reads results; never writes)
 ```
 
@@ -59,17 +65,18 @@ Delete(key string) bool       // acknowledged?
   (delivery, faults, timing).
 - The simulator, checker and suites are frozen to agents; attack agents
   propose schedules only through the validated admission door.
-- Infra (Adarsh + Abhinav): simulator, checker, suites + admission
-  door, store API surface. Harness (madhav): attack/heal loops,
-  orchestrator, patch evaluation, Nexus, results log, dashboard.
+- Infra: simulator, checker, suites + admission door, store API surface.
+  Harness: attack/heal loops, orchestrator, patch evaluation, Nexus,
+  results log, dashboard.
 - After the stub floor, no human edits `store/` — only the repair loop
   does, via accepted patches.
 
 ## Run
 
 ```sh
-make test        # all Go tests
-go run ./agents  # run the attack/heal harness (needs a Nexus API key)
+make test                              # all Go tests
+go run ./cmd/kintsugi bounds --json    # limits (bounds-v1, fp-v1)
+go run ./agents                        # run the attack/heal harness (needs Nexus key)
 go run ./agents/eval -schedules agents/suite/train   # evaluate schedules directly
 ```
 

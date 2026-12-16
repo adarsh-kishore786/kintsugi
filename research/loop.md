@@ -127,8 +127,8 @@ One feedback record per schedule, queryable via `kintsugi feedback`:
   - the fault-verb subset used by the schedule
   - trace-kind presence atoms (the ~12 `contract.md` §3 entry kinds)
   - cheap correlations, one small state machine each:
-    `ack-without-prior-confirm`, `commit-during-fault-window`,
-    `read-after-restart`, `vote-during-partition`
+    `ack-without-prior-confirm`, `durable-write-during-fault-window`,
+    `read-after-restart`, `ballot-during-partition`
 - **novelty** = `atoms(run) \ atoms(all prior suite runs)`, against
   one global ledger (split per-invariant only if mode credit gets
   noisy). This is the attack loop's only steering signal.

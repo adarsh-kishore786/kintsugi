@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kintsugi — Harness Plan</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b23; --panel2: #1c232e; --line: #2a3340;
+    --gold: #d4a544; --gold-dim: #8a6d2f; --text: #dce3ec; --muted: #8b98a8;
+    --green: #4cc38a; --red: #e5484d; --blue: #6cb6ff; --purple: #b18cff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font: 15px/1.55 ui-sans-serif, system-ui, "Segoe UI", sans-serif; padding: 32px 40px 80px; }
+  h1 { font-size: 26px; letter-spacing: .5px; }
+  h1 .gold { color: var(--gold); }
+  h2 { font-size: 17px; color: var(--gold); margin: 36px 0 14px; text-transform: uppercase; letter-spacing: 1.5px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+  .sub { color: var(--muted); margin: 6px 0 0; }
+  .tag { display: inline-block; font-size: 11px; padding: 2px 9px; border-radius: 10px; margin-left: 8px; vertical-align: 2px; }
+  .tag.locked { background: #1d3a2a; color: var(--green); }
+  .tag.open { background: #3a1d1d; color: var(--red); }
+  .tag.wip { background: #2a2413; color: var(--gold); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card h3 { font-size: 15px; margin-bottom: 8px; color: var(--blue); }
+  .card h3 .id { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .card ul { margin-left: 18px; color: var(--text); }
+  .card li { margin: 5px 0; }
+  .card li.done { color: var(--muted); text-decoration: line-through; }
+  .card .why { color: var(--muted); font-size: 13px; margin-top: 8px; border-top: 1px dashed var(--line); padding-top: 8px; }
+  .flow { display: flex; flex-wrap: wrap; gap: 0; align-items: stretch; margin: 10px 0; }
+  .step { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; width: 218px; }
+  .step .n { font-size: 11px; color: var(--gold); letter-spacing: 1px; }
+  .step b { display: block; margin: 3px 0 4px; font-size: 14px; }
+  .step span { color: var(--muted); font-size: 12.5px; }
+  .arrow { align-self: center; color: var(--gold-dim); font-size: 20px; padding: 0 8px; }
+  .loopback { color: var(--purple); font-size: 12.5px; margin-top: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+  td code, .mono { font-family: ui-monospace, "JetBrains Mono", monospace; font-size: 12.5px; color: var(--gold); }
+  .branch-svg { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-top: 8px; }
+  .q { border-left: 3px solid var(--red); padding: 8px 14px; background: var(--panel); border-radius: 0 8px 8px 0; margin: 8px 0; font-size: 14px; }
+  .q b { color: var(--gold); }
+  .pill { display:inline-block; background:var(--panel2); border:1px solid var(--line); border-radius:6px; padding:1px 8px; font-size:12px; margin:1px 2px; }
+  .legend { margin-top: 6px; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+
+<h1>Kintsugi <span class="gold">— Harness Plan</span> <span class="tag locked">v2.1 · locked Dec 16</span></h1>
+<p class="sub">madhav's side of the build: the attack/heal loops, the tools they use, the branches they write, and the data they produce.
+Anchor: <span class="mono">research/goal.md</span> · Frozen interfaces: <span class="mono">sim/contract.md</span>, <span class="mono">store/contract.md</span>, <span class="mono">sim/invariants.md</span> · Target CLI: <span class="mono">research/spec-cli.md</span></p>
+
+<h2>The cycle model <span class="tag locked">all decisions locked</span></h2>
+<div class="flow">
+  <div class="step"><div class="n">PHASE 0</div><b>Run the suite</b><span>deterministic eval on the current branch's store → failures grouped by (invariant, prefix shape)</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><div class="n">PHASE 1</div><b>Attack — fan-out</b><span>2–3 attempts per cycle, mixed modes (hypothesis / mutation / swarm) → validate → run → violating schedules admitted to the train suite. This is the parallel side: proposals never conflict.</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><div class="n">PHASE 2</div><b>Heal — ONE agent, bounded turns</b><span>single context with <u>all</u> failures. Each turn: read-only deterministic tools (replay a schedule, list verdicts, read store code) → propose one patch → cascade runs → feedback returns as next turn. ~8 turns max. No sampling, no parallel candidates.</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><div class="n">PHASE 3</div><b>Accept or exhaust</b><span>acceptance = zero regressions + strict improvement (≥1 previously-failing schedule now passes — partial fixes ARE accepted; remaining failures roll into the next cycle). Turn budget exhausted with no acceptable patch ⇒ no branch, failures logged.</span></div>
+  <div class="arrow">→</div>
+  <div class="step"><div class="n">PHASE 4</div><b>Commit new branch</b><span>accepted patch lands on <span class="mono">kintsugi/gen-NNN</span>, chained from the previous cycle's branch — the evolution of the store is the branch chain</span></div>
+</div>
+<p class="loopback">↺ next cycle starts from the new branch — one heal agent ⇒ one patch per generation ⇒ no merge conflicts, no sequential merge cost</p>
+
+<h2>Scaling experiment <span class="tag locked">re-locked Dec 16</span></h2>
+<p style="margin-bottom:6px">The pre-registered knob is now <b>attack fan-out {1, 5, 25}</b>: how many attack attempts run in parallel per cycle. Heal is always one agent with a fixed turn budget; attack rate scales. Fixed wall clock, one run per arm, isolated <span class="mono">scale-*</span> branch chains. The curve tests: <i>does more adversarial discovery throughput produce a better store in the same budget?</i> Published even if flat. (Replaces "heal concurrency {1,5,25}" in <span class="mono">research/goal.md</span> — to be re-locked in the doc before any run.)</p>
+
+<h2>Branch model <span class="tag open">naming &amp; workspaces — grilling now</span></h2>
+<svg class="branch-svg" width="100%" height="230" viewBox="0 0 980 230" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="ah" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8a6d2f"/></marker>
+  </defs>
+  <text x="20" y="40" fill="#8b98a8" font-size="12">main — stub floor + frozen testbed (humans only)</text>
+  <line x1="20" y1="60" x2="940" y2="60" stroke="#2a3340" stroke-width="3"/>
+  <circle cx="120" cy="60" r="6" fill="#d4a544"/>
+  <circle cx="330" cy="60" r="4" fill="#2a3340"/>
+  <circle cx="520" cy="60" r="4" fill="#2a3340"/>
+  <circle cx="700" cy="60" r="4" fill="#2a3340"/>
+  <circle cx="870" cy="60" r="4" fill="#2a3340"/>
+  <text x="100" y="88" fill="#d4a544" font-size="11" font-family="monospace">stub</text>
+
+  <path d="M120,60 C160,60 170,110 210,110" stroke="#8a6d2f" fill="none" marker-end="url(#ah)"/>
+  <line x1="210" y1="110" x2="600" y2="110" stroke="#4cc38a" stroke-width="3"/>
+  <circle cx="380" cy="110" r="6" fill="#4cc38a"/>
+  <text x="250" y="100" fill="#4cc38a" font-size="11" font-family="monospace">gen-001: acks + reads</text>
+  <text x="395" y="134" fill="#8b98a8" font-size="10.5">accepted patch = one commit by the harness</text>
+
+  <path d="M380,110 C420,110 430,160 470,160" stroke="#8a6d2f" fill="none" marker-end="url(#ah)"/>
+  <line x1="470" y1="160" x2="780" y2="160" stroke="#6cb6ff" stroke-width="3"/>
+  <circle cx="640" cy="160" r="6" fill="#6cb6ff"/>
+  <text x="500" y="152" fill="#6cb6ff" font-size="11" font-family="monospace">gen-002: replication under faults</text>
+  <text x="655" y="184" fill="#8b98a8" font-size="10.5">each cycle branches from the previous cycle's branch</text>
+
+  <path d="M640,160 C680,160 690,205 730,205" stroke="#8a6d2f" fill="none" marker-end="url(#ah)"/>
+  <line x1="730" y1="205" x2="940" y2="205" stroke="#b18cff" stroke-width="3" stroke-dasharray="6 4"/>
+  <text x="750" y="198" fill="#b18cff" font-size="11" font-family="monospace">gen-NNN …</text>
+
+  <text x="700" y="35" fill="#8b98a8" font-size="11">scaling arms: isolated chains (scale-c1-gen-…) so concurrency runs never share branches</text>
+  <line x1="700" y1="42" x2="940" y2="42" stroke="#2a3340" stroke-width="2" stroke-dasharray="3 3"/>
+</svg>
+<p class="legend">The harness works in a per-cycle <span class="pill">git worktree</span> under a gitignored workspace dir — your checkout is never touched, parallel cycles are safe. Demo/README can then show the whole store evolution as a chain of diffs, one branch per generation.</p>
+
+<h2>Workstreams</h2>
+<div class="grid">
+  <div class="card"><h3><span class="id">A</span>Loop core v2 — single heal agent + branch chain <span class="tag wip">rebuild tonight</span></h3>
+    <ul>
+      <li>Rewrite the demo loop: suite → attack fan-out (2–3/cycle) → <b>one heal agent</b> (all failures in one context, bounded turns with tools) → first cascade-surviving patch → commit to new branch</li>
+      <li>Heal agent turns: propose-patch-per-turn with cascade feedback; read-only deterministic tools between proposals; ~8-turn budget (parameter)</li>
+      <li>Failure classes from <u>all</u> sources in one context: suite failures + admitted attack failures</li>
+      <li>Acceptance = zero regressions + strict improvement — <b>partial fixes accepted</b>; remaining failures carry to the next cycle (stepping stones compound)</li>
+      <li>Turn budget exhausted ⇒ no new branch, failures + reject reasons logged; next cycle attacks again with the accumulated history</li>
+    </ul>
+    <div class="why">Your call Dec 16: one heal agent with feedback-driven turns instead of parallel sampling — no merge problem, every generation is a single legible diff.</div>
+  </div>
+
+  <div class="card"><h3><span class="id">B</span>Branch checkout logic</h3>
+    <ul>
+      <li><span class="mono">latestBranch()</span>: find the chain head (gen-NNN) or fall back to main</li>
+      <li>Create branch per cycle; worktree per cycle under <span class="mono">agents/workspaces/</span></li>
+      <li>Isolated chains per scaling arm (prefixed branches)</li>
+      <li>Cleanup policy for workspaces; never touch the user's checkout</li>
+    </ul>
+    <div class="why">The evolution story = branch chain; parallel safety = worktrees.</div>
+  </div>
+
+  <div class="card"><h3><span class="id">C</span>Deterministic tools layer</h3>
+    <ul>
+      <li>One <span class="mono">Tools</span> interface in <span class="mono">agents/tools/</span>: runSuite, validateProposal, admit, feedback, evalPatch, bounds, version</li>
+      <li>One implementation behind the seam (placeholder: devcheck + direct <span class="mono">sim</span> calls). When infra ships the <span class="mono">kintsugi</span> commands, we swap it manually — one flag, one commit. <b>No auto-detect</b> (scrapped: unnecessary work).</li>
+      <li>Every tool call is logged (input hash, duration, result) — zero LLM tokens on bookkeeping</li>
+    </ul>
+    <div class="why">"Assuming we get spec-cli" — we code against the spec now and swap mechanically later.</div>
+  </div>
+
+  <div class="card"><h3><span class="id">D</span>Agent protocols (prompt engineering)</h3>
+    <ul>
+      <li>Heal prompt v2: all-failures structure — per failure: invariant + verdict + trace prefix; plus store code (from the cycle's branch), accepted-patch history, <b>failed-patch history with mechanical rejection reasons</b> (across cycles and within the turn loop), retry feedback; stub-floor spec variant vs repair variant</li>
+      <li>Attack prompt: M1 hypothesis (built), M2 near-miss mutation, M3 swarm-toggle; hypothesis-first JSON output; near-miss pool as few-shot examples</li>
+      <li>Feedback compression: <b>deterministic first</b> — top-N new atoms with counts, capped trace tails, sorted verdict summaries (pure Go, zero tokens). LLM-compression call only if prompts demonstrably bloat.</li>
+      <li>Prompt templates as versioned files, hash-logged per attempt</li>
+    </ul>
+    <div class="why">Digests 01+03: context near the fault is the biggest lever; mechanism-first attacks beat blind sampling.</div>
+  </div>
+
+  <div class="card"><h3><span class="id">E</span>Data store &amp; Nexus insights</h3>
+    <ul>
+      <li><span class="mono">attempts.jsonl</span> stays the source of truth (one row per model call)</li>
+      <li>Derived: routing table (per served model: attempts, acceptance rate, latency, tokens, cost), cost/latency per accepted fix, per-generation timeline, branch → patch → suite-survival mapping</li>
+      <li>Insights on how Nexus behaves: does <span class="mono">auto</span> route heal vs attack differently? hard classes to bigger models? cache hit rate?</li>
+      <li><span class="mono">kintsugi report</span>-style summary (JSON + HTML) feeding the dashboard later</li>
+    </ul>
+    <div class="why">"Storing data and insights on how nexus is working" — and it feeds the routing-table demo beat.</div>
+  </div>
+
+  <div class="card"><h3><span class="id">F</span>Scaling experiment runner</h3>
+    <ul>
+      <li>Varies <b>attack fan-out {1, 5, 25}</b> (parallel attack attempts per cycle); heal agent fixed (one agent, fixed turn budget); fixed wall clock, one run per arm</li>
+      <li>Pre-registered: same start state, same starting suite, isolated <span class="mono">scale-*</span> branch chains per arm</li>
+      <li>Emits the curve data from the attempts log: store quality vs wall clock, failures discovered per arm, bottleneck split (attack vs heal-turn vs verify)</li>
+      <li>Published even if flat; single runs labeled as single runs</li>
+    </ul>
+    <div class="why">Dec 19's headline, re-locked to attack fan-out after the single-heal-agent decision. <span class="mono">research/goal.md</span> gets the update before any run.</div>
+  </div>
+
+  <div class="card"><h3><span class="id">G</span>Demo hardening (Dec 17 morning)</h3>
+    <ul>
+      <li>Re-run the full cycle with the new model: stub → attack finds something → one heal agent → branch <span class="mono">kintsugi/gen-001</span> → (if sim allows) gen-002</li>
+      <li>Demo beats: the branch chain as the evolution story; attempts.jsonl + routing table as the telemetry story</li>
+      <li>One command: <span class="mono">go run ./agents</span>; clean, readable console output</li>
+    </ul>
+    <div class="why">Early demo checkpoint is Thursday morning — internals over polish.</div>
+  </div>
+  <div class="card"><h3><span class="id">H</span>Evaluation &amp; showcase <span class="tag wip">new · Dec 16</span></h3>
+    <ul>
+      <li><b>Growth curve</b>: per branch <span class="mono">kintsugi/gen-NNN</span> — schedules survived, failures remaining, generation timeline. The branch chain is the story; the curve is its quantitative shadow.</li>
+      <li><b>Sealed held-out run</b> at the end — the generalization number, reported whatever it is.</li>
+      <li><b>Nexus showcase</b>: routing table (heal vs attack calls by served model, acceptance rate per model), favorite-feature beat from a real routing example, per-builder Analytics/Savings screenshots (eligibility, by Dec 18).</li>
+      <li><b>Benchmark, eventually</b> (parked, not committed to the week): sealed held-out suite as the benchmark · golden-store parity comparison · variance study (loop-from-stub ×N, generations-to-target distribution).</li>
+    </ul>
+    <div class="why">Show the use case, the Nexus routing story, and how the store grew — all from data the harness already logs.</div>
+  </div>
+</div>
+
+<h2>Tools layer — placeholder → spec-cli mapping</h2>
+<table>
+  <tr><th>Loop needs</th><th>Today (Dec 17 pull)</th><th>When infra wires the backend</th></tr>
+  <tr><td>run suite → verdicts</td><td><code>agents/eval</code> + <code>agents/devcheck</code> (placeholder checker; sim now has queue + message delivery + crash physics)</td><td><code>kintsugi run --json</code> + real checker</td></tr>
+  <tr><td>validate an attack proposal</td><td><code>devcheck.Validate</code> using <code>bounds</code> values</td><td><code>kintsugi validate --json</code></td></tr>
+  <tr><td>admit a violating schedule</td><td>write <code>agents/suite/train/attack-NNN.json</code></td><td><code>kintsugi admit</code> (proposals/ queue, content-hash ids, manifest)</td></tr>
+  <tr><td>per-schedule feedback (fingerprint)</td><td>not yet (verdict only)</td><td><code>kintsugi feedback</code> (atoms, new_atoms; deterministic compression first)</td></tr>
+  <tr><td>evaluate a candidate patch</td><td>temp copy + cascade in <code>agents/runner.go</code></td><td><code>kintsugi patch --diff</code> (worktree, full suite, regression gate)</td></tr>
+  <tr><td>bounds / versions</td><td><b>exists:</b> <code>cmd/kintsugi/commands/bounds</code> package + <code>kintsugi bounds --json</code> (bounds-v1, fp-v1)</td><td><code>kintsugi version</code></td></tr>
+</table>
+
+<h2>Timeline</h2>
+<table>
+  <tr><th>When</th><th>Milestone</th><th>Owner-side dependency</th></tr>
+  <tr><td>Dec 16 night → 17</td><td>Docs synced (neutral vocabulary + re-locks); build workstreams A + B + C (cycle loop v2, branch chain, tools seam)</td><td>—</td></tr>
+  <tr><td>Dec 17 morning</td><td><b>Early demo</b>: full cycle on the branch chain, real Nexus calls, attempts log + routing table</td><td>sim message delivery landed Dec 17 ✓</td></tr>
+  <tr><td>Dec 17 day</td><td>D + E (attack modes M2/M3, feedback compression, insights/report)</td><td><code>kintsugi validate/admit/feedback</code> for the real door</td></tr>
+  <tr><td>Dec 18</td><td>First full generation cycle (~300 schedules); swap placeholders → real CLI; Nexus screenshots; register submission</td><td>real checker + suites + door from infra</td></tr>
+  <tr><td>Dec 19</td><td>F: scaling experiment {1,5,25}; sealed held-out final run</td><td>held-out suite sealed at pre-registration</td></tr>
+  <tr><td>Dec 20</td><td>Buffer, README, video, submission</td><td>—</td></tr>
+</table>
+
+<h2>Status — docs synced (Dec 17), build next</h2>
+<div class="q"><b>Done Dec 17:</b> docs precise &amp; consistent after Adarsh's neutral-vocabulary + CLI-skeleton pull (goal.md, kintsugi.md, questions.md, loop.md, DESIGN.md, README, this page). <code>research/</code> marked human-only in <code>AGENTS.md</code>.</div>
+<div class="q"><b>Locked parameters:</b> heal turn budget <b>8</b> (flag); demo attack fan-out <b>2–3 mixed modes</b>; branch chain <b>kintsugi/gen-NNN</b>; worktrees <b>agents/workspaces/</b>; acceptance = zero regression + strict improvement; scaling = attack fan-out {1,5,25}; benchmark = sealed held-out.</div>
+<div class="q"><b>Infra landed Dec 17:</b> discrete-event queue, seeded RNG, message delivery to store, crash physics, neutral contracts, CLI skeleton + <code>bounds</code>. Still pending: real checker, crash/restart recovery delivery to store, CLI backends (validate/admit/feedback/run/patch).</div>
+<div class="q"><b>Next:</b> build workstreams A+B+C — cycle loop v2 (attack fan-out → single bounded-turn heal agent → branch chain) + tools seam, then re-run the demo for the early checkpoint.</div>
+
+</body>
+</html>

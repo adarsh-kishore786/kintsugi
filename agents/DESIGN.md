@@ -1,240 +1,232 @@
-# Agents — attack/heal harness design
+# Agents — attack/heal harness design (v2)
 
-Status: v0 core, built Dec 16 night for the Dec 17 early demo checkpoint.
-All harness code lives in `agents/`. The anchor is `goal.md`; the frozen
-technical truth is `sim/contract.md`, `store/contract.md`,
-`sim/invariants.md`.
+Status: v2 design locked 2026-12-16; v0 code in this folder predates it and
+is being rebuilt to v2 (Dec 17). Anchor: `research/goal.md`. Frozen
+technical truth: `sim/contract.md`, `store/contract.md`,
+`sim/invariants.md` (neutral protocol vocabulary: invariants
+`coordination-uniqueness`, `history-prefix-agreement`,
+`durable-write-survive-restart`; effects `claim-coordination`, `ballot`,
+`durable-write`; fields `epoch`, `sequence`).
 
 ## 1. What this harness is
 
-Two adversarial loops around the frozen testbed, plus the glue that
-keeps them honest:
+Two adversarial loops around the frozen testbed:
 
 ```
-            ┌──────────────────────────── store/ (agent territory) ──────┐
-            │                                                            │
-  ATTACK    │   HEAL                                                     │
-  propose   │   failure class → prompt → Nexus auto → patch              │
-  schedule ─┼─► validate → run → violation? admit   apply+build → target │
-            │                         │                 seed → full suite  │
-            │                         │                 → regression gate │
-            │                         ▼                 → merge (git)      │
-            │                    train suite ◄──────────────┘             │
-            └────────────────────────────────────────────────────────────┘
+  PHASE 0            PHASE 1                 PHASE 2                      PHASE 3         PHASE 4
+  run the suite  →   attack fan-out      →   ONE heal agent, bounded  →   accept or   →   commit to
+  on current         (2-3 attempts/cycle,    turns: all failures in       exhaust         kintsugi/gen-NNN
+  branch's store     mixed modes) →          one context; each turn:                      (branched from
+                     validate → run →        read-only deterministic                      previous branch)
+                     admit violations        tools + one proposed patch
+                                             + cascade feedback
 ```
 
 - **Inference-time compute with an executable verifier.** The model only
   proposes (a patch, a schedule); everything else is deterministic Go:
   validation, evaluation, scoring, merging, logging.
-- **Separation.** Heal sees the symptom (invariant + minimized failing
-  trace prefix + store code + accepted-patch list). It never sees the
-  attack reasoning. Attack sees the store code and the existing suite,
-  never the heal prompts.
-- **Telemetry is code, not tokens.** Every model call becomes one row in
-  `agents/results/attempts.jsonl`.
+- **Separation.** Heal sees the symptom (invariant + failing trace prefix
+  + store code + accepted/failed history). It never sees the attack
+  reasoning. Attack sees the store code and the existing suite, never the
+  heal prompts.
+- **Telemetry is code, not tokens.** Every model call and every tool call
+  becomes one row in `agents/results/attempts.jsonl`.
 
-## 2. Alignment with infra (what exists, what is placeholder)
+## 2. Locked decisions (Dec 16)
 
-Infra's admission door is designed: policies in `research/loop.md`
-(R1–R7: proposal channel, non-degeneracy floor, content-hash dedup,
-append-only write rules, quotas, feedback/fingerprint read-back) and
-mechanics in `research/spec-cli.md` (`generate/run/check/replay/
-validate/admit/bounds/feedback/patch/loop/serve`). Implementation is
-pending; the harness placeholders below mirror those shapes so the
-swap is mechanical.
+| Decision | Value |
+| --- | --- |
+| Heal loop shape | **One heal agent per cycle, bounded turns** (~8, a parameter). No parallel sampling. Each turn: read-only deterministic tools (replay a schedule, list verdicts, read store code) + one proposed patch + cascade feedback as the next turn. |
+| Cycle order | Suite → **attack first** → heal (single context sees suite failures + fresh attack failures) → accept/exhaust → branch. |
+| Acceptance | **Zero regressions + strict improvement** (≥ 1 previously failing schedule now passes). **Partial fixes are accepted**; remaining failures roll into the next cycle. One accepted patch per cycle ⇒ no merge conflicts. |
+| Exhaustion | Turn budget exhausted with no acceptable patch ⇒ no new branch; failures + rejection reasons logged; next cycle retries with accumulated history. |
+| Branches | `kintsugi/gen-001`, `kintsugi/gen-002`, … each branched from the previous cycle's branch (`main` is gen-0, the stub floor). Scaling arms use isolated `scale-*` chains. |
+| Workspaces | Per-cycle git worktree under `agents/workspaces/<branch>` (gitignored). The user's checkout is never touched; parallel cycles are safe. |
+| Attack rate | 2–3 attempts per cycle in demo/co-evolution, mixed modes round-robin; fixed per arm in scaling runs. |
+| Tools layer | One `Tools` seam in `agents/tools/`. Placeholder implementation now; swap behind the seam manually when infra's `kintsugi` command backends land. **No auto-detect** (scrapped). |
+| Feedback compression | **Deterministic first** (pure Go: top-N new atoms with counts, capped trace tails, sorted verdict summaries). LLM-compression call only if prompts demonstrably bloat. |
+| Failed-fix history | Heal context includes prior accepted patches (one-liners), failed patches from earlier cycles with mechanical rejection reasons, and every failed turn within the current cycle. |
+| Scaling experiment | **Attack fan-out {1, 5, 25}** at fixed wall clock, one run per point (single runs), heal fixed. Re-locked in `research/goal.md`. |
+| Evaluation | Growth curve per branch; sealed held-out final run as the benchmark; Nexus routing table + routing-behavior analysis + HTML report page. |
+| Regression gate | Separate from invariants: every schedule that passed before the patch must still pass after it. |
 
-| Piece | Owner | State Dec 16 night | Harness uses |
-| --- | --- | --- | --- |
-| `sim/` schedule → trace | Adarsh/Abhinav | Exists: schedule JSON, physics for crash/restart/partition/heal, trace JSONL. **Missing: message delivery loop** (`send` is recorded but not delivered back as events) | `sim.LoadSchedule`, `sim.Run` |
-| `store/` stub floor | Adarsh/Abhinav | Exists: `Put/Get/Delete` return false; `Step` handles client ops only | read code into prompts, patch via harness |
-| Checker / verdict | Adarsh/Abhinav | **Not built yet** (prototype checks live in `store/tests/invariants_test.go`) | `agents/devcheck` **PLACEHOLDER** |
-| Suites + admission door | Adarsh/Abhinav | Policies specced (`research/loop.md`), implementation pending | `agents/suite/train/*.json` + `agents/devcheck.Validate` **PLACEHOLDER** |
-| `cmd/kintsugi` commands | infra + harness | skeleton only | harness runs as `go run ./agents`; loop-side commands (`patch`, `loop`, `serve`) are the harness's future CLI surface |
-| Nexus client | madhav | Built: `agents/nexus.go` (`auto` only, logs served model + usage) | every call |
-| Heal loop | madhav | Built: single call + 1 retry, cascade, regression gate, merge+commit | `agents/main.go` |
-| Attack loop | madhav | Built: M1 hypothesis mode + validator + admission/near-miss | `agents/main.go` |
-| Results log | madhav | Built: `agents/results/attempts.jsonl` | `agents/log.go` |
+## 3. Alignment with infra (after Dec 17 pull)
+
+| Piece | State | Harness uses |
+| --- | --- | --- |
+| `sim/` | Discrete-event queue, seeded RNG, crash/restart/partition/heal physics, **message delivery** (`send` effects scheduled with Delay and fed back as `deliver` store events; drops emitted on crash/partition). Crash/restart events are NOT yet delivered to the store. | `sim.LoadSchedule`, `sim.Run` |
+| `store/` | Stub floor (`Put/Get/Delete` return false; `Step` handles put/get/delete only). Neutral `Event`/`Effect` fields (`Epoch`, `Granted`, `Sequence`). | read code into prompts; patch via harness |
+| Checker / verdict | **Not built yet** (prototype checks in `store/tests/invariants_test.go`). | `agents/devcheck` **PLACEHOLDER** |
+| `cmd/kintsugi` | CLI skeleton wired: `bounds` works (`kintsugi bounds --json`); `validate/admit/feedback/run/check/replay/generate/patch/loop/serve/version` exist but return "not implemented" until their backends are injected (`Deps`). | `bounds` values can be imported/read; other commands placeholder |
+| Admission door | Policies `research/loop.md`, mechanics `research/spec-cli.md`; implementation pending. | `agents/devcheck.Validate` + `agents/suite/` **PLACEHOLDER** |
+| Nexus client | `agents/nexus.go` (`auto` only, logs served model, tokens, cost, latency) | every call |
 
 ### Placeholders to delete when infra lands
 
 1. **`agents/devcheck`** — placeholder checker (mirrors the prototype
-   checks) + placeholder schedule validator. Replace with infra's real
-   checker verdict and `kintsugi validate` / `kintsugi admit` /
-   `kintsugi bounds` / `kintsugi feedback`. Nothing outside `agents/`
-   imports it.
-2. **Temp-copy evaluation (`agents/runner.go`)** — copies
-   `go.mod`, `sim/`, `store/`, `agents/devcheck`, `agents/eval` to a
-   temp dir, applies the candidate patch there, builds, runs
-   `agents/eval`. Replace with infra's worktree runner / `kintsugi
-   patch` when it exists. The cascade shape stays.
-3. **Direct suite writes** — the placeholder attack loop writes
-   admitted schedules into `agents/suite/train/`; the real door takes
-   `proposals/<attempt-id>.json` (schedule + provenance) and only
-   `kintsugi admit` writes `suites/train/<hash>.json` + manifest
-   (`research/loop.md` R1/R5). The proposal JSON shape already matches:
-   `hypothesis`, `targeted_invariant`, `schedule`.
-4. **No message delivery** means the store's first correct patch can
-   only use the synchronous cluster surface (`Cluster.Step` applying to
-   all nodes); protocol evolution with coordination/messages waits on
-   infra's delivery loop.
+   checks, neutral vocabulary) + placeholder schedule validator. Replace
+   with infra's checker verdict and `kintsugi validate` / `admit` /
+   `bounds` / `feedback`. Nothing outside `agents/` imports it.
+2. **Temp-copy evaluation** — copies `go.mod`, `sim/`, `store/`,
+   `agents/devcheck`, `agents/eval` to a temp dir, applies the candidate
+   patch there, builds, runs the evaluator. Replace with `kintsugi patch`
+   / worktree runner. The cascade shape stays.
+3. **Direct suite writes** — the placeholder attack loop writes admitted
+   schedules into `agents/suite/train/`; the real door takes
+   `proposals/<attempt-id>.json` (schedule + provenance: `attempt_id`,
+   `mode`, `parent_hash`, `targeted_invariant`, `hypothesis`) and only
+   `kintsugi admit` writes `suites/train/<hash>.json` + manifest.
+4. **Bounds** — placeholder constants in devcheck should read the
+   `bounds` package (`cmd/kintsugi/commands/bounds`) instead of
+   duplicating numbers.
 
-## 3. Layout
+## 4. Layout (target v2)
 
 ```
 agents/
   DESIGN.md          this file
-  main.go            CLI + orchestrator: demo loop (heal → attack → heal)
+  plan.html          visual plan (human reading)
+  main.go            CLI + orchestrator: cycle loop (suite → attack → heal → branch)
   nexus.go           Fireworks Nexus client (model "auto"; served model + usage logged)
-  prompt.go          heal + attack prompt builders; invariant definitions
-  patch.go           parse/apply SEARCH/REPLACE or FULL file edit blocks; path allowlist
-  runner.go          eval cascade: temp copy, build, target seed, full suite
-  log.go             attempts.jsonl record + append
+  branch.go          branch chain + per-cycle worktrees under agents/workspaces/
+  tools/             Tools seam: runSuite, validateProposal, admit, feedback, evalPatch, bounds, version
+  heal.go            single bounded-turn heal agent: context builder, tools, turn loop
+  attack.go          attack fan-out: M1 hypothesis / M2 mutation / M3 swarm-toggle
+  prompt.go          prompt templates (versioned, hash-logged) + invariant definitions
+  patch.go           parse/apply edit blocks (SEARCH/REPLACE or FULL); store/-only allowlist
+  runner.go          evaluation cascade: apply+build → targeted failures → full suite → regression gate
+  log.go             attempts.jsonl record + append (model calls + tool calls)
+  report/            insights: routing table, growth curve, HTML report
   devcheck/          PLACEHOLDER checker + schedule validator (infra will replace)
-  eval/              evaluator program run inside the temp copy: schedule(s) → verdict JSON
-  suite/train/       train suite schedules (seed-001..003 hand-written; attack admissions append here)
-  suite/nearmiss/    runtime only, gitignored: valid attack schedules that did not violate
-  results/           runtime only, gitignored: attempts.jsonl
+  eval/              evaluator program run inside temp copies: schedules → verdict JSON
+  suite/train/       train suite schedules (placeholder location)
+  suite/nearmiss/    runtime only, gitignored
+  results/           runtime only, gitignored: attempts.jsonl, reports
+  workspaces/        runtime only, gitignored: per-cycle worktrees
 ```
 
-Run: `go run ./agents` (flags: `-generations`, `-k`, `-attack`, `-retry`,
-`-commit`, `-max-tokens`, `-temperature`, `-suite`, `-results`, `-root`).
+## 5. Cycle protocol
 
-## 4. Heal loop
+### Phase 0 — run the suite
+Evaluate all train schedules against the store at the latest branch head.
+Group failures into failure classes by `(invariant, prefix shape)`. Record
+the passing set (for the regression gate).
 
-### 4.1 Shape (locked)
+### Phase 1 — attack fan-out
+Run 2–3 attack attempts (demo) in parallel, modes round-robin:
+- **M1 hypothesis-from-invariant:** invariants + current store code +
+  schedule format + existing suite; model states the mechanism first, then
+  the schedule: `{"hypothesis", "targeted_invariant", "schedule"}`.
+- **M2 mutate-near-miss:** 2–3 near-miss schedules as examples; strategy
+  ∈ {`mutate-existing`, `semantic-equiv`, `generate-new`}.
+- **M3 swarm-toggle:** forbid a random subset of fault verbs in the
+  prompt; occasionally the full set.
+Each proposal is validated (placeholder validator now; `kintsugi
+validate` later), run against the current store, and either admitted
+(violation → stays in train suite; next heal context includes it) or
+parked in `agents/suite/nearmiss/`. Rejections are logged with machine-
+readable reasons; one self-repair attempt per proposal.
 
-One candidate = one `auto` call with a fixed, rigid prompt; no tool
-loop in v0. One **retry round** per slot when round 1 is rejected: the
-prompt gets the previous patch + the mechanical failure reason (compile
-error / target seed still failing with new verdict / regression / no
-improvement). Max 2 calls per slot.
+### Phase 2 — one heal agent, bounded turns
+Single context (built once, grown per turn):
+1. `VIOLATED INVARIANTS` — all current failures: slug + definition +
+   verdict (schedule, seed, op, trace line, detail) + failing trace prefix.
+2. `STORE CODE` — every non-test file in `store/` plus
+   `store/contract.md` from the cycle's branch.
+3. `HISTORY` — previously accepted patches (one-liners); failed patches
+   from earlier cycles on these failures with mechanical rejection
+   reasons; this cycle's failed turns (patch + feedback).
+4. `BOUNDS` — from `kintsugi bounds` / bounds package (counts, tick max,
+   lengths, fault kinds).
+5. `TASK` — stub-floor spec variant when `store/api.go` is still the stub;
+   repair variant otherwise.
 
-Upgrade path (not built): if acceptance stays low, rounds 2+ get a
-bounded read-only tool set (replay seed N, dump trace tail, state at
-tick T) — our deterministic commands only, max 3–5 turns, no shell.
+Per turn: the model may call read-only deterministic tools (zero tokens):
+`replay(schedule)` → verdict + trace, `list_verdicts()`,
+`read_store_file(path)` (or the whole code is already in context),
+`trace_tail(schedule, n)`. Then it emits one patch as edit blocks
+(`FILE: store/x.go` + `SEARCH/REPLACE` or `FULL`; paths outside `store/`
+rejected at parse time). The cascade runs; the result is appended as the
+next turn's feedback. Turns continue until accepted or the turn budget is
+exhausted.
 
-### 4.2 Prompt structure
+### Phase 3 — cascade (per proposed patch)
+1. apply patch in the cycle worktree (fails → `patch_apply`)
+2. build `go build ./store` (fails → `compile_error`)
+3. targeted failures: at least one previously-failing schedule now passes
+   (fails → `no_improvement`)
+4. full train suite
+5. regression gate: every previously passing schedule still passes
+   (fails → `regression`, naming the schedule)
+6. accept iff zero regressions + strict improvement (`suite_passed`
+   increased). Stage timings logged for the bottleneck split.
 
-Order matters (DDBench: bounded runtime evidence near the fault is the
-biggest lever):
+### Phase 4 — commit the cycle branch
+Accepted patch is committed on the new branch `kintsugi/gen-NNN` (created
+from the previous cycle's branch), message `store: accept <attempt-id>
+(<invariant(s)>) — suite X/Y`. Rejected/exhausted cycle: no branch; log
+records the reasons.
 
-1. `VIOLATED INVARIANT` — slug + definition + verdict (schedule, seed,
-   op, trace line, detail).
-2. `FAILING TRACE PREFIX` — numbered trace lines up to the convicting
-   line (the failing test).
-3. `STORE CODE` — every non-test file in `store/` plus
-   `store/contract.md`. The store is tiny; include it whole.
-4. `PREVIOUSLY ACCEPTED PATCHES` — one line each (attempt id, invariant,
-   changed files + patch hash).
-5. `YOUR PREVIOUS ATTEMPT FAILED` — retry round only: failure + patch.
-6. `TASK` — stub-floor **spec variant** when `store/api.go` is still the
-   stub ("implement the minimal protocol so puts are acked and reads
-   return the last acked value"); bug-fix wording otherwise. Slot hints
-   vary strategy for K > 1.
+## 6. Branch & worktree logic
 
-Output contract: edit blocks only.
-`FILE: store/<name>.go` followed by `<<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE`
-or `<<<<<<< FULL ... >>>>>>> END` for whole-file rewrites. Paths outside
-`store/` are rejected at parse time (the wall, enforced mechanically).
+- `latestBranch()`: walk `kintsugi/gen-*` (or `scale-*` chain) heads;
+  next cycle branches from the latest. Base is `main` (stub floor).
+- Create `agents/workspaces/<branch>` via `git worktree add`; all build /
+  eval / commit work happens there. Never touch the user's checkout.
+- Cleanup: remove worktrees on demand (flag); keep branches forever — the
+  chain is the evolution artifact.
 
-### 4.3 Evaluation cascade (`agents/runner.go`)
+## 7. Telemetry & Nexus insights
 
-1. **apply** patch in temp copy (fails → `patch_apply`)
-2. **build** `go build ./store` (fails → `compile_error`)
-3. **target seed** — replay only the schedule that named the class
-   (fails → `target_seed_fail`)
-4. **full train suite** — suite survival + per-schedule verdicts
-5. **regression gate** — every previously passing schedule must still
-   pass (`regression`)
-6. **improvement** — `suite_passed` must increase (`no_improvement`)
+`agents/results/attempts.jsonl` — one row per model call (heal turn or
+attack attempt): `attemptId`, `kind` (heal|attack), `cycle`, `branch`,
+`turn`, `mode`, `classIds`, `modelRequested` ("auto"), `modelServed`,
+`promptTokens`, `completionTokens`, `costUsd`, `latencyMs`, phase timings,
+`patch`/`diffHash`/`changedFiles`, `hypothesis`/`scheduleJson`,
+cascade outcomes (`applyOk`, `compileOk`, `suitePassed`, `suiteTotal`,
+`regressionOk`, `accepted`, `rejectionReason`), `commit`. Tool calls are
+logged too (`kind: "tool"`, name, args hash, duration, result summary).
 
-Timings for apply/build/verify are logged per attempt so the scaling
-experiment can tell verify-bound from inference-bound.
+Derived views (report/):
+- **Routing table** — per served model: calls, acceptance rate, latency,
+  tokens, cost.
+- **Routing behavior** — heal vs attack prompts routed differently? hard
+  classes to bigger models? latency over time.
+- **Growth curve** — per branch: suite survival, failures remaining,
+  timeline.
+- **HTML report** — one generated page for the demo/README.
 
-### 4.4 Merge protocol
+## 8. Scaling experiment runner
 
-Accepted patch is applied to the real `store/` and committed
-(`store: accept <attempt-id> (<invariant>) — suite X/Y`) with the
-attempt log as the audit trail. One patch per class per generation;
-sequential re-validation is the regression gate. Textual conflicts are
-not merged cleverly in v0 — next generation retries.
+`agents/scaling` (later, Dec 18–19): runs the cycle loop at attack fan-out
+{1, 5, 25}, fixed wall clock, one run per arm, isolated `scale-*` branch
+chains; heal fixed (one bounded-turn agent); attack rate = the fan-out;
+emits the curve data from attempts.jsonl. Published even if flat; single
+runs labeled as single runs.
 
-### 4.5 Dedupe (next)
+## 9. Evaluation & showcase
 
-Normalized patch hash exists (`patchHash`) and is logged. Reject exact
-duplicate `diffHash` before evaluation (todo: global map of seen hashes).
+- Growth curve per branch (the branch chain is the story).
+- Sealed held-out final run — the benchmark, reported whatever it is.
+- Nexus showcase: routing table, favorite-feature beat from a real routing
+  example, per-builder Analytics/Savings screenshots (by Dec 18).
 
-## 5. Attack loop
+## 10. Dec 17 early demo
 
-### 5.1 Modes
+`go run ./agents` — full cycle on the branch chain: suite on stub floor →
+attack fan-out proposes/validates schedules → single heal agent with tools
+fixes all failures → accepted patch commits to `kintsugi/gen-001` → next
+cycle (if failures remain) branches `kintsugi/gen-002`. Console shows
+model served, tokens/cost, timings, verdicts, branch commits;
+`agents/results/attempts.jsonl` holds the full log.
 
-- **M1 hypothesis-from-invariant (built):** prompt includes invariants,
-  current store code, schedule format, existing suite; model must state
-  the mechanism first, then the schedule:
-  `{"hypothesis", "targeted_invariant", "schedule"}`.
-- **M2 mutate-near-miss (next):** pick 2–3 near-miss schedules, ask for
-  `mutate-existing` / `semantic-equiv` / `generate-new`.
-- **M3 swarm-toggle (next):** forbid a random subset of fault verbs in
-  the prompt; occasionally full set.
-- **Liveness-finale template (next):** chaos phase → heal a quorum core
-  → permanent non-core faults → assert progress.
+## 11. Next increments
 
-### 5.2 Admission (placeholder door)
-
-1. Parse JSON proposal (first `{` to last `}`).
-2. `devcheck.Validate`: schema + bounds (nodes 3, 1..200 events, ticks
-   0..10000, unique op ids, valid fault kinds, key/value lengths,
-   ≥1 op).
-3. Write `agents/suite/train/attack-NNN.json` and run it against the
-   current store.
-4. **Violation** → admitted (stays in train suite; next generation heals
-   it). **Pass** → moved to `agents/suite/nearmiss/` (near-miss pool,
-   gitignored).
-5. Every proposal logged (model, hypothesis, schedule, verdict).
-
-Target interface (infra, `research/loop.md` + `research/spec-cli.md`):
-proposal files under `proposals/<attempt-id>.json` with provenance
-(`attempt_id`, `mode`, `parent_hash`, `targeted_invariant`, `hypothesis`),
-dry-run `kintsugi validate` with machine-readable rejection reasons
-(one self-repair attempt per proposal), batch `kintsugi admit` with
-content-hash dedup + quotas + manifest, and `kintsugi feedback` for
-verdict + fingerprint atoms (`new_atoms` = the attack loop's steering
-signal). Research M2/M3 modes, ddmin minimization, stall-triggered
-escalation and novelty steering land after the demo. None block it.
-
-## 6. Telemetry (`attempts.jsonl`)
-
-One JSON row per model call. Key fields: `attemptId`, `kind`
-(heal|attack), `ts`, `generation`, `slot`, `retryRound`, `classId`,
-`invariant`, `targetSchedule`, `mode`, `modelRequested` ("auto"),
-`modelServed`, `promptTokens`, `completionTokens`, `costUsd`,
-`latencyMs`, `applyMs`, `buildMs`, `verifyMs`, `patch`, `diffHash`,
-`changedFiles`, `hypothesis`, `scheduleFile`, `scheduleJson`,
-`applyOk`, `compileOk`, `targetPass`, `suitePassed`, `suiteTotal`,
-`regressionOk`, `accepted`, `violation`, `rejectionReason`, `detail`,
-`commit`, `error`.
-
-Scaling experiment ({1, 5, 25} heal concurrency, fixed wall clock, 1
-run per point) reads this log; the worker-pool concurrency knob lands
-with the async scheduler (v0 is sequential per generation).
-
-## 7. Dec 17 early demo script
-
-1. `go run ./agents` — suite of 3 hand-written schedules on the stub
-   floor: 0/3 pass, all `liveness-floor`.
-2. Heal gen 1: one real Nexus `auto` call, stub-floor spec prompt →
-   patch → cascade → accepted → `store/` committed.
-3. Attack: one real `auto` call → hypothesis → schedule → validated →
-   run against the new store → violation (or near-miss) → admitted (or
-   parked).
-4. If admitted: heal gen 2 on the new failure class → accepted.
-5. Final: suite summary + `agents/results/attempts.jsonl` showing
-   served model, tokens/cost, timings, cascade results, commits.
-
-## 8. Next increments (after demo)
-
-1. Swap placeholders when infra lands checker/validator/delivery.
-2. K=8 slots with prompt variants + normalized-diff dedupe.
-3. Attack M2/M3 + near-miss corpus + fingerprint feedback.
-4. Async worker pool; concurrency = the {1,5,25} knob.
-5. Scaling experiment runner (fixed wall clock) + dashboard feed.
+1. v2 rebuild: branch chain + worktrees, single bounded-turn heal agent
+   with tools, attack fan-out, acceptance = zero regression + improvement.
+2. Bounds from the `bounds` package; neutral vocabulary already in
+   devcheck/prompt.
+3. Attack M2/M3 + near-miss corpus + feedback atoms when `kintsugi
+   feedback` lands.
+4. Insights report (`agents/report`) + HTML report page.
+5. Scaling runner; swap placeholders when infra's command backends land.
