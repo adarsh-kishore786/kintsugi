@@ -42,8 +42,8 @@ func Check(sched sim.Schedule, trace sim.Trace) Verdict {
 	var all []violation
 	all = append(all, checkNoLostAckedWrite(ops, trace)...)
 	all = append(all, checkMonotonicReads(ops, trace)...)
-	all = append(all, checkOneLeaderPerTerm(trace)...)
-	all = append(all, checkLogMatching(trace)...)
+	all = append(all, checkCoordinationUniqueness(trace)...)
+	all = append(all, checkHistoryPrefixAgreement(trace)...)
 	all = append(all, checkCommittedSurviveRestart(trace)...)
 	all = append(all, livenessViolations(ops, trace)...)
 
@@ -225,7 +225,7 @@ func checkMonotonicReads(ops map[int]*sim.Op, trace sim.Trace) []violation {
 	return out
 }
 
-func checkOneLeaderPerTerm(trace sim.Trace) []violation {
+func checkCoordinationUniqueness(trace sim.Trace) []violation {
 	owners := make(map[int]int)
 	var out []violation
 	for i, e := range trace {
@@ -235,7 +235,7 @@ func checkOneLeaderPerTerm(trace sim.Trace) []violation {
 		term, node := *e.Term, *e.Node
 		if owner, ok := owners[term]; ok && owner != node {
 			out = append(out, violation{
-				invariant: "one-leader-per-term", line: i + 1,
+				invariant: "coordination-uniqueness", line: i + 1,
 				detail: fmt.Sprintf("term %d claimed by node %d and node %d", term, owner, node),
 			})
 			continue
@@ -245,7 +245,7 @@ func checkOneLeaderPerTerm(trace sim.Trace) []violation {
 	return out
 }
 
-func checkLogMatching(trace sim.Trace) []violation {
+func checkHistoryPrefixAgreement(trace sim.Trace) []violation {
 	logs := make(map[int]map[int]int)
 	for _, e := range trace {
 		if e.Kind != "commit" || e.Node == nil || e.Index == nil || e.Term == nil {
@@ -275,7 +275,7 @@ func checkLogMatching(trace sim.Trace) []violation {
 					tb, okb := logs[b][k]
 					if oka != okb || (oka && ta != tb) {
 						out = append(out, violation{
-							invariant: "log-matching",
+							invariant: "history-prefix-agreement",
 							detail:    fmt.Sprintf("nodes %d and %d share index %d term %d but differ at index %d", a, b, index, termA, k),
 						})
 						break

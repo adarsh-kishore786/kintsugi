@@ -16,7 +16,7 @@ later `get` by the same client returns an older value of k. A client
 that has seen the future cannot be sent back to the past.
 Trace requires: op + client on reads; values on reads.
 
-### 3. `at-most-one-leader-per-term`
+### 3. `coordination-uniqueness`
 At most one node may emit a coordination claim for any given term number. Zero claims is also legal; leaderless stores pass this invariant vacuously.
 Two claims for the same term is split brain. A stale claim of an OLD
 term acting while a newer term exists elsewhere is legal and is NOT a
@@ -24,9 +24,9 @@ violation of this invariant — it is policed by invariant 1, via lost
 writes (see the fencing note).
 Trace requires: `claim-leader` entries carrying term.
 
-### 4. `log-matching`
-If a store uses a replicated log, then whenever two nodes' logs contain
-an entry with the same index AND the same term, their logs must be
+### 4. `history-prefix-agreement`
+If a store uses a replicated history, then whenever two nodes' histories contain
+an entry with the same index AND the same term, their histories must be
 identical up to and including that index.
 Leaderless stores that do not emit `commit` entries pass this invariant
 vacuously.

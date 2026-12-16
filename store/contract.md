@@ -34,9 +34,9 @@ any other design that satisfies the invariants.
 | `confirm` | from, to, op | a node confirmed receipt of a message to its sender. |
 | `ack` | node, op | the client's operation was acknowledged — the promise moment. |
 | `read` | node, op, value, found | a get was answered. |
-| `claim-leader` | node, term | a coordination claim in a term (invariant 3). Optional; leaderless stores never emit it. |
-| `vote` | from, to, term, granted | a peer voted on a coordination claim in a term (invariant 3). Optional; leaderless stores never emit it. |
-| `commit` | node, index, term | an entry became committed on a node (invariants 4, 5). |
+| `claim-leader` | node, term | a coordination claim in a term (coordination-uniqueness). Optional; leaderless stores never emit it. |
+| `vote` | from, to, term, granted | a peer voted on a coordination claim in a term (coordination-uniqueness). Optional; leaderless stores never emit it. |
+| `commit` | node, index, term | an entry became committed on a node (history-prefix-agreement, committed-survive-restart). |
 | `recover` | node, state | what a restarted node recovered with (invariant 5). |
 
 The trace file format, replay rules and simulator-authored physics

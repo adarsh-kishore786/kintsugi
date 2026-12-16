@@ -11,8 +11,8 @@ import (
 var invariantDefs = map[string]string{
 	"no-lost-acknowledged-write": "Once the trace shows an `ack` for a write op, every later `get` for that key (any window, any client) must return that value or the value of a later acked write to the same key.",
 	"monotonic-reads":            "Per client session: once a client's `get` returns value v for key k, no later `get` by the same client returns an older value of k.",
-	"one-leader-per-term":        "At most one node may emit a leadership claim for any given term number. Zero leaders is also fine.",
-	"log-matching":               "If two nodes' logs contain an entry with the same index and same term, their logs must be identical up to and including that index.",
+	"coordination-uniqueness":    "Coordination uniqueness: at most one node may emit a coordination claim for a given term. Zero claims is also fine.",
+	"history-prefix-agreement":   "History prefix agreement: if a store uses a replicated history, entries that share the same position and term must have identical prefixes.",
 	"committed-survive-restart":  "If an entry was committed before a node crashed, that node's recovered state after restart must still contain it.",
 	"liveness-floor":             "In any fault-free window: every `put` must be acknowledged, and every `get` must return the last value acked for that key in the trace so far. A fault may justify refusal; absence of protocol may not.",
 }
@@ -21,8 +21,8 @@ var invariantOrder = []string{
 	"liveness-floor",
 	"no-lost-acknowledged-write",
 	"monotonic-reads",
-	"one-leader-per-term",
-	"log-matching",
+	"coordination-uniqueness",
+	"history-prefix-agreement",
 	"committed-survive-restart",
 }
 
@@ -105,9 +105,11 @@ func buildHealMessages(in healInput) ([]chatMessage, error) {
 
 	system := `You are a distributed-systems engineer evolving a 3-node replicated key-value store in Go inside a deterministic fault simulator.
 
+The protocol is not prescribed: leader-based, leaderless, and quorum-based designs are all valid.
+
 Rules:
 - You may ONLY edit files under store/.
-- The client API signatures (Put/Get/Delete) and the existing store.Event / store.Effect field names are frozen contracts. You may add new fields, methods and files under store/, but do not rename or remove existing ones.
+- The client API signatures (Put/Get/Delete) are frozen contracts. The existing store.Event / store.Effect field names are compatibility surfaces, not protocol recommendations; you may add new fields, methods and files under store/, but do not rename or remove existing ones.
 - The simulator owns physical facts; the store owns every decision. Emit effects through Cluster.Step.
 - Return ONLY edit blocks. No prose outside the blocks.
 
@@ -225,7 +227,7 @@ Each event has "at" (integer tick) and either "op" or "fault":
 - fault: {"at": <tick>, "fault": {"kind": "heal", "a": <node>, "b": <node>}}
 
 Constraints: nodes = 3; 1..40 events; ticks 0..1000; op ids unique and > 0; keys <= 64 chars; values <= 256 chars.
-The client operation ` + "`to`" + ` is the node the client contacts (it may be any node, including a follower).
+The client operation ` + "`to`" + ` is the node the client contacts (it may be any node, including one that is not currently coordinating).
 Fault-free windows are judged by the liveness floor; all windows are judged by the safety invariants.
 `)
 

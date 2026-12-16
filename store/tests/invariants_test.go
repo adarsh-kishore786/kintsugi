@@ -7,6 +7,10 @@ import (
 	"github.com/adarsh-kishore786/kintsugi/sim"
 )
 
+// These tests are illustrative checker examples, not a protocol
+// recommendation. Leader-based, leaderless, and quorum-based designs are
+// all valid; the invariants judge the trace, not the architecture.
+
 func intPtr(v int) *int          { return &v }
 func boolPtr(v bool) *bool       { return &v }
 func stringPtr(v string) *string { return &v }
@@ -180,8 +184,8 @@ func checkMonotonicReads(s sim.Schedule, trace sim.Trace) []violation {
 	return out
 }
 
-// checkOneLeaderPerTerm implements invariant 3.
-func checkOneLeaderPerTerm(trace sim.Trace) []violation {
+// checkCoordinationUniqueness implements invariant 3.
+func checkCoordinationUniqueness(trace sim.Trace) []violation {
 	owners := make(map[int]int)
 	var out []violation
 	for i, e := range trace {
@@ -191,7 +195,7 @@ func checkOneLeaderPerTerm(trace sim.Trace) []violation {
 		term, node := *e.Term, *e.Node
 		if owner, ok := owners[term]; ok && owner != node {
 			out = append(out, violation{
-				Invariant: "one-leader-per-term",
+				Invariant: "coordination-uniqueness",
 				Line:      i + 1,
 				Detail:    fmt.Sprintf("term %d claimed by node %d and node %d", term, owner, node),
 			})
@@ -202,8 +206,8 @@ func checkOneLeaderPerTerm(trace sim.Trace) []violation {
 	return out
 }
 
-// checkLogMatching implements invariant 4.
-func checkLogMatching(trace sim.Trace) []violation {
+// checkHistoryPrefixAgreement implements invariant 4.
+func checkHistoryPrefixAgreement(trace sim.Trace) []violation {
 	logs := make(map[int]map[int]int)
 	for _, e := range trace {
 		if e.Kind != "commit" || e.Node == nil || e.Index == nil || e.Term == nil {
@@ -233,7 +237,7 @@ func checkLogMatching(trace sim.Trace) []violation {
 					tb, okb := logs[b][k]
 					if oka != okb || (oka && ta != tb) {
 						out = append(out, violation{
-							Invariant: "log-matching",
+							Invariant: "history-prefix-agreement",
 							Detail:    fmt.Sprintf("nodes %d and %d share index %d term %d but differ at index %d", a, b, index, termA, k),
 						})
 						break
@@ -316,8 +320,8 @@ func safetyViolations(s sim.Schedule, trace sim.Trace) []violation {
 	var out []violation
 	out = append(out, checkNoLostAckedWrite(s, trace)...)
 	out = append(out, checkMonotonicReads(s, trace)...)
-	out = append(out, checkOneLeaderPerTerm(trace)...)
-	out = append(out, checkLogMatching(trace)...)
+	out = append(out, checkCoordinationUniqueness(trace)...)
+	out = append(out, checkHistoryPrefixAgreement(trace)...)
 	out = append(out, checkCommittedSurviveRestart(trace)...)
 	return out
 }
@@ -525,8 +529,45 @@ func TestLeaderlessTracePassesAllInvariants(t *testing.T) {
 			t.Fatalf("trace is supposed to be leaderless, found claim-leader: %+v", e)
 		}
 	}
-	if got := checkOneLeaderPerTerm(trace); len(got) != 0 {
-		t.Fatalf("one-leader-per-term rejected a leaderless trace: %v", got)
+	if got := checkCoordinationUniqueness(trace); len(got) != 0 {
+		t.Fatalf("coordination-uniqueness rejected a leaderless trace: %v", got)
+	}
+	if got := safetyViolations(schedule, trace); len(got) != 0 {
+		t.Fatalf("leaderless trace violated a safety invariant: %v", got)
+	}
+	if got := livenessViolations(schedule, trace); len(got) != 0 {
+		t.Fatalf("leaderless trace violated the liveness floor: %v", got)
+	}
+}
+
+// A leaderless trace can also satisfy every invariant without emitting any
+// coordination or history effects. This example balances the leader-shaped
+// traces above: it uses only accept/ack/read and a delete.
+func TestLeaderlessTraceWithDeletePassesAllInvariants(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  4,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+			{At: 1, Op: &sim.Op{ID: 2, Client: 2, Kind: "get", Key: "alpha", To: 1}},
+			{At: 2, Op: &sim.Op{ID: 3, Client: 1, Kind: "delete", Key: "alpha", To: 2}},
+			{At: 3, Op: &sim.Op{ID: 4, Client: 2, Kind: "get", Key: "alpha", To: 0}},
+		},
+	}
+	trace := sim.Trace{
+		{At: 0, Kind: "accept", Node: intPtr(0), Op: intPtr(1)},
+		{At: 0, Kind: "ack", Node: intPtr(0), Op: intPtr(1)},
+		{At: 1, Kind: "read", Node: intPtr(1), Op: intPtr(2), Value: stringPtr("2"), Found: boolPtr(true)},
+		{At: 2, Kind: "accept", Node: intPtr(2), Op: intPtr(3)},
+		{At: 2, Kind: "ack", Node: intPtr(2), Op: intPtr(3)},
+		{At: 3, Kind: "read", Node: intPtr(0), Op: intPtr(4), Value: stringPtr(""), Found: boolPtr(false)},
+	}
+
+	for _, e := range trace {
+		switch e.Kind {
+		case "claim-leader", "vote", "commit":
+			t.Fatalf("leaderless trace unexpectedly emitted %q: %+v", e.Kind, e)
+		}
 	}
 	if got := safetyViolations(schedule, trace); len(got) != 0 {
 		t.Fatalf("leaderless trace violated a safety invariant: %v", got)
@@ -578,20 +619,20 @@ func TestSafetyCheckersCatchBrokenTraces(t *testing.T) {
 			{At: 0, Kind: "claim-leader", Node: intPtr(0), Term: intPtr(1)},
 			{At: 1, Kind: "claim-leader", Node: intPtr(1), Term: intPtr(1)},
 		}
-		if got := checkOneLeaderPerTerm(trace); len(got) == 0 {
+		if got := checkCoordinationUniqueness(trace); len(got) == 0 {
 			t.Fatal("missed split brain")
 		}
 	})
 
-	t.Run("log mismatch", func(t *testing.T) {
+	t.Run("history prefix mismatch", func(t *testing.T) {
 		trace := sim.Trace{
 			{At: 0, Kind: "commit", Node: intPtr(0), Index: intPtr(1), Term: intPtr(1)},
 			{At: 1, Kind: "commit", Node: intPtr(0), Index: intPtr(2), Term: intPtr(2)},
 			{At: 2, Kind: "commit", Node: intPtr(1), Index: intPtr(1), Term: intPtr(9)},
 			{At: 3, Kind: "commit", Node: intPtr(1), Index: intPtr(2), Term: intPtr(2)},
 		}
-		if got := checkLogMatching(trace); len(got) == 0 {
-			t.Fatal("missed log-matching violation")
+		if got := checkHistoryPrefixAgreement(trace); len(got) == 0 {
+			t.Fatal("missed history-prefix-agreement violation")
 		}
 	})
 

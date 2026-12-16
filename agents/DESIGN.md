@@ -75,7 +75,7 @@ swap is mechanical.
    `hypothesis`, `targeted_invariant`, `schedule`.
 4. **No message delivery** means the store's first correct patch can
    only use the synchronous cluster surface (`Cluster.Step` applying to
-   all nodes); protocol evolution with elections/messages waits on
+   all nodes); protocol evolution with coordination/messages waits on
    infra's delivery loop.
 
 ## 3. Layout
