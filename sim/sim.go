@@ -13,13 +13,24 @@ import (
 	"github.com/adarsh-kishore786/kintsugi/store"
 )
 
+// Stepper is the minimal seam the simulator needs from the store. The
+// real store implements it; tests can substitute a fake to probe the
+// boundary between store effects and simulator physics.
+type Stepper interface {
+	Step(store.Event) []store.Effect
+}
+
 // Sim holds the deterministic testing environment for one run.
 type Sim struct {
 	Schedule    Schedule
 	Cluster     *store.Cluster
+	stepper     Stepper
 	crashed     map[int]bool
 	partitioned map[link]bool
-	rng         *rand.Rand
+
+	// rng is the simulator's sole source of randomness. It is seeded from
+	// Schedule.Seed and is never exposed to the store.
+	rng *rand.Rand
 }
 
 // New creates a simulation environment and its n-node cluster from a
@@ -32,9 +43,22 @@ func New(schedule Schedule) *Sim {
 		n = 1
 	}
 
+	return NewWithStepper(schedule, store.New(n))
+}
+
+// NewWithStepper creates a simulation environment driven by a custom
+// Stepper. The default New uses the real store cluster; this seam exists
+// so tests can verify that store-authored physics is impossible.
+func NewWithStepper(schedule Schedule, st Stepper) *Sim {
+	n := schedule.Nodes
+	if n < 1 {
+		n = 1
+	}
+
 	return &Sim{
 		Schedule:    schedule,
 		Cluster:     store.New(n),
+		stepper:     st,
 		crashed:     make(map[int]bool),
 		partitioned: make(map[link]bool),
 		rng:         rand.New(rand.NewSource(schedule.Seed)),
@@ -79,7 +103,7 @@ func (s *Sim) Run() Trace {
 // stepOp drives the store through one client operation and translates its
 // emitted effects into trace entries.
 func (s *Sim) stepOp(at int64, op *Op) Trace {
-	effects := s.Cluster.Step(store.Event{
+	effects := s.stepper.Step(store.Event{
 		Kind:   op.Kind,
 		Node:   op.To,
 		Op:     op.ID,
@@ -90,7 +114,11 @@ func (s *Sim) stepOp(at int64, op *Op) Trace {
 
 	trace := make(Trace, 0, len(effects))
 	for _, effect := range effects {
-		trace = append(trace, effectToEntry(at, effect))
+		entry, ok := effectToEntry(at, effect)
+		if !ok {
+			continue
+		}
+		trace = append(trace, entry)
 	}
 	return trace
 }

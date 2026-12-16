@@ -96,3 +96,6 @@ func TestRNGStateIsPerSim(t *testing.T) {
 	}
 	t.Logf("simB was unaffected by advancing simA")
 }
+
+	// rng is the simulator's sole source of randomness. It is seeded from
+	// Schedule.Seed and is never exposed to the store.

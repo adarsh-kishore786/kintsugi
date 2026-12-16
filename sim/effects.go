@@ -3,8 +3,10 @@ package sim
 import "github.com/adarsh-kishore786/kintsugi/store"
 
 // effectToEntry converts a store-emitted effect into a trace entry,
-// stamping the simulator's current virtual tick.
-func effectToEntry(at int64, effect store.Effect) Entry {
+// stamping the simulator's current virtual tick. Only the store-effect
+// vocabulary is accepted; anything else (including physics kinds) is
+// rejected so the store cannot forge simulator-authored evidence.
+func effectToEntry(at int64, effect store.Effect) (Entry, bool) {
 	entry := Entry{At: at, Kind: effect.Kind}
 
 	switch effect.Kind {
@@ -51,7 +53,10 @@ func effectToEntry(at int64, effect store.Effect) Entry {
 	case "recover":
 		entry.Node = intPtr(effect.Node)
 		entry.State = effect.State
+
+	default:
+		return Entry{}, false
 	}
 
-	return entry
+	return entry, true
 }
