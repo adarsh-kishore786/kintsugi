@@ -1,0 +1,214 @@
+# Kintsugi — the goal (anchor)
+
+Locked 2026-12-16. This is the anchor for three people and their
+agents: when our workstreams disagree, this document wins on **what**
+and **why**. The frozen technical interfaces live in `contract.md` and
+`invariants.md` and win on their own ground. Design detail lives in
+`kintsugi.md` (due a cleanup pass — parts of it predate the pivot).
+Working rules and lessons live in `lessons.md`; open study questions in
+`questions.md`.
+
+Supersedes `handoff.md` and the original idea document (both deleted
+2026-12-16).
+
+## The one sentence
+
+Agents grow a correct replicated key-value store out of an honest stub
+floor, inside a deterministic fault simulator, under adversarial
+schedules — and every step is reproducible from a seed.
+
+The name is the product. Kintsugi repairs broken pottery with visible
+gold; every fix this system accepts leaves a seam — a replayable
+trace, a regression seed, a generation in the record.
+
+## The user and the pain
+
+**User:** a platform or SRE team that operates a replicated store and
+must prove it survives partitions, crashes and message reordering
+before a launch or an audit.
+
+**Pain today:** a deterministic fault harness is specialist work
+measured in weeks. Jepsen-style testing finds violations but leaves the
+repair to humans. Fixes regress because the failing trace is not kept
+as a test.
+
+**What Kintsugi hands them:** a hardened store, a replayable trace for
+every fixed failure, and a regression suite that keeps each fix fixed —
+an evidence bundle they can put in front of a reviewer.
+
+**Rubric consequence:** user value is 40% of the Indie score. The video
+opens with the user and the pain, not the architecture.
+
+## What this is — and is not
+
+- A testbed for evolving a store under adversarial schedules. **Not a
+  production database.**
+- An evolutionary repair loop with an **executable verifier**. Not
+  "vibe-code a database": every agent contribution is bounded by the
+  frozen simulator, checker and suites, and scored mechanically. The
+  creativity is real but it is *constrained* creativity — the verifier
+  is what makes it science instead of noise.
+- A Jepsen descendant with a different job: Jepsen finds violations and
+  stops; Kintsugi clusters the failure, dispatches patches, scores,
+  selects, and remembers.
+
+## The strategic bet (locked)
+
+**The store starts as a stub floor** (commit 4cce3c1): the frozen API
+exists, the implementation does nothing and honestly reports failure.
+**No hand-written protocol, no planted bugs.** The protocol is expected
+to evolve out of the repair loop.
+
+Consequences we accept:
+
+- The **liveness floor** (invariant 6) is the primary gradient the heal
+  loop climbs: a store that does nothing fails loudly, a store that
+  acks without safety fails invariant 1.
+- The **attack loop is not optional.** With no planted bugs, the
+  failure classes are exactly what the suite can find. A suite
+  generated once by a random generator has a fixed blind-spot set.
+- Failure difficulty is emergent, not pre-registered. We report what
+  the loop actually climbed, in order.
+
+## The two halves
+
+**Infra — the frozen testbed** (Adarsh + Abhinav): the simulator
+(integer virtual time, one seeded RNG owned by the simulator, per-link
+faults), the checker (five safety invariants + the liveness floor, the
+oracle, the regime rules), the suites (train + sealed held-out) with a
+validated append-only admission door, the patch runner (worktree
+isolation, diff path filter, stub rejection), and the results store.
+
+**Agents — the harness, the product** (madhav): two adversarial loops
+plus the glue that makes them honest.
+
+- **The heal loop:** best-of-N patch candidates per failure class,
+  scored mechanically on the **full suite** with the **regression
+  gate**; survivors seed the next generation. The heal agent sees the
+  violated invariant, the minimized failing trace prefix, the whole
+  (small) `store/` code, and the list of previously accepted patches.
+  It never sees the attack reasoning: symptom yes, intent no, so the
+  heal loop stays robust to failures it did not watch being made.
+- **The attack loop:** agents propose **new schedules** through the
+  admission door, never by editing suite files. Two modes:
+  *hypothesis-driven* ("this mechanism should break invariant 1; here
+  is the schedule that proves it") and *novelty-driven* ("here is
+  protocol territory no trace has ever visited — go there"). Curiosity
+  is a first-class signal, not a hoped-for personality trait.
+- **Co-evolution:** once heal fixes the shallow failures, every known
+  attack stops working, and attack must invent nastier ones. That
+  pressure is the product.
+- **Selection, logging, Nexus:** every patch attempt is a separate
+  `auto` call whose serving model, token counts and cost are recorded
+  deterministically — no tokens spent on bookkeeping.
+
+The framing that keeps us honest: this is **inference-time compute
+with an executable verifier**. The headline claim — more agent
+throughput, better store, same budget — is a testable scaling claim,
+not a vibe.
+
+## Guardrails (why the loop cannot cheat)
+
+Each frozen surface closes a cheat path — the full table is in
+`lessons.md`. The ones the harness enforces every generation:
+
+1. **Two-sided fitness.** Safety invariants alone are satisfied
+   vacuously by a store that acks nothing; the liveness floor makes
+   absence of protocol a failing grade.
+2. **Full-suite scoring,** never the failing seed alone — this is what
+   exposes the false-fix rate.
+3. **Regression gate.** A patch that breaks a previously fixed seed is
+   rejected no matter what else it survives.
+4. **Held-out suite, sealed forever.** Never used for repair; its
+   number is reported whatever it is.
+5. **Attack/heal separation,** enforced by context, not by promises.
+6. **Determinism.** Same schedule + same store code → byte-identical
+   trace, pinned by seed + code hash, verified on every build. If
+   replay fails, everything stops until it is fixed.
+7. **Honesty.** Measured results are labeled measured, estimates are
+   labeled estimates, on screen and in the README. Fabrication means
+   disqualification. A flat scaling curve is a finding and gets
+   published.
+
+## The headline experiment (pre-registered, locked 2026-12-16)
+
+The **scaling curve**: same stub-floor store, same starting suite, the
+full repair loop run for a **fixed wall clock** at heal concurrency
+**{1, 5, 25}**.
+
+- Only the heal fan-out scales; the attack loop runs at a fixed rate in
+  all runs, so the curve measures patch throughput and nothing else.
+- **One run per point, reported as single runs** (no median/IQR claim).
+  Locked; if anything is revisited it is the wall clock or the repeat
+  count — decided before the run, never after, and never by looking at
+  which run looks best.
+- Published even if it is flat.
+- Usage note: total Nexus usage pauses Pro seats. Check remaining
+  usage before the 25-concurrency run.
+
+Secondary, also pre-registered: held-out survival at the end of the
+final generation, reported whatever it is.
+
+Aspirations, not promises: 10,000+ schedules per run, 100% held-out
+survival, zero regressions.
+
+## Timeline (dates are facts; no rest days)
+
+| Date | Goal |
+| --- | --- |
+| Dec 16 | Testbed end-to-end on the stub floor (schedule → sim → trace → verdict fails the liveness floor). Harness skeleton: runner, one heal round-trip, results log. |
+| **Dec 17 (Thu)** | **Early demo checkpoint — the first checkpoint.** The loop, on real agents, shown working end-to-end at small scale. |
+| Dec 18 | First full generation cycle (~300 schedules). Nexus Analytics + Savings screenshots captured (eligibility gate). Submission registered — submissions open. |
+| Dec 19 | Scale to 10k+ schedules. The scaling experiment. Sealed held-out final run. |
+| Dec 20 | Buffer. README (setup, deps, model settings, reproduction, metrics methodology, prior-art credit). Video. Submission. |
+| Dec 21, 07:59 UTC (13:29 IST) | Hard close. Judging Dec 21. |
+
+## Submission requirements (non-negotiable, verified Dec 14)
+
+- Public GitHub repo; demo video with a real input.
+- **Private, redacted Nexus dashboard screenshot per builder** (models
+  used, usage/spend in window, estimated savings) — an eligibility
+  gate. Capture by Dec 18, not on Dec 20.
+- The video must contain the literal sentence **"My favorite feature
+  about Fireworks Nexus is..."** followed by an example from this
+  build.
+- Token count, spend and estimated savings earn **no judging points**.
+  Do not pitch savings; cost-per-fix stays an internal metric.
+- Credit prior work in the README: FoundationDB deterministic
+  simulation testing, TigerBeetle VOPR, Jepsen, Antithesis,
+  madsim/turmoil, SWE-bench/Agentless, AlphaEvolve/Darwin Gödel
+  Machine.
+- Keep a timestamped copy of the submitted version.
+
+## Nexus constraints (verified — work within, not around)
+
+- Model id **`auto`** via `https://api.fireworks.ai/inference`.
+  Direct calls to specific model ids return 403 on Pro/Team seats;
+  routing is observed, never controlled.
+- Log the response's `model` field **per patch attempt** — it feeds
+  the routing table and the "does `auto` escalate hard problems"
+  analysis.
+- Pro seats pause when included usage is exhausted. Check before any
+  large fan-out.
+
+## Vocabulary (keep these separate)
+
+- **The store / the replicas** — the 3-node cluster under test. Never
+  a bare "cluster".
+- **Failure class** — a group of failing schedules that share one bug.
+- **Failure signature** — the grouping key (invariant, prefix shape).
+- **Attack agent / heal agent** — the two loops; never "the agent".
+- Nouns, in order: **seed → schedule → run → trace → verdict**.
+
+## Open items
+
+- Attack-admission requirements (R1–R7) handed to infra: proposal
+  channel, deterministic validator, non-degeneracy floor, content-hash
+  dedup, append-only immutable history, quotas, and the per-schedule
+  feedback record with a state fingerprint — the attack loop's only
+  steering signal.
+- `kintsugi.md` cleanup pass (its planted-bugs rows and "not AI writes
+  a database" line contradict the locked pivot).
+- Village-raid dashboard: wanted, but internals first — polish only
+  after the loop works, and every visual element must map to a
+  measured number.
