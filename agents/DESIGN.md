@@ -1,7 +1,10 @@
 # Agents — attack/heal harness design (v2)
 
-Status: v2 design locked 2026-12-16; v0 code in this folder predates it and
-is being rebuilt to v2 (Dec 17). Anchor: `research/goal.md`. Frozen
+Status: v2 design locked 2026-12-16; v2 core implemented Dec 17 in this
+folder (cycle loop, single bounded-turn heal agent with function-calling
+tools, attack fan-out, branch chain + worktrees, tools seam, reports) and
+covered by fake-Nexus end-to-end tests. Not yet run live against Nexus.
+Anchor: `research/goal.md`. Frozen
 technical truth: `sim/contract.md`, `store/contract.md`,
 `sim/invariants.md` (neutral protocol vocabulary: invariants
 `coordination-uniqueness`, `history-prefix-agreement`,
@@ -179,17 +182,21 @@ records the reasons.
 ## 7. Telemetry & Nexus insights
 
 `agents/results/attempts.jsonl` — one row per model call (heal turn or
-attack attempt): `attemptId`, `kind` (heal|attack), `cycle`, `branch`,
-`turn`, `mode`, `classIds`, `modelRequested` ("auto"), `modelServed`,
-`promptTokens`, `completionTokens`, `costUsd`, `latencyMs`, phase timings,
+attack attempt) or tool call: `attemptId`, `kind` (heal|attack|tool),
+`cycle`, `branch`, `turn`, `mode`, `classIds`, `modelRequested` ("auto"),
+`modelServed`, `promptTokens`, `completionTokens`, `costUsd`,
+`latencyMs`, `toolName`/`toolArgs`/`toolResult`/`toolMs`, phase timings,
 `patch`/`diffHash`/`changedFiles`, `hypothesis`/`scheduleJson`,
 cascade outcomes (`applyOk`, `compileOk`, `suitePassed`, `suiteTotal`,
-`regressionOk`, `accepted`, `rejectionReason`), `commit`. Tool calls are
-logged too (`kind: "tool"`, name, args hash, duration, result summary).
+`regressionOk`, `accepted`, `rejectionReason`), `commit`.
 
-Derived views (report/):
-- **Routing table** — per served model: calls, acceptance rate, latency,
-  tokens, cost.
+`agents/results/cycles.jsonl` — one row per cycle: branch, base,
+passedBefore, total, failures, attackAdmitted, healAccepted,
+passedAfter, patchAttempts, toolCalls, diffHash, commit, detail.
+
+Derived views (`go run ./agents report` → `report.json` + `report.html`):
+- **Routing table** — per served model: calls, heal/attack split, heal
+  accepted, attack violations, avg latency, tokens, cost.
 - **Routing behavior** — heal vs attack prompts routed differently? hard
   classes to bigger models? latency over time.
 - **Growth curve** — per branch: suite survival, failures remaining,

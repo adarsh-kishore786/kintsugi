@@ -206,11 +206,11 @@ Anchor: <span class="mono">research/goal.md</span> · Frozen interfaces: <span c
   <tr><td>Dec 20</td><td>Buffer, README, video, submission</td><td>—</td></tr>
 </table>
 
-<h2>Status — docs synced (Dec 17), build next</h2>
-<div class="q"><b>Done Dec 17:</b> docs precise &amp; consistent after Adarsh's neutral-vocabulary + CLI-skeleton pull (goal.md, kintsugi.md, questions.md, loop.md, DESIGN.md, README, this page). <code>research/</code> marked human-only in <code>AGENTS.md</code>.</div>
-<div class="q"><b>Locked parameters:</b> heal turn budget <b>8</b> (flag); demo attack fan-out <b>2–3 mixed modes</b>; branch chain <b>kintsugi/gen-NNN</b>; worktrees <b>agents/workspaces/</b>; acceptance = zero regression + strict improvement; scaling = attack fan-out {1,5,25}; benchmark = sealed held-out.</div>
-<div class="q"><b>Infra landed Dec 17:</b> discrete-event queue, seeded RNG, message delivery to store, crash physics, neutral contracts, CLI skeleton + <code>bounds</code>. Still pending: real checker, crash/restart recovery delivery to store, CLI backends (validate/admit/feedback/run/patch).</div>
-<div class="q"><b>Next:</b> build workstreams A+B+C — cycle loop v2 (attack fan-out → single bounded-turn heal agent → branch chain) + tools seam, then re-run the demo for the early checkpoint.</div>
+<h2>Status — v2 core built &amp; tested (Dec 17)</h2>
+<div class="q"><b>Built:</b> tools seam (<code>agents/tools</code>: patch, cascade, validate, admit, bounds), Nexus function calling, single bounded-turn heal agent with tools (replay / list_verdicts / read_store_file), attack fan-out (M1 hypothesis / M2 mutation / M3 swarm), branch chain <code>kintsugi/gen-NNN</code> + per-cycle worktrees, attempts.jsonl + cycles.jsonl, <code>agents report</code> (routing table + growth curve + HTML). Covered by fake-Nexus end-to-end tests.</div>
+<div class="q"><b>Not yet run live:</b> per instruction, no live Nexus cycle was run. Old v0 runtime artifacts were cleaned. Live run is one command: <code>go run ./agents</code>.</div>
+<div class="q"><b>Locked parameters:</b> heal patch budget <b>8</b> + tool-call cap <b>16</b> per cycle; demo attack fan-out <b>3</b>; branch chain <b>kintsugi/gen-NNN</b>; worktrees kept under <b>agents/workspaces/</b>; acceptance = zero regression + strict improvement; scaling = attack fan-out {1,5,25}; benchmark = sealed held-out.</div>
+<div class="q"><b>Still pending on infra:</b> real checker, crash/restart recovery delivery to store, CLI backends (validate/admit/feedback/run/patch) — placeholders stand in behind the tools seam.</div>
 
 </body>
 </html>
