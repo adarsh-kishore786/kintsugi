@@ -63,6 +63,38 @@ func (q *eventQueue) pop() queuedEvent {
 	return heap.Pop(q).(queuedEvent)
 }
 
+// delayLink shifts every in-flight delivery crossing l later by ticks and
+// returns the affected deliveries. The heap is re-initialized so the new
+// arrival times are honored.
+func (q *eventQueue) delayLink(l link, ticks int64) []delivery {
+	var affected []delivery
+	for i := range q.events {
+		if d := q.events[i].delivery; d != nil && makeLink(d.from, d.to) == l {
+			q.events[i].at += ticks
+			affected = append(affected, *d)
+		}
+	}
+	heap.Init(q)
+	return affected
+}
+
+// dropLink removes every in-flight delivery crossing l and returns the
+// affected deliveries. The heap is re-initialized after removal.
+func (q *eventQueue) dropLink(l link) []delivery {
+	var affected []delivery
+	kept := q.events[:0]
+	for _, e := range q.events {
+		if d := e.delivery; d != nil && makeLink(d.from, d.to) == l {
+			affected = append(affected, *d)
+			continue
+		}
+		kept = append(kept, e)
+	}
+	q.events = kept
+	heap.Init(q)
+	return affected
+}
+
 func (q *eventQueue) empty() bool {
 	return len(q.events) == 0
 }

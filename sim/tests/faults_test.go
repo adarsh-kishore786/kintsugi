@@ -1,0 +1,81 @@
+package sim_test
+
+import (
+	"testing"
+
+	"github.com/adarsh-kishore786/kintsugi/sim"
+)
+
+func TestDelayFaultDelaysInFlightMessage(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  42,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+			{At: 1, Fault: &sim.Fault{Kind: "delay", A: 0, B: 1, Ticks: 2}},
+		},
+	}
+
+	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+
+	var delayed, deliveredTo1, deliveredTo2 bool
+	for _, e := range trace {
+		switch e.Kind {
+		case "delay":
+			if e.From == nil || *e.From != 0 || e.To == nil || *e.To != 1 || e.Ticks == nil || *e.Ticks != 2 {
+				t.Fatalf("unexpected delay entry: %+v", e)
+			}
+			delayed = true
+		case "deliver":
+			if e.To != nil && *e.To == 1 {
+				if e.At != 5 {
+					t.Fatalf("delivery to node 1 at %d, want 5", e.At)
+				}
+				deliveredTo1 = true
+			}
+			if e.To != nil && *e.To == 2 {
+				if e.At != 3 {
+					t.Fatalf("delivery to node 2 at %d, want 3", e.At)
+				}
+				deliveredTo2 = true
+			}
+		}
+	}
+	if !delayed || !deliveredTo1 || !deliveredTo2 {
+		t.Fatalf("missing expected entries: delayed=%v deliveredTo1=%v deliveredTo2=%v\ntrace:\n%+v", delayed, deliveredTo1, deliveredTo2, trace)
+	}
+}
+
+func TestDropFaultDropsInFlightMessage(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  42,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+			{At: 1, Fault: &sim.Fault{Kind: "drop", A: 0, B: 1}},
+		},
+	}
+
+	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+
+	var dropped, deliveredTo1, deliveredTo2 bool
+	for _, e := range trace {
+		switch e.Kind {
+		case "drop":
+			if e.From == nil || *e.From != 0 || e.To == nil || *e.To != 1 {
+				t.Fatalf("unexpected drop entry: %+v", e)
+			}
+			dropped = true
+		case "deliver":
+			if e.To != nil && *e.To == 1 {
+				deliveredTo1 = true
+			}
+			if e.To != nil && *e.To == 2 {
+				deliveredTo2 = true
+			}
+		}
+	}
+	if !dropped || deliveredTo1 || !deliveredTo2 {
+		t.Fatalf("unexpected trace: dropped=%v deliveredTo1=%v deliveredTo2=%v\ntrace:\n%+v", dropped, deliveredTo1, deliveredTo2, trace)
+	}
+}

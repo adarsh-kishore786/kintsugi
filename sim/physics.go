@@ -49,6 +49,33 @@ func (s *Sim) applyFault(at int64, f *Fault) Trace {
 	case "heal":
 		delete(s.partitioned, makeLink(f.A, f.B))
 		return Trace{{At: at, Kind: "heal", A: intPtr(f.A), B: intPtr(f.B)}}
+	case "delay":
+		l := makeLink(f.A, f.B)
+		affected := s.queue.delayLink(l, f.Ticks)
+		trace := make(Trace, 0, len(affected))
+		for _, d := range affected {
+			trace = append(trace, Entry{
+				At:    at,
+				Kind:  "delay",
+				From:  intPtr(d.from),
+				To:    intPtr(d.to),
+				Ticks: int64Ptr(f.Ticks),
+			})
+		}
+		return trace
+	case "drop":
+		l := makeLink(f.A, f.B)
+		affected := s.queue.dropLink(l)
+		trace := make(Trace, 0, len(affected))
+		for _, d := range affected {
+			trace = append(trace, Entry{
+				At:   at,
+				Kind: "drop",
+				From: intPtr(d.from),
+				To:   intPtr(d.to),
+			})
+		}
+		return trace
 	default:
 		return Trace{{At: at, Kind: f.Kind}}
 	}
