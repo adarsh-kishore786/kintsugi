@@ -8,7 +8,6 @@ package sim
 
 import (
 	"math/rand"
-	"sort"
 
 	"github.com/adarsh-kishore786/kintsugi/store"
 )
@@ -27,6 +26,7 @@ type Sim struct {
 	stepper     Stepper
 	crashed     map[int]bool
 	partitioned map[link]bool
+	queue       *eventQueue
 
 	// rng is the simulator's sole source of randomness. It is seeded from
 	// Schedule.Seed and is never exposed to the store.
@@ -61,6 +61,7 @@ func NewWithStepper(schedule Schedule, st Stepper) *Sim {
 		stepper:     st,
 		crashed:     make(map[int]bool),
 		partitioned: make(map[link]bool),
+		queue:       &eventQueue{},
 		rng:         rand.New(rand.NewSource(schedule.Seed)),
 	}
 }
@@ -82,19 +83,22 @@ func Run(schedule Schedule) Trace {
 
 // Run executes this simulation's schedule against its cluster.
 func (s *Sim) Run() Trace {
-	events := make([]Event, len(s.Schedule.Events))
-	copy(events, s.Schedule.Events)
-	sort.SliceStable(events, func(i, j int) bool {
-		return events[i].At < events[j].At
-	})
+	s.queue = &eventQueue{}
+	for _, ev := range s.Schedule.Events {
+		s.queue.push(queuedEvent{at: ev.At, op: ev.Op, fault: ev.Fault})
+	}
 
-	trace := make(Trace, 0, len(events))
-	for _, event := range events {
-		if event.Fault != nil {
-			trace = append(trace, s.applyFault(event.At, event.Fault))
+	trace := make(Trace, 0, len(s.Schedule.Events))
+	for !s.queue.empty() {
+		ev := s.queue.pop()
+		if ev.fault != nil {
+			trace = append(trace, s.applyFault(ev.at, ev.fault))
 		}
-		if event.Op != nil {
-			trace = append(trace, s.stepOp(event.At, event.Op)...)
+		if ev.op != nil {
+			trace = append(trace, s.stepOp(ev.at, ev.op)...)
+		}
+		if ev.delivery != nil {
+			trace = append(trace, s.deliverMessage(ev.at, ev.delivery)...)
 		}
 	}
 	return trace
@@ -111,7 +115,31 @@ func (s *Sim) stepOp(at int64, op *Op) Trace {
 		Key:    op.Key,
 		Value:  op.Value,
 	})
+	return s.appendEffects(at, effects)
+}
 
+// deliverMessage applies physics to one in-flight message and, if it is
+// deliverable, feeds the delivery event back into the store.
+func (s *Sim) deliverMessage(at int64, d *delivery) Trace {
+	if s.crashed[d.from] || s.crashed[d.to] || s.partitioned[makeLink(d.from, d.to)] {
+		return Trace{{At: at, Kind: "drop", From: intPtr(d.from), To: intPtr(d.to)}}
+	}
+
+	trace := Trace{{At: at, Kind: "deliver", From: intPtr(d.from), To: intPtr(d.to)}}
+	effects := s.stepper.Step(store.Event{
+		Kind: "deliver",
+		Node: d.to,
+		From: d.from,
+		To:   d.to,
+		Op:   opFromMsg(d.msg),
+		Msg:  d.msg,
+	})
+	return append(trace, s.appendEffects(at, effects)...)
+}
+
+// appendEffects translates store effects into trace entries and schedules
+// network deliveries for send effects.
+func (s *Sim) appendEffects(at int64, effects []store.Effect) Trace {
 	trace := make(Trace, 0, len(effects))
 	for _, effect := range effects {
 		entry, ok := effectToEntry(at, effect)
@@ -119,6 +147,28 @@ func (s *Sim) stepOp(at int64, op *Op) Trace {
 			continue
 		}
 		trace = append(trace, entry)
+
+		if effect.Kind == "send" {
+			s.queue.push(queuedEvent{
+				at: at + s.Delay(effect.From, effect.To),
+				delivery: &delivery{
+					from: effect.From,
+					to:   effect.To,
+					msg:  copyMsg(effect.Msg),
+				},
+			})
+		}
 	}
 	return trace
+}
+
+// opFromMsg extracts the operation id from a message payload, if present.
+func opFromMsg(msg map[string]any) int {
+	switch v := msg["op"].(type) {
+	case int:
+		return v
+	case float64:
+		return int(v)
+	}
+	return 0
 }

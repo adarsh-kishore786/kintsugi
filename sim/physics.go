@@ -16,7 +16,7 @@ func makeLink(a, b int) link {
 // Delay returns how many virtual ticks a message takes to propagate from one node to another.
 // TODO(physics): replace the constant with per-link base latency, jitter, and active delay faults once the schedule can modify network physics.
 func (s *Sim) Delay(from, to int) int64 {
-	return 1
+	return 2
 }
 
 // applyFault updates simulator physics state and emits the corresponding physics trace entry.

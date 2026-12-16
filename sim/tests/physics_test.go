@@ -9,11 +9,11 @@ import (
 
 func TestDelayStub(t *testing.T) {
 	s := sim.New(sim.Schedule{Nodes: 3})
-	if got := s.Delay(0, 1); got != 1 {
-		t.Fatalf("Delay(0,1) = %d, want 1", got)
+	if got := s.Delay(0, 1); got != 2 {
+		t.Fatalf("Delay(0,1) = %d, want 2", got)
 	}
-	if got := s.Delay(2, 0); got != 1 {
-		t.Fatalf("Delay(2,0) = %d, want 1", got)
+	if got := s.Delay(2, 0); got != 2 {
+		t.Fatalf("Delay(2,0) = %d, want 2", got)
 	}
 }
 

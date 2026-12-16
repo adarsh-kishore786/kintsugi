@@ -28,7 +28,7 @@ func effectToEntry(at int64, effect store.Effect) (Entry, bool) {
 	case "send":
 		entry.From = intPtr(effect.From)
 		entry.To = intPtr(effect.To)
-		entry.Msg = effect.Msg
+		entry.Msg = copyMsg(effect.Msg)
 
 	case "confirm":
 		entry.From = intPtr(effect.From)
@@ -59,4 +59,43 @@ func effectToEntry(at int64, effect store.Effect) (Entry, bool) {
 	}
 
 	return entry, true
+}
+
+// copyMsg freezes a message payload at emission/scheduling time so later
+// store-side mutation cannot change already-recorded trace evidence or an
+// in-flight delivery.
+func copyMsg(msg map[string]any) map[string]any {
+	if msg == nil {
+		return nil
+	}
+	out := make(map[string]any, len(msg))
+	for k, v := range msg {
+		switch val := v.(type) {
+		case map[string]any:
+			out[k] = copyMsg(val)
+		case []any:
+			out[k] = copySlice(val)
+		default:
+			out[k] = val
+		}
+	}
+	return out
+}
+
+func copySlice(in []any) []any {
+	if in == nil {
+		return nil
+	}
+	out := make([]any, len(in))
+	for i, v := range in {
+		switch val := v.(type) {
+		case map[string]any:
+			out[i] = copyMsg(val)
+		case []any:
+			out[i] = copySlice(val)
+		default:
+			out[i] = val
+		}
+	}
+	return out
 }
