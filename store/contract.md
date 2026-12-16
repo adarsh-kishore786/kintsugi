@@ -22,17 +22,21 @@ The store's decisions are emitted through
 `step(state, event) → (state, effects)`. The simulator records each
 effect as a trace entry; these kinds are agent-evolvable.
 
+The effect vocabulary is a trace-level contract, not a protocol
+prescription. A store may be leader-based, leaderless, quorum-based, or
+any other design that satisfies the invariants.
+
 | kind | fields | meaning |
 | --- | --- | --- |
 | `accept` | node, op | the contacted node took the operation in. |
-| `reject` | node, op, reason | refused (not leader, no quorum reachable...). Legal under faults; in fault-free windows it is a liveness-floor failure. |
-| `send` | from, to, msg | the store emitted a message. `msg` carries at least `type` and `op`; grows with the protocol (`term`, entries). |
-| `confirm` | from, to, op | a follower confirmed receipt to its leader. |
+| `reject` | node, op, reason | refused (no quorum reachable, protocol refusal, ...). Legal under faults; in fault-free windows it is a liveness-floor failure. |
+| `send` | from, to, msg | the store emitted a message. `msg` carries at least `type` and `op`; the payload is protocol-defined. |
+| `confirm` | from, to, op | a node confirmed receipt of a message to its sender. |
 | `ack` | node, op | the client's operation was acknowledged — the promise moment. |
 | `read` | node, op, value, found | a get was answered. |
-| `claim-leader` | node, term | a leadership claim (invariant 3). |
-| `vote` | from, to, term, granted | a vote was cast. |
-| `commit` | node, index, term | an entry became committed (invariants 4, 5). |
+| `claim-leader` | node, term | a coordination claim in a term (invariant 3). Optional; leaderless stores never emit it. |
+| `vote` | from, to, term, granted | a peer voted on a coordination claim in a term (invariant 3). Optional; leaderless stores never emit it. |
+| `commit` | node, index, term | an entry became committed on a node (invariants 4, 5). |
 | `recover` | node, state | what a restarted node recovered with (invariant 5). |
 
 The trace file format, replay rules and simulator-authored physics

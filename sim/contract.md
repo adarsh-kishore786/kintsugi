@@ -20,7 +20,7 @@ any store is the experiment.
 | `op.client` | session id. Monotonic reads is judged per client. |
 | `op.kind` | `put` / `get` / `delete`. |
 | `op.key`, `op.value` | the payload. |
-| `op.to` | the node the CLIENT contacts. Deliberately explicit: it may be a follower or a stale leader — that is bug surface, not an error. Never resolved to "the current leader": input must not depend on store state, or the same-schedule/different-store comparison breaks. |
+| `op.to` | the node the CLIENT contacts. Deliberately explicit: it may be any node, including one that is not currently coordinating — that is bug surface, not an error. Never resolved to "the current coordinator": input must not depend on store state, or the same-schedule/different-store comparison breaks. |
 | `fault.kind` | `crash`, `restart`, `partition`, `heal`. Later physics (delay, reorder, drop, duplicate) joins here. |
 
 ## Output
@@ -81,6 +81,11 @@ field. It always starts at line 1 because conviction requires the whole record: 
 promised is on the same page.
 
 ## 5. Example
+
+These examples use one simple protocol shape for illustration. The
+contract does not prescribe a leader-based, primary-based, or any other
+specific protocol; leaderless and quorum-based designs are equally
+valid.
 
 ### Passing
 
