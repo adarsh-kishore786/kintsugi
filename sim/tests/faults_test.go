@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
@@ -18,32 +19,19 @@ func TestDelayFaultDelaysInFlightMessage(t *testing.T) {
 
 	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
 
-	var delayed, deliveredTo1, deliveredTo2 bool
-	for _, e := range trace {
-		switch e.Kind {
-		case "delay":
-			if e.From == nil || *e.From != 0 || e.To == nil || *e.To != 1 || e.Ticks == nil || *e.Ticks != 2 {
-				t.Fatalf("unexpected delay entry: %+v", e)
-			}
-			delayed = true
-		case "deliver":
-			if e.To != nil && *e.To == 1 {
-				if e.At != 5 {
-					t.Fatalf("delivery to node 1 at %d, want 5", e.At)
-				}
-				deliveredTo1 = true
-			}
-			if e.To != nil && *e.To == 2 {
-				if e.At != 3 {
-					t.Fatalf("delivery to node 2 at %d, want 3", e.At)
-				}
-				deliveredTo2 = true
-			}
-		}
-	}
-	if !delayed || !deliveredTo1 || !deliveredTo2 {
-		t.Fatalf("missing expected entries: delayed=%v deliveredTo1=%v deliveredTo2=%v\ntrace:\n%+v", delayed, deliveredTo1, deliveredTo2, trace)
-	}
+	want := strings.Join([]string{
+		`{"at":0,"kind":"accept","node":0,"op":1}`,
+		`{"at":0,"kind":"send","from":0,"to":1,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}`,
+		`{"at":0,"kind":"send","from":0,"to":2,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}`,
+		`{"at":0,"kind":"ack","node":0,"op":1}`,
+		`{"at":1,"kind":"delay","from":0,"to":1,"ticks":2}`,
+		`{"at":3,"kind":"deliver","from":0,"to":2}`,
+		`{"at":3,"kind":"confirm","from":2,"to":0,"op":1}`,
+		`{"at":5,"kind":"deliver","from":0,"to":1}`,
+		`{"at":5,"kind":"confirm","from":1,"to":0,"op":1}`,
+		"",
+	}, "\n")
+	assertTraceJSONL(t, trace, want)
 }
 
 func TestReorderFaultReversesInFlightDeliveryOrder(t *testing.T) {
@@ -59,18 +47,26 @@ func TestReorderFaultReversesInFlightDeliveryOrder(t *testing.T) {
 
 	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
 
-	var confirmOps []int
-	for _, e := range trace {
-		if e.Kind == "confirm" && e.From != nil && *e.From == 1 && e.To != nil && *e.To == 0 && e.Op != nil {
-			confirmOps = append(confirmOps, *e.Op)
-		}
-	}
-	if len(confirmOps) != 2 {
-		t.Fatalf("got confirm ops %v, want 2 confirmations", confirmOps)
-	}
-	if confirmOps[0] != 2 || confirmOps[1] != 1 {
-		t.Fatalf("confirm order = %v, want [2 1] after reorder", confirmOps)
-	}
+	want := strings.Join([]string{
+		`{"at":0,"kind":"accept","node":0,"op":1}`,
+		`{"at":0,"kind":"send","from":0,"to":1,"msg":{"type":"replicate","op":1,"key":"alpha","value":"1"}}`,
+		`{"at":0,"kind":"send","from":0,"to":2,"msg":{"type":"replicate","op":1,"key":"alpha","value":"1"}}`,
+		`{"at":0,"kind":"ack","node":0,"op":1}`,
+		`{"at":1,"kind":"accept","node":0,"op":2}`,
+		`{"at":1,"kind":"send","from":0,"to":1,"msg":{"type":"replicate","op":2,"key":"beta","value":"2"}}`,
+		`{"at":1,"kind":"send","from":0,"to":2,"msg":{"type":"replicate","op":2,"key":"beta","value":"2"}}`,
+		`{"at":1,"kind":"ack","node":0,"op":2}`,
+		`{"at":3,"kind":"deliver","from":0,"to":1}`,
+		`{"at":3,"kind":"confirm","from":1,"to":0,"op":2}`,
+		`{"at":3,"kind":"deliver","from":0,"to":2}`,
+		`{"at":3,"kind":"confirm","from":2,"to":0,"op":1}`,
+		`{"at":3,"kind":"deliver","from":0,"to":1}`,
+		`{"at":3,"kind":"confirm","from":1,"to":0,"op":1}`,
+		`{"at":4,"kind":"deliver","from":0,"to":2}`,
+		`{"at":4,"kind":"confirm","from":2,"to":0,"op":2}`,
+		"",
+	}, "\n")
+	assertTraceJSONL(t, trace, want)
 }
 
 func TestDuplicateFaultDuplicatesInFlightMessage(t *testing.T) {
@@ -85,15 +81,20 @@ func TestDuplicateFaultDuplicatesInFlightMessage(t *testing.T) {
 
 	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
 
-	deliveredTo := map[int]int{}
-	for _, e := range trace {
-		if e.Kind == "deliver" && e.To != nil {
-			deliveredTo[*e.To]++
-		}
-	}
-	if deliveredTo[1] != 2 || deliveredTo[2] != 1 {
-		t.Fatalf("deliveries = %v, want node 1 twice and node 2 once\ntrace:\n%+v", deliveredTo, trace)
-	}
+	want := strings.Join([]string{
+		`{"at":0,"kind":"accept","node":0,"op":1}`,
+		`{"at":0,"kind":"send","from":0,"to":1,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}`,
+		`{"at":0,"kind":"send","from":0,"to":2,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}`,
+		`{"at":0,"kind":"ack","node":0,"op":1}`,
+		`{"at":3,"kind":"deliver","from":0,"to":1}`,
+		`{"at":3,"kind":"confirm","from":1,"to":0,"op":1}`,
+		`{"at":3,"kind":"deliver","from":0,"to":2}`,
+		`{"at":3,"kind":"confirm","from":2,"to":0,"op":1}`,
+		`{"at":3,"kind":"deliver","from":0,"to":1}`,
+		`{"at":3,"kind":"confirm","from":1,"to":0,"op":1}`,
+		"",
+	}, "\n")
+	assertTraceJSONL(t, trace, want)
 }
 
 func TestDropFaultDropsInFlightMessage(t *testing.T) {
@@ -108,24 +109,15 @@ func TestDropFaultDropsInFlightMessage(t *testing.T) {
 
 	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
 
-	var dropped, deliveredTo1, deliveredTo2 bool
-	for _, e := range trace {
-		switch e.Kind {
-		case "drop":
-			if e.From == nil || *e.From != 0 || e.To == nil || *e.To != 1 {
-				t.Fatalf("unexpected drop entry: %+v", e)
-			}
-			dropped = true
-		case "deliver":
-			if e.To != nil && *e.To == 1 {
-				deliveredTo1 = true
-			}
-			if e.To != nil && *e.To == 2 {
-				deliveredTo2 = true
-			}
-		}
-	}
-	if !dropped || deliveredTo1 || !deliveredTo2 {
-		t.Fatalf("unexpected trace: dropped=%v deliveredTo1=%v deliveredTo2=%v\ntrace:\n%+v", dropped, deliveredTo1, deliveredTo2, trace)
-	}
+	want := strings.Join([]string{
+		`{"at":0,"kind":"accept","node":0,"op":1}`,
+		`{"at":0,"kind":"send","from":0,"to":1,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}`,
+		`{"at":0,"kind":"send","from":0,"to":2,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}`,
+		`{"at":0,"kind":"ack","node":0,"op":1}`,
+		`{"at":1,"kind":"drop","from":0,"to":1}`,
+		`{"at":3,"kind":"deliver","from":0,"to":2}`,
+		`{"at":3,"kind":"confirm","from":2,"to":0,"op":1}`,
+		"",
+	}, "\n")
+	assertTraceJSONL(t, trace, want)
 }

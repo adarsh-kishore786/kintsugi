@@ -2,6 +2,7 @@ package sim_test
 
 import (
 	"math/rand"
+	"strings"
 	"testing"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
@@ -81,20 +82,10 @@ func TestStoreCannotEmitPhysicsEntries(t *testing.T) {
 	}
 
 	trace := sim.NewWithStepper(schedule, physicsForgingStepper{}).Run()
-	if len(trace) != 2 {
-		t.Fatalf("got %d trace entries, want 2 (accept and ack only): %+v", len(trace), trace)
-	}
-	if trace[0].Kind != "accept" || trace[1].Kind != "ack" {
-		t.Fatalf("unexpected trace kinds: %q, %q", trace[0].Kind, trace[1].Kind)
-	}
-
-	physicsKinds := map[string]bool{
-		"crash": true, "restart": true, "partition": true, "heal": true,
-		"deliver": true, "drop": true, "delay": true,
-	}
-	for _, entry := range trace {
-		if physicsKinds[entry.Kind] {
-			t.Fatalf("store-authored physics entry leaked into trace: %+v", entry)
-		}
-	}
+	want := strings.Join([]string{
+		`{"at":0,"kind":"accept","node":0,"op":1}`,
+		`{"at":0,"kind":"ack","node":0,"op":1}`,
+		"",
+	}, "\n")
+	assertTraceJSONL(t, trace, want)
 }

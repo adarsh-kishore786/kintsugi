@@ -19,10 +19,7 @@ func TestRunTrace(t *testing.T) {
 		},
 	}
 
-	got, err := sim.Run(schedule).JSONL()
-	if err != nil {
-		t.Fatalf("JSONL returned error: %v", err)
-	}
+	trace := sim.Run(schedule)
 	want := strings.Join([]string{
 		`{"at":0,"kind":"reject","node":0,"op":1,"reason":"refused"}`,
 		`{"at":11,"kind":"crash","node":0}`,
@@ -30,9 +27,7 @@ func TestRunTrace(t *testing.T) {
 		`{"at":20,"kind":"partition","a":0,"b":1}`,
 		"",
 	}, "\n")
-	if string(got) != want {
-		t.Fatalf("trace mismatch\n got:\n%s\nwant:\n%s", got, want)
-	}
+	assertTraceJSONL(t, trace, want)
 }
 
 func TestRunOrdersSameTickByFileOrder(t *testing.T) {
@@ -47,15 +42,13 @@ func TestRunOrdersSameTickByFileOrder(t *testing.T) {
 	}
 
 	trace := sim.Run(schedule)
-	if len(trace) != 3 {
-		t.Fatalf("got %d trace entries, want 3", len(trace))
-	}
-	wantKinds := []string{"crash", "restart", "partition"}
-	for i, want := range wantKinds {
-		if trace[i].Kind != want {
-			t.Fatalf("entry %d kind = %q, want %q", i, trace[i].Kind, want)
-		}
-	}
+	want := strings.Join([]string{
+		`{"at":5,"kind":"crash","node":0}`,
+		`{"at":5,"kind":"restart","node":0}`,
+		`{"at":5,"kind":"partition","a":0,"b":1}`,
+		"",
+	}, "\n")
+	assertTraceJSONL(t, trace, want)
 }
 
 func TestRunAllFaults(t *testing.T) {
@@ -70,10 +63,7 @@ func TestRunAllFaults(t *testing.T) {
 		},
 	}
 
-	got, err := sim.Run(schedule).JSONL()
-	if err != nil {
-		t.Fatalf("JSONL returned error: %v", err)
-	}
+	trace := sim.Run(schedule)
 	want := strings.Join([]string{
 		`{"at":1,"kind":"crash","node":0}`,
 		`{"at":2,"kind":"restart","node":0}`,
@@ -81,9 +71,7 @@ func TestRunAllFaults(t *testing.T) {
 		`{"at":4,"kind":"heal","a":1,"b":2}`,
 		"",
 	}, "\n")
-	if string(got) != want {
-		t.Fatalf("trace mismatch\n got:\n%s\nwant:\n%s", got, want)
-	}
+	assertTraceJSONL(t, trace, want)
 }
 
 func TestRepeatedRunResetsJitterState(t *testing.T) {
@@ -95,18 +83,21 @@ func TestRepeatedRunResetsJitterState(t *testing.T) {
 		},
 	}
 
+	want := strings.Join([]string{
+		`{"at":0,"kind":"accept","node":0,"op":1}`,
+		`{"at":0,"kind":"send","from":0,"to":1,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}`,
+		`{"at":0,"kind":"send","from":0,"to":2,"msg":{"type":"replicate","op":1,"key":"alpha","value":"2"}}`,
+		`{"at":0,"kind":"ack","node":0,"op":1}`,
+		`{"at":3,"kind":"deliver","from":0,"to":1}`,
+		`{"at":3,"kind":"confirm","from":1,"to":0,"op":1}`,
+		`{"at":3,"kind":"deliver","from":0,"to":2}`,
+		`{"at":3,"kind":"confirm","from":2,"to":0,"op":1}`,
+		"",
+	}, "\n")
+
 	s := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes))
-	first, err := s.Run().JSONL()
-	if err != nil {
-		t.Fatalf("first JSONL returned error: %v", err)
-	}
-	second, err := s.Run().JSONL()
-	if err != nil {
-		t.Fatalf("second JSONL returned error: %v", err)
-	}
-	if string(first) != string(second) {
-		t.Fatalf("repeated Run changed jittered trace\nfirst:\n%s\nsecond:\n%s", first, second)
-	}
+	assertTraceJSONL(t, s.Run(), want)
+	assertTraceJSONL(t, s.Run(), want)
 }
 
 func TestRunIsDeterministic(t *testing.T) {
@@ -121,17 +112,15 @@ func TestRunIsDeterministic(t *testing.T) {
 		},
 	}
 
-	first, err := sim.Run(schedule).JSONL()
-	if err != nil {
-		t.Fatalf("JSONL returned error: %v", err)
-	}
+	want := strings.Join([]string{
+		`{"at":0,"kind":"reject","node":0,"op":1,"reason":"refused"}`,
+		`{"at":2,"kind":"read","node":1,"op":2,"value":"","found":false}`,
+		`{"at":3,"kind":"reject","node":2,"op":3,"reason":"refused"}`,
+		`{"at":4,"kind":"crash","node":0}`,
+		"",
+	}, "\n")
+
 	for i := 0; i < 100; i++ {
-		got, err := sim.Run(schedule).JSONL()
-		if err != nil {
-			t.Fatalf("run %d JSONL returned error: %v", i, err)
-		}
-		if string(got) != string(first) {
-			t.Fatalf("run %d produced different trace\n got:\n%s\nwant:\n%s", i, got, first)
-		}
+		assertTraceJSONL(t, sim.Run(schedule), want)
 	}
 }

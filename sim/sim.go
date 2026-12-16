@@ -28,6 +28,9 @@ type Sim struct {
 	partitioned map[link]bool
 	queue       *eventQueue
 
+	// MaxEvents bounds one Run. Zero means use MaxProcessedEvents.
+	MaxEvents int
+
 	// rng is the simulator's sole source of randomness. It is seeded from
 	// Schedule.Seed and is never exposed to the store.
 	rng *rand.Rand
@@ -62,6 +65,7 @@ func NewWithStepper(schedule Schedule, st Stepper) *Sim {
 		crashed:     make(map[int]bool),
 		partitioned: make(map[link]bool),
 		queue:       &eventQueue{},
+		MaxEvents:   MaxProcessedEvents,
 		rng:         rand.New(rand.NewSource(schedule.Seed)),
 	}
 }
@@ -95,10 +99,15 @@ func (s *Sim) Run() Trace {
 		s.queue.push(queuedEvent{at: ev.At, op: ev.Op, fault: ev.Fault})
 	}
 
+	limit := s.MaxEvents
+	if limit <= 0 {
+		limit = MaxProcessedEvents
+	}
+
 	trace := make(Trace, 0, len(s.Schedule.Events))
 	processed := 0
 	for !s.queue.empty() {
-		if processed >= MaxProcessedEvents {
+		if processed >= limit {
 			break
 		}
 		processed++

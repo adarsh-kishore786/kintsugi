@@ -87,6 +87,9 @@ func (c *contractStore) Step(ev store.Event) []store.Effect {
 
 		return []store.Effect{{Kind: "confirm", From: ev.To, To: ev.From, Op: op}}
 
+	case "restart":
+		return []store.Effect{{Kind: "recover", Node: ev.Node, State: map[string]any{"entries": []any{}}}}
+
 	default:
 		return []store.Effect{{Kind: "reject", Node: ev.Node, Op: ev.Op, Reason: "unknown op"}}
 	}

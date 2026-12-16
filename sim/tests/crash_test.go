@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
@@ -29,16 +30,13 @@ func TestOpToCrashedNodeIsRejectedWithoutCallingStore(t *testing.T) {
 	stepper := &countingStepper{}
 	trace := sim.NewWithStepper(schedule, stepper).Run()
 
+	want := strings.Join([]string{
+		`{"at":1,"kind":"crash","node":0}`,
+		`{"at":2,"kind":"reject","node":0,"op":1,"reason":"node crashed"}`,
+		"",
+	}, "\n")
+	assertTraceJSONL(t, trace, want)
 	if stepper.calls != 0 {
 		t.Fatalf("store Step called %d times for a crashed node, want 0", stepper.calls)
-	}
-	if len(trace) != 2 {
-		t.Fatalf("got %d trace entries, want 2: %+v", len(trace), trace)
-	}
-	if trace[0].Kind != "crash" || trace[0].Node == nil || *trace[0].Node != 0 {
-		t.Fatalf("unexpected crash entry: %+v", trace[0])
-	}
-	if trace[1].Kind != "reject" || trace[1].Node == nil || *trace[1].Node != 0 || trace[1].Op == nil || *trace[1].Op != 1 || trace[1].Reason != "node crashed" {
-		t.Fatalf("unexpected reject entry: %+v", trace[1])
 	}
 }

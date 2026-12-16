@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
@@ -32,12 +33,21 @@ func TestRunTerminatesOnEndlessMessageLoop(t *testing.T) {
 	}
 
 	stepper := &infiniteStepper{}
-	trace := sim.NewWithStepper(schedule, stepper).Run()
+	s := sim.NewWithStepper(schedule, stepper)
+	s.MaxEvents = 3
+	trace := s.Run()
 
-	if stepper.calls != sim.MaxProcessedEvents {
-		t.Fatalf("store Step called %d times, want %d", stepper.calls, sim.MaxProcessedEvents)
-	}
-	if len(trace) == 0 {
-		t.Fatal("trace is empty; expected the run to process events before terminating")
+	want := strings.Join([]string{
+		`{"at":0,"kind":"send","from":0,"to":1,"msg":{"type":"loop","op":1}}`,
+		`{"at":2,"kind":"deliver","from":0,"to":1}`,
+		`{"at":2,"kind":"send","from":1,"to":2,"msg":{"type":"loop","op":1}}`,
+		`{"at":5,"kind":"deliver","from":1,"to":2}`,
+		`{"at":5,"kind":"send","from":2,"to":0,"msg":{"type":"loop","op":1}}`,
+		"",
+	}, "\n")
+	assertTraceJSONL(t, trace, want)
+
+	if stepper.calls != 3 {
+		t.Fatalf("store Step called %d times, want 3", stepper.calls)
 	}
 }

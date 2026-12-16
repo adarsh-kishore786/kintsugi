@@ -1,6 +1,7 @@
 package sim_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
@@ -40,6 +41,16 @@ func TestRestartReachesStoreAndCrashedNodeDoesNot(t *testing.T) {
 	stepper := &restartStepper{}
 	trace := sim.NewWithStepper(schedule, stepper).Run()
 
+	want := strings.Join([]string{
+		`{"at":1,"kind":"crash","node":0}`,
+		`{"at":2,"kind":"reject","node":0,"op":1,"reason":"node crashed"}`,
+		`{"at":3,"kind":"restart","node":0}`,
+		`{"at":3,"kind":"recover","node":0,"state":{"entries":[]}}`,
+		`{"at":4,"kind":"ack","node":0,"op":2}`,
+		"",
+	}, "\n")
+	assertTraceJSONL(t, trace, want)
+
 	if len(stepper.events) != 2 {
 		t.Fatalf("store got %d events, want 2 (restart and post-restart op): %+v", len(stepper.events), stepper.events)
 	}
@@ -48,18 +59,5 @@ func TestRestartReachesStoreAndCrashedNodeDoesNot(t *testing.T) {
 	}
 	if stepper.events[1].Kind != "put" || stepper.events[1].Op != 2 {
 		t.Fatalf("second store event = %+v, want put op 2", stepper.events[1])
-	}
-
-	wantKinds := []string{"crash", "reject", "restart", "recover", "ack"}
-	if len(trace) != len(wantKinds) {
-		t.Fatalf("got %d trace entries, want %d: %+v", len(trace), len(wantKinds), trace)
-	}
-	for i, want := range wantKinds {
-		if trace[i].Kind != want {
-			t.Fatalf("entry %d kind = %q, want %q: %+v", i, trace[i].Kind, want, trace)
-		}
-	}
-	if trace[3].Node == nil || *trace[3].Node != 0 {
-		t.Fatalf("recover entry missing node 0: %+v", trace[3])
 	}
 }
