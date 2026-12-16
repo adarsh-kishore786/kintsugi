@@ -1,13 +1,9 @@
 # `kintsugi` CLI spec (draft v0)
 
-Status: draft for team review — not frozen. Once frozen, changes to
-commands or output schemas are contract changes and follow the same
-rule as `contract.md`: decided once, then never quietly.
+One Go binary, one module. It contains the whole testbed (frozen side) and the loop (product side). LLM calls happen **only** inside
+`loop`/patch dispatch.
 
-One Go binary, one module. It contains the whole testbed (frozen side)
-and the loop (product side). LLM calls happen **only** inside
-`loop`/patch dispatch — no command in the frozen side ever touches
-Nexus.
+Frozen means frozen to the agent. No edits allowed.
 
 ## Global behavior rules
 
