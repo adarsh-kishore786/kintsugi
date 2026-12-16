@@ -16,7 +16,7 @@ and a promise declined. A store that acks without durability violates
 invariant 1; a store that declines in fault-free windows violates the
 liveness floor. See `invariants.md`.
 
-## 2. Input — the schedule
+## 2. Input schedule
 
 What happens TO the cluster. It never says what the store should do —
 no acks, no expected values, no store behavior. Same schedule against
@@ -34,7 +34,7 @@ any store is the experiment.
 | `op.to` | the node the CLIENT contacts. Deliberately explicit: it may be a follower or a stale leader — that is bug surface, not an error. Never resolved to "the current leader": input must not depend on store state, or the same-schedule/different-store comparison breaks. |
 | `fault.kind` | `crash`, `restart`, `partition`, `heal`. Later physics (delay, reorder, drop, duplicate) joins here. |
 
-## 3. Output — the trace
+## 3. Output
 
 `runs/<seed>/trace.jsonl`, one entry per line. The file line number is
 the entry's identity; `at` inside an entry is descriptive (tick, for
@@ -85,7 +85,7 @@ store, decided which ack became a lie.
 The stub store would instead produce `reject` entries and
 `read ... "found":false`.
 
-## 4. Result — the verdict
+## 4. Result
 
 Whether the trace responds correctly to the schedule. 
 
@@ -103,9 +103,26 @@ including the convicting line. It is a derived slice, never a stored
 field. It always starts at line 1 because conviction requires the whole record: the read that missed proves nothing unless the ack that
 promised is on the same page.
 
-Here is a passing example and a failing one, all for the same schedule mentioned above.
+## 5. Example
 
 ### Passing
+
+This is a naive DB that acks before replicating. Here, no error occured as the read was before it failed.
+
+#### Schedule
+
+```json
+{
+  "seed": 42,
+  "nodes": 3,
+  "events": [
+    { "at": 0,  "op":    { "id": 1, "client": 1, "kind": "put", "key": "alpha", "value": "2", "to": 0 } },
+    { "at": 11, "fault": { "kind": "crash", "node": 0 } },
+    { "at": 15, "op":    { "id": 4, "client": 2, "kind": "get", "key": "alpha", "to": 1 } },
+    { "at": 20, "fault": { "kind": "partition", "a": 0, "b": 1 } }
+  ]
+}
+```
 
 #### Trace
 
@@ -123,7 +140,6 @@ Here is a passing example and a failing one, all for the same schedule mentioned
 {"at":20,"kind":"partition","a":0,"b":1}
 ```
 
-This is a naive DB that acks before replicating. Here, no error occured as the read was before it failed.
 
 #### Result
 
@@ -133,6 +149,26 @@ This is a naive DB that acks before replicating. Here, no error occured as the r
 
 ```
 ### Failing
+
+We have the same naive DB as before, but now the failure happened *before* it could replicate the values.
+
+#### Schedule
+
+```json
+{
+  "seed": 108,
+  "nodes": 3,
+  "events": [
+    { "at": 0, "op":    { "id": 1, "client": 1, "kind": "put", "key": "beta", "value": "1", "to": 0 } },
+    { "at": 4, "op":    { "id": 2, "client": 2, "kind": "get", "key": "beta", "to": 1 } },
+    { "at": 5, "op":    { "id": 3, "client": 1, "kind": "put", "key": "alpha", "value": "2", "to": 0 } },
+    { "at": 6, "fault": { "kind": "crash", "node": 0 } },
+    { "at": 8, "op":    { "id": 4, "client": 2, "kind": "get", "key": "alpha", "to": 1 } }
+  ]
+}
+```
+
+#### Trace
 
 ```jsonl
 {"at":0,"kind":"accept","node":0,"op":1}
@@ -154,7 +190,6 @@ This is a naive DB that acks before replicating. Here, no error occured as the r
 {"at":8,"kind":"read","node":1,"op":4,"value":"","found":false}
 ```
 
-We have the same naive DB as before, but now the failure happened `before` it could replicate the values.
 
 #### Result
 
