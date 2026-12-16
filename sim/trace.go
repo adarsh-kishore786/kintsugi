@@ -25,12 +25,12 @@ type Entry struct {
 	Value  *string        `json:"value,omitempty"`
 	Found  *bool          `json:"found,omitempty"`
 
-	// Term, Granted, and Index are optional fields for store effects that
-	// model coordination or log metadata. Protocols that do not use them
-	// leave them unset.
-	Term    *int  `json:"term,omitempty"`
-	Granted *bool `json:"granted,omitempty"`
-	Index   *int  `json:"index,omitempty"`
+	// Epoch, Granted, and Sequence are optional fields for store effects
+	// that model coordination or history metadata. Protocols that do not
+	// use them leave them unset.
+	Epoch    *int  `json:"epoch,omitempty"`
+	Granted  *bool `json:"granted,omitempty"`
+	Sequence *int  `json:"sequence,omitempty"`
 
 	State any    `json:"state,omitempty"`
 	A     *int   `json:"a,omitempty"`

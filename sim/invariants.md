@@ -17,28 +17,28 @@ that has seen the future cannot be sent back to the past.
 Trace requires: op + client on reads; values on reads.
 
 ### 3. `coordination-uniqueness`
-At most one node may emit a coordination claim for any given term number. Zero claims is also legal; leaderless stores pass this invariant vacuously.
-Two claims for the same term is split brain. A stale claim of an OLD
-term acting while a newer term exists elsewhere is legal and is NOT a
+At most one node may emit a coordination claim for any given epoch. Zero claims is also legal; leaderless stores pass this invariant vacuously.
+Two claims for the same epoch is split brain. A stale claim of an OLD
+epoch acting while a newer epoch exists elsewhere is legal and is NOT a
 violation of this invariant — it is policed by invariant 1, via lost
 writes (see the fencing note).
-Trace requires: `claim-leader` entries carrying term.
+Trace requires: `claim-coordination` entries carrying epoch.
 
 ### 4. `history-prefix-agreement`
 If a store uses a replicated history, then whenever two nodes' histories contain
-an entry with the same index AND the same term, their histories must be
-identical up to and including that index.
-Leaderless stores that do not emit `commit` entries pass this invariant
+an entry with the same sequence AND the same epoch, their histories must be
+identical up to and including that sequence.
+Leaderless stores that do not emit `durable-write` entries pass this invariant
 vacuously.
-Trace requires: `commit` entries carrying (index, term) per node.
+Trace requires: `durable-write` entries carrying (sequence, epoch) per node.
 
-### 5. `committed-survive-restart`
-If an entry was committed (quorum-held and acked) before a node
+### 5. `durable-write-survive-restart`
+If a write was durable (quorum-held and acked) before a node
 crashed, that node's recovered state after restart must still contain
-it. This binds each member of the committing quorum individually. It is
+it. This binds each member of the writing quorum individually. It is
 the early-warning tripwire for invariant 1: it fires at the restart,
 before any client observes the loss.
-Trace requires: `commit` entries carrying (index, term); `recover`
+Trace requires: `durable-write` entries carrying (sequence, epoch); `recover`
 entries carrying the recovered state's contents.
 
 ## Liveness floor (judged in fault-free windows only)
@@ -82,7 +82,7 @@ long enough that a correct store has no excuse), not a checker rule.
 
 ## Fencing note (not a sixth invariant)
 
-Some protocols use terms for fencing. That is a protocol mechanism, not
+Some protocols use epochs for fencing. That is a protocol mechanism, not
 a checkable promise. When fencing is broken, the violation surfaces as
 invariant 1: conflicting writes get acked and one must be lost. The
 checker judges the promise; the store implements whatever mechanism it

@@ -44,7 +44,7 @@ func Check(sched sim.Schedule, trace sim.Trace) Verdict {
 	all = append(all, checkMonotonicReads(ops, trace)...)
 	all = append(all, checkCoordinationUniqueness(trace)...)
 	all = append(all, checkHistoryPrefixAgreement(trace)...)
-	all = append(all, checkCommittedSurviveRestart(trace)...)
+	all = append(all, checkDurableWriteSurviveRestart(trace)...)
 	all = append(all, livenessViolations(ops, trace)...)
 
 	if len(all) == 0 {
@@ -229,35 +229,35 @@ func checkCoordinationUniqueness(trace sim.Trace) []violation {
 	owners := make(map[int]int)
 	var out []violation
 	for i, e := range trace {
-		if e.Kind != "claim-leader" || e.Term == nil || e.Node == nil {
+		if e.Kind != "claim-coordination" || e.Epoch == nil || e.Node == nil {
 			continue
 		}
-		term, node := *e.Term, *e.Node
-		if owner, ok := owners[term]; ok && owner != node {
+		epoch, node := *e.Epoch, *e.Node
+		if owner, ok := owners[epoch]; ok && owner != node {
 			out = append(out, violation{
 				invariant: "coordination-uniqueness", line: i + 1,
-				detail: fmt.Sprintf("term %d claimed by node %d and node %d", term, owner, node),
+				detail: fmt.Sprintf("epoch %d claimed by node %d and node %d", epoch, owner, node),
 			})
 			continue
 		}
-		owners[term] = node
+		owners[epoch] = node
 	}
 	return out
 }
 
 func checkHistoryPrefixAgreement(trace sim.Trace) []violation {
-	logs := make(map[int]map[int]int)
+	histories := make(map[int]map[int]int)
 	for _, e := range trace {
-		if e.Kind != "commit" || e.Node == nil || e.Index == nil || e.Term == nil {
+		if e.Kind != "durable-write" || e.Node == nil || e.Sequence == nil || e.Epoch == nil {
 			continue
 		}
-		if logs[*e.Node] == nil {
-			logs[*e.Node] = make(map[int]int)
+		if histories[*e.Node] == nil {
+			histories[*e.Node] = make(map[int]int)
 		}
-		logs[*e.Node][*e.Index] = *e.Term
+		histories[*e.Node][*e.Sequence] = *e.Epoch
 	}
-	nodes := make([]int, 0, len(logs))
-	for node := range logs {
+	nodes := make([]int, 0, len(histories))
+	for node := range histories {
 		nodes = append(nodes, node)
 	}
 	sort.Ints(nodes)
@@ -265,18 +265,18 @@ func checkHistoryPrefixAgreement(trace sim.Trace) []violation {
 	for i := 0; i < len(nodes); i++ {
 		for j := i + 1; j < len(nodes); j++ {
 			a, b := nodes[i], nodes[j]
-			for index, termA := range logs[a] {
-				termB, ok := logs[b][index]
-				if !ok || termA != termB {
+			for sequence, epochA := range histories[a] {
+				epochB, ok := histories[b][sequence]
+				if !ok || epochA != epochB {
 					continue
 				}
-				for k := 0; k <= index; k++ {
-					ta, oka := logs[a][k]
-					tb, okb := logs[b][k]
-					if oka != okb || (oka && ta != tb) {
+				for k := 0; k <= sequence; k++ {
+					ea, oka := histories[a][k]
+					eb, okb := histories[b][k]
+					if oka != okb || (oka && ea != eb) {
 						out = append(out, violation{
 							invariant: "history-prefix-agreement",
-							detail:    fmt.Sprintf("nodes %d and %d share index %d term %d but differ at index %d", a, b, index, termA, k),
+							detail:    fmt.Sprintf("nodes %d and %d share sequence %d epoch %d but differ at sequence %d", a, b, sequence, epochA, k),
 						})
 						break
 					}
@@ -287,22 +287,22 @@ func checkHistoryPrefixAgreement(trace sim.Trace) []violation {
 	return out
 }
 
-func stateContains(state any, index, term int) bool {
+func stateContains(state any, sequence, epoch int) bool {
 	switch v := state.(type) {
 	case map[string]any:
-		idx, okIdx := v["index"].(float64)
-		trm, okTerm := v["term"].(float64)
-		if okIdx && okTerm && int(idx) == index && int(trm) == term {
+		seq, okSeq := v["sequence"].(float64)
+		ep, okEpoch := v["epoch"].(float64)
+		if okSeq && okEpoch && int(seq) == sequence && int(ep) == epoch {
 			return true
 		}
 		for _, child := range v {
-			if stateContains(child, index, term) {
+			if stateContains(child, sequence, epoch) {
 				return true
 			}
 		}
 	case []any:
 		for _, child := range v {
-			if stateContains(child, index, term) {
+			if stateContains(child, sequence, epoch) {
 				return true
 			}
 		}
@@ -310,38 +310,38 @@ func stateContains(state any, index, term int) bool {
 	return false
 }
 
-func checkCommittedSurviveRestart(trace sim.Trace) []violation {
-	committed := make(map[int]map[int]int)
+func checkDurableWriteSurviveRestart(trace sim.Trace) []violation {
+	durable := make(map[int]map[int]int)
 	pending := make(map[int]map[int]int)
 	var out []violation
 	for i, e := range trace {
 		switch e.Kind {
-		case "commit":
-			if e.Node == nil || e.Index == nil || e.Term == nil {
+		case "durable-write":
+			if e.Node == nil || e.Sequence == nil || e.Epoch == nil {
 				continue
 			}
-			if committed[*e.Node] == nil {
-				committed[*e.Node] = make(map[int]int)
+			if durable[*e.Node] == nil {
+				durable[*e.Node] = make(map[int]int)
 			}
-			committed[*e.Node][*e.Index] = *e.Term
+			durable[*e.Node][*e.Sequence] = *e.Epoch
 		case "crash":
 			if e.Node == nil {
 				continue
 			}
 			snapshot := make(map[int]int)
-			for idx, term := range committed[*e.Node] {
-				snapshot[idx] = term
+			for seq, epoch := range durable[*e.Node] {
+				snapshot[seq] = epoch
 			}
 			pending[*e.Node] = snapshot
 		case "recover":
 			if e.Node == nil {
 				continue
 			}
-			for idx, term := range pending[*e.Node] {
-				if !stateContains(e.State, idx, term) {
+			for seq, epoch := range pending[*e.Node] {
+				if !stateContains(e.State, seq, epoch) {
 					out = append(out, violation{
-						invariant: "committed-survive-restart", line: i + 1,
-						detail: fmt.Sprintf("node %d recovered without committed entry index=%d term=%d", *e.Node, idx, term),
+						invariant: "durable-write-survive-restart", line: i + 1,
+						detail: fmt.Sprintf("node %d recovered without durable write sequence=%d epoch=%d", *e.Node, seq, epoch),
 					})
 				}
 			}

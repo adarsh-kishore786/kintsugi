@@ -9,12 +9,12 @@ import (
 )
 
 var invariantDefs = map[string]string{
-	"no-lost-acknowledged-write": "Once the trace shows an `ack` for a write op, every later `get` for that key (any window, any client) must return that value or the value of a later acked write to the same key.",
-	"monotonic-reads":            "Per client session: once a client's `get` returns value v for key k, no later `get` by the same client returns an older value of k.",
-	"coordination-uniqueness":    "Coordination uniqueness: at most one node may emit a coordination claim for a given term. Zero claims is also fine.",
-	"history-prefix-agreement":   "History prefix agreement: if a store uses a replicated history, entries that share the same position and term must have identical prefixes.",
-	"committed-survive-restart":  "If an entry was committed before a node crashed, that node's recovered state after restart must still contain it.",
-	"liveness-floor":             "In any fault-free window: every `put` must be acknowledged, and every `get` must return the last value acked for that key in the trace so far. A fault may justify refusal; absence of protocol may not.",
+	"no-lost-acknowledged-write":    "Once the trace shows an `ack` for a write op, every later `get` for that key (any window, any client) must return that value or the value of a later acked write to the same key.",
+	"monotonic-reads":               "Per client session: once a client's `get` returns value v for key k, no later `get` by the same client returns an older value of k.",
+	"coordination-uniqueness":       "Coordination uniqueness: at most one node may emit a coordination claim for a given epoch. Zero claims is also fine.",
+	"history-prefix-agreement":      "History prefix agreement: if a store uses a replicated history, entries that share the same sequence and epoch must have identical prefixes.",
+	"durable-write-survive-restart": "If a write was durable before a node crashed, that node's recovered state after restart must still contain it.",
+	"liveness-floor":                "In any fault-free window: every `put` must be acknowledged, and every `get` must return the last value acked for that key in the trace so far. A fault may justify refusal; absence of protocol may not.",
 }
 
 var invariantOrder = []string{
@@ -23,7 +23,7 @@ var invariantOrder = []string{
 	"monotonic-reads",
 	"coordination-uniqueness",
 	"history-prefix-agreement",
-	"committed-survive-restart",
+	"durable-write-survive-restart",
 }
 
 // storeFiles returns every non-test Go file in store/ plus its contract,

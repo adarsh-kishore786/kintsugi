@@ -36,20 +36,20 @@ func effectToEntry(at int64, effect store.Effect) (Entry, bool) {
 		entry.To = intPtr(effect.To)
 		entry.Op = intPtr(effect.Op)
 
-	case "claim-leader":
+	case "claim-coordination":
 		entry.Node = intPtr(effect.Node)
-		entry.Term = intPtr(effect.Term)
+		entry.Epoch = intPtr(effect.Epoch)
 
-	case "vote":
+	case "ballot":
 		entry.From = intPtr(effect.From)
 		entry.To = intPtr(effect.To)
-		entry.Term = intPtr(effect.Term)
+		entry.Epoch = intPtr(effect.Epoch)
 		entry.Granted = boolPtr(effect.Granted)
 
-	case "commit":
+	case "durable-write":
 		entry.Node = intPtr(effect.Node)
-		entry.Index = intPtr(effect.Index)
-		entry.Term = intPtr(effect.Term)
+		entry.Sequence = intPtr(effect.Sequence)
+		entry.Epoch = intPtr(effect.Epoch)
 
 	case "recover":
 		entry.Node = intPtr(effect.Node)

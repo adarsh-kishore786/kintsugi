@@ -25,12 +25,12 @@ type Effect struct {
 	Value  string
 	Found  bool
 
-	// Term, Granted, and Index are optional protocol metadata used by
-	// some coordination or log designs. Leaderless or other designs need
-	// not populate them.
-	Term    int
-	Granted bool
-	Index   int
+	// Epoch, Granted, and Sequence are optional protocol metadata used by
+	// some coordination or history designs. Leaderless or other designs
+	// need not populate them.
+	Epoch    int
+	Granted  bool
+	Sequence int
 
 	State any
 }

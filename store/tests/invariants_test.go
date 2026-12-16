@@ -189,56 +189,56 @@ func checkCoordinationUniqueness(trace sim.Trace) []violation {
 	owners := make(map[int]int)
 	var out []violation
 	for i, e := range trace {
-		if e.Kind != "claim-leader" || e.Term == nil || e.Node == nil {
+		if e.Kind != "claim-coordination" || e.Epoch == nil || e.Node == nil {
 			continue
 		}
-		term, node := *e.Term, *e.Node
-		if owner, ok := owners[term]; ok && owner != node {
+		epoch, node := *e.Epoch, *e.Node
+		if owner, ok := owners[epoch]; ok && owner != node {
 			out = append(out, violation{
 				Invariant: "coordination-uniqueness",
 				Line:      i + 1,
-				Detail:    fmt.Sprintf("term %d claimed by node %d and node %d", term, owner, node),
+				Detail:    fmt.Sprintf("epoch %d claimed by node %d and node %d", epoch, owner, node),
 			})
 			continue
 		}
-		owners[term] = node
+		owners[epoch] = node
 	}
 	return out
 }
 
 // checkHistoryPrefixAgreement implements invariant 4.
 func checkHistoryPrefixAgreement(trace sim.Trace) []violation {
-	logs := make(map[int]map[int]int)
+	histories := make(map[int]map[int]int)
 	for _, e := range trace {
-		if e.Kind != "commit" || e.Node == nil || e.Index == nil || e.Term == nil {
+		if e.Kind != "durable-write" || e.Node == nil || e.Sequence == nil || e.Epoch == nil {
 			continue
 		}
-		if logs[*e.Node] == nil {
-			logs[*e.Node] = make(map[int]int)
+		if histories[*e.Node] == nil {
+			histories[*e.Node] = make(map[int]int)
 		}
-		logs[*e.Node][*e.Index] = *e.Term
+		histories[*e.Node][*e.Sequence] = *e.Epoch
 	}
 
-	nodes := make([]int, 0, len(logs))
-	for node := range logs {
+	nodes := make([]int, 0, len(histories))
+	for node := range histories {
 		nodes = append(nodes, node)
 	}
 	var out []violation
 	for i := 0; i < len(nodes); i++ {
 		for j := i + 1; j < len(nodes); j++ {
 			a, b := nodes[i], nodes[j]
-			for index, termA := range logs[a] {
-				termB, ok := logs[b][index]
-				if !ok || termA != termB {
+			for sequence, epochA := range histories[a] {
+				epochB, ok := histories[b][sequence]
+				if !ok || epochA != epochB {
 					continue
 				}
-				for k := 0; k <= index; k++ {
-					ta, oka := logs[a][k]
-					tb, okb := logs[b][k]
-					if oka != okb || (oka && ta != tb) {
+				for k := 0; k <= sequence; k++ {
+					ea, oka := histories[a][k]
+					eb, okb := histories[b][k]
+					if oka != okb || (oka && ea != eb) {
 						out = append(out, violation{
 							Invariant: "history-prefix-agreement",
-							Detail:    fmt.Sprintf("nodes %d and %d share index %d term %d but differ at index %d", a, b, index, termA, k),
+							Detail:    fmt.Sprintf("nodes %d and %d share sequence %d epoch %d but differ at sequence %d", a, b, sequence, epochA, k),
 						})
 						break
 					}
@@ -249,22 +249,22 @@ func checkHistoryPrefixAgreement(trace sim.Trace) []violation {
 	return out
 }
 
-func stateContains(state any, index, term int) bool {
+func stateContains(state any, sequence, epoch int) bool {
 	switch v := state.(type) {
 	case map[string]any:
-		idx, okIdx := v["index"].(int)
-		trm, okTerm := v["term"].(int)
-		if okIdx && okTerm && idx == index && trm == term {
+		seq, okSeq := v["sequence"].(int)
+		ep, okEpoch := v["epoch"].(int)
+		if okSeq && okEpoch && seq == sequence && ep == epoch {
 			return true
 		}
 		for _, child := range v {
-			if stateContains(child, index, term) {
+			if stateContains(child, sequence, epoch) {
 				return true
 			}
 		}
 	case []any:
 		for _, child := range v {
-			if stateContains(child, index, term) {
+			if stateContains(child, sequence, epoch) {
 				return true
 			}
 		}
@@ -272,41 +272,41 @@ func stateContains(state any, index, term int) bool {
 	return false
 }
 
-// checkCommittedSurviveRestart implements invariant 5.
-func checkCommittedSurviveRestart(trace sim.Trace) []violation {
-	committed := make(map[int]map[int]int)
+// checkDurableWriteSurviveRestart implements invariant 5.
+func checkDurableWriteSurviveRestart(trace sim.Trace) []violation {
+	durable := make(map[int]map[int]int)
 	pending := make(map[int]map[int]int)
 	var out []violation
 
 	for i, e := range trace {
 		switch e.Kind {
-		case "commit":
-			if e.Node == nil || e.Index == nil || e.Term == nil {
+		case "durable-write":
+			if e.Node == nil || e.Sequence == nil || e.Epoch == nil {
 				continue
 			}
-			if committed[*e.Node] == nil {
-				committed[*e.Node] = make(map[int]int)
+			if durable[*e.Node] == nil {
+				durable[*e.Node] = make(map[int]int)
 			}
-			committed[*e.Node][*e.Index] = *e.Term
+			durable[*e.Node][*e.Sequence] = *e.Epoch
 		case "crash":
 			if e.Node == nil {
 				continue
 			}
 			snapshot := make(map[int]int)
-			for idx, term := range committed[*e.Node] {
-				snapshot[idx] = term
+			for seq, epoch := range durable[*e.Node] {
+				snapshot[seq] = epoch
 			}
 			pending[*e.Node] = snapshot
 		case "recover":
 			if e.Node == nil {
 				continue
 			}
-			for idx, term := range pending[*e.Node] {
-				if !stateContains(e.State, idx, term) {
+			for seq, epoch := range pending[*e.Node] {
+				if !stateContains(e.State, seq, epoch) {
 					out = append(out, violation{
-						Invariant: "committed-survive-restart",
+						Invariant: "durable-write-survive-restart",
 						Line:      i + 1,
-						Detail:    fmt.Sprintf("node %d recovered without committed entry index=%d term=%d", *e.Node, idx, term),
+						Detail:    fmt.Sprintf("node %d recovered without durable write sequence=%d epoch=%d", *e.Node, seq, epoch),
 					})
 				}
 			}
@@ -322,7 +322,7 @@ func safetyViolations(s sim.Schedule, trace sim.Trace) []violation {
 	out = append(out, checkMonotonicReads(s, trace)...)
 	out = append(out, checkCoordinationUniqueness(trace)...)
 	out = append(out, checkHistoryPrefixAgreement(trace)...)
-	out = append(out, checkCommittedSurviveRestart(trace)...)
+	out = append(out, checkDurableWriteSurviveRestart(trace)...)
 	return out
 }
 
@@ -449,7 +449,7 @@ func TestStubSafetyInvariantsPassVacuously(t *testing.T) {
 
 	for _, e := range trace {
 		switch e.Kind {
-		case "ack", "claim-leader", "commit", "recover":
+		case "ack", "claim-coordination", "durable-write", "recover":
 			t.Fatalf("stub unexpectedly emitted %q; safety invariants are supposed to pass only vacuously", e.Kind)
 		}
 	}
@@ -506,7 +506,7 @@ func TestLivenessFloorAcceptsAckedTrace(t *testing.T) {
 	}
 }
 
-// Invariant 3 is "at most one leader per term", so zero leaders is legal.
+// Invariant 3 is coordination-uniqueness, so zero claims is legal.
 // A leaderless store can still pass every safety invariant and the liveness
 // floor as long as it acknowledges writes and serves consistent reads.
 func TestLeaderlessTracePassesAllInvariants(t *testing.T) {
@@ -525,8 +525,8 @@ func TestLeaderlessTracePassesAllInvariants(t *testing.T) {
 	}
 
 	for _, e := range trace {
-		if e.Kind == "claim-leader" {
-			t.Fatalf("trace is supposed to be leaderless, found claim-leader: %+v", e)
+		if e.Kind == "claim-coordination" {
+			t.Fatalf("trace is supposed to be leaderless, found claim-coordination: %+v", e)
 		}
 	}
 	if got := checkCoordinationUniqueness(trace); len(got) != 0 {
@@ -541,7 +541,7 @@ func TestLeaderlessTracePassesAllInvariants(t *testing.T) {
 }
 
 // A leaderless trace can also satisfy every invariant without emitting any
-// coordination or history effects. This example balances the leader-shaped
+// coordination or history effects. This example balances the coordination-shaped
 // traces above: it uses only accept/ack/read and a delete.
 func TestLeaderlessTraceWithDeletePassesAllInvariants(t *testing.T) {
 	schedule := sim.Schedule{
@@ -565,7 +565,7 @@ func TestLeaderlessTraceWithDeletePassesAllInvariants(t *testing.T) {
 
 	for _, e := range trace {
 		switch e.Kind {
-		case "claim-leader", "vote", "commit":
+		case "claim-coordination", "ballot", "durable-write":
 			t.Fatalf("leaderless trace unexpectedly emitted %q: %+v", e.Kind, e)
 		}
 	}
@@ -616,8 +616,8 @@ func TestSafetyCheckersCatchBrokenTraces(t *testing.T) {
 
 	t.Run("split brain", func(t *testing.T) {
 		trace := sim.Trace{
-			{At: 0, Kind: "claim-leader", Node: intPtr(0), Term: intPtr(1)},
-			{At: 1, Kind: "claim-leader", Node: intPtr(1), Term: intPtr(1)},
+			{At: 0, Kind: "claim-coordination", Node: intPtr(0), Epoch: intPtr(1)},
+			{At: 1, Kind: "claim-coordination", Node: intPtr(1), Epoch: intPtr(1)},
 		}
 		if got := checkCoordinationUniqueness(trace); len(got) == 0 {
 			t.Fatal("missed split brain")
@@ -626,24 +626,24 @@ func TestSafetyCheckersCatchBrokenTraces(t *testing.T) {
 
 	t.Run("history prefix mismatch", func(t *testing.T) {
 		trace := sim.Trace{
-			{At: 0, Kind: "commit", Node: intPtr(0), Index: intPtr(1), Term: intPtr(1)},
-			{At: 1, Kind: "commit", Node: intPtr(0), Index: intPtr(2), Term: intPtr(2)},
-			{At: 2, Kind: "commit", Node: intPtr(1), Index: intPtr(1), Term: intPtr(9)},
-			{At: 3, Kind: "commit", Node: intPtr(1), Index: intPtr(2), Term: intPtr(2)},
+			{At: 0, Kind: "durable-write", Node: intPtr(0), Sequence: intPtr(1), Epoch: intPtr(1)},
+			{At: 1, Kind: "durable-write", Node: intPtr(0), Sequence: intPtr(2), Epoch: intPtr(2)},
+			{At: 2, Kind: "durable-write", Node: intPtr(1), Sequence: intPtr(1), Epoch: intPtr(9)},
+			{At: 3, Kind: "durable-write", Node: intPtr(1), Sequence: intPtr(2), Epoch: intPtr(2)},
 		}
 		if got := checkHistoryPrefixAgreement(trace); len(got) == 0 {
 			t.Fatal("missed history-prefix-agreement violation")
 		}
 	})
 
-	t.Run("committed lost on restart", func(t *testing.T) {
+	t.Run("durable write lost on restart", func(t *testing.T) {
 		trace := sim.Trace{
-			{At: 0, Kind: "commit", Node: intPtr(0), Index: intPtr(1), Term: intPtr(1)},
+			{At: 0, Kind: "durable-write", Node: intPtr(0), Sequence: intPtr(1), Epoch: intPtr(1)},
 			{At: 1, Kind: "crash", Node: intPtr(0)},
 			{At: 2, Kind: "recover", Node: intPtr(0), State: map[string]any{"entries": []any{}}},
 		}
-		if got := checkCommittedSurviveRestart(trace); len(got) == 0 {
-			t.Fatal("missed committed-survive-restart violation")
+		if got := checkDurableWriteSurviveRestart(trace); len(got) == 0 {
+			t.Fatal("missed durable-write-survive-restart violation")
 		}
 	})
 }
