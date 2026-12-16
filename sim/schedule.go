@@ -32,7 +32,7 @@ type Op struct {
 
 // Fault is one timed fault event in a schedule.
 type Fault struct {
-	Kind  string `json:"kind"` // crash, restart, partition, heal, delay, drop
+	Kind  string `json:"kind"` // crash, restart, partition, heal, delay, drop, duplicate
 	Node  int    `json:"node,omitempty"`
 	A     int    `json:"a,omitempty"`
 	B     int    `json:"b,omitempty"`

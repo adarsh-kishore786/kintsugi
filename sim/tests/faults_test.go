@@ -46,6 +46,29 @@ func TestDelayFaultDelaysInFlightMessage(t *testing.T) {
 	}
 }
 
+func TestDuplicateFaultDuplicatesInFlightMessage(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  42,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+			{At: 1, Fault: &sim.Fault{Kind: "duplicate", A: 0, B: 1}},
+		},
+	}
+
+	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+
+	deliveredTo := map[int]int{}
+	for _, e := range trace {
+		if e.Kind == "deliver" && e.To != nil {
+			deliveredTo[*e.To]++
+		}
+	}
+	if deliveredTo[1] != 2 || deliveredTo[2] != 1 {
+		t.Fatalf("deliveries = %v, want node 1 twice and node 2 once\ntrace:\n%+v", deliveredTo, trace)
+	}
+}
+
 func TestDropFaultDropsInFlightMessage(t *testing.T) {
 	schedule := sim.Schedule{
 		Seed:  42,

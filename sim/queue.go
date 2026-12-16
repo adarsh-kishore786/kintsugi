@@ -95,6 +95,30 @@ func (q *eventQueue) dropLink(l link) []delivery {
 	return affected
 }
 
+// duplicateLink enqueues one extra copy of every in-flight delivery
+// crossing l and returns the original deliveries.
+func (q *eventQueue) duplicateLink(l link) []delivery {
+	var affected []delivery
+	var copies []queuedEvent
+	for _, e := range q.events {
+		if d := e.delivery; d != nil && makeLink(d.from, d.to) == l {
+			affected = append(affected, *d)
+			copies = append(copies, queuedEvent{
+				at: e.at,
+				delivery: &delivery{
+					from: d.from,
+					to:   d.to,
+					msg:  copyMsg(d.msg),
+				},
+			})
+		}
+	}
+	for _, c := range copies {
+		q.push(c)
+	}
+	return affected
+}
+
 func (q *eventQueue) empty() bool {
 	return len(q.events) == 0
 }

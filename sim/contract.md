@@ -21,7 +21,7 @@ any store is the experiment.
 | `op.kind` | `put` / `get` / `delete`. |
 | `op.key`, `op.value` | the payload. |
 | `op.to` | the node the CLIENT contacts. Deliberately explicit: it may be any node, including one that is not currently coordinating — that is bug surface, not an error. Never resolved to "the current coordinator": input must not depend on store state, or the same-schedule/different-store comparison breaks. |
-| `fault.kind` | `crash`, `restart`, `partition`, `heal`, `delay`, `drop`. Later physics (reorder, duplicate) joins here. |
+| `fault.kind` | `crash`, `restart`, `partition`, `heal`, `delay`, `drop`, `duplicate`. Later physics (reorder) joins here. |
 
 ## Output
 
