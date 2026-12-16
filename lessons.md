@@ -22,16 +22,15 @@ methods (`Put`/`Get`/`Delete`) only because there is no simulator yet.
 | ----------------------- | ----------------- | --------------------------- | ------------------------- |
 | Simulator (physics)    | never             | until suites are generated  | never                     |
 | Checker (invariants)   | never             | until suites are generated  | never                     |
-| Schedules / held-out   | never             | generated once              | never                     |
-| Orchestrator/runner/etc| never             | freely — it is the product  | never                     |
+| Orchestrator/runner/etc| never             | freely — it is the product  | never                     | 
+| Schedules (train) | propose only (proposals/, never suites/) | seed the initial suite once | randomly generates; validates proposals deterministically; appends accepted ones (append-only, never edits) |
+| Schedules (held-out) | never | generated once, sealed | never — no door |
 | Store API surface      | never             | never                       | never                     |
-| Store implementation   | **only this**     | once: plant bugs, then stop | exclusively, via patches  |
+| Store implementation   | **only this**     | stub | exclusively, via patches  |
 | Trace format           | never             | once, Day 1                 | never                     |
 
 - API = the promise's *wording* (frozen). Implementation = whether the
   promise is *kept* (the variable; the entire point of the project).
-- After bugs are planted, **no human edits `store/`** — not typos, not
-  cleanups. Otherwise the claim "agents fixed it" is contaminated.
 - Freeze the apparatus at pre-registration, not at build time.
 
 ## Every frozen surface closes a cheat path
@@ -99,11 +98,3 @@ The boundary is frozen so the interior can vary meaningfully.
   model stays `map[string]string` forever. All growth goes into protocol
   decisions: when to ack, who to send to, what a received message means,
   how a read is routed, how a restart recovers.
-
-## Tooling/integration notes from v1
-
-- `.env` held a `DISCORD_BOT_TOKEN`, not `FIREWORKS_API_KEY`; the Nexus
-  path has never been exercised end-to-end. Smoke-test it early — the
-  Analytics/Savings screenshots are a submission blocker.
-- The Nexus client must capture the `usage` block (tokens, cost) per
-  patch attempt; v1 dropped it on the floor.
