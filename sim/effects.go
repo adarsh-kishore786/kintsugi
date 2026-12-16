@@ -6,6 +6,7 @@ import "github.com/adarsh-kishore786/kintsugi/store"
 // stamping the simulator's current virtual tick. Only the store-effect
 // vocabulary is accepted; anything else (including physics kinds) is
 // rejected so the store cannot forge simulator-authored evidence.
+// Protocols may use any subset of this vocabulary.
 func effectToEntry(at int64, effect store.Effect) (Entry, bool) {
 	entry := Entry{At: at, Kind: effect.Kind}
 

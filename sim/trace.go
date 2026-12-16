@@ -14,23 +14,28 @@ type Trace []Entry
 // Pointer fields are used for identity-bearing fields so that zero values
 // such as node 0, op 0, or found=false are still encoded.
 type Entry struct {
-	At      int64          `json:"at"`
-	Kind    string         `json:"kind"`
-	Node    *int           `json:"node,omitempty"`
-	Op      *int           `json:"op,omitempty"`
-	From    *int           `json:"from,omitempty"`
-	To      *int           `json:"to,omitempty"`
-	Msg     map[string]any `json:"msg,omitempty"`
-	Reason  string         `json:"reason,omitempty"`
-	Value   *string        `json:"value,omitempty"`
-	Found   *bool          `json:"found,omitempty"`
-	Term    *int           `json:"term,omitempty"`
-	Granted *bool          `json:"granted,omitempty"`
-	Index   *int           `json:"index,omitempty"`
-	State   any            `json:"state,omitempty"`
-	A       *int           `json:"a,omitempty"`
-	B       *int           `json:"b,omitempty"`
-	Ticks   *int64         `json:"ticks,omitempty"`
+	At     int64          `json:"at"`
+	Kind   string         `json:"kind"`
+	Node   *int           `json:"node,omitempty"`
+	Op     *int           `json:"op,omitempty"`
+	From   *int           `json:"from,omitempty"`
+	To     *int           `json:"to,omitempty"`
+	Msg    map[string]any `json:"msg,omitempty"`
+	Reason string         `json:"reason,omitempty"`
+	Value  *string        `json:"value,omitempty"`
+	Found  *bool          `json:"found,omitempty"`
+
+	// Term, Granted, and Index are optional fields for store effects that
+	// model coordination or log metadata. Protocols that do not use them
+	// leave them unset.
+	Term    *int  `json:"term,omitempty"`
+	Granted *bool `json:"granted,omitempty"`
+	Index   *int  `json:"index,omitempty"`
+
+	State any    `json:"state,omitempty"`
+	A     *int   `json:"a,omitempty"`
+	B     *int   `json:"b,omitempty"`
+	Ticks *int64 `json:"ticks,omitempty"`
 }
 
 // JSONL encodes the trace as one JSON object per line.

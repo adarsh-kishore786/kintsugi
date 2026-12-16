@@ -8,7 +8,7 @@
 package store
 
 // Node is one replica. Its fields are deliberately empty: agents add
-// whatever state the protocol needs (data, log, term, votes...).
+// whatever protocol state the design needs.
 type Node struct {
 	ID int
 }
