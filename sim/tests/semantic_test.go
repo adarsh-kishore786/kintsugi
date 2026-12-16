@@ -2,6 +2,7 @@ package sim_test
 
 import (
 	"container/heap"
+	"fmt"
 	"math/rand"
 	"reflect"
 	"sort"
@@ -440,18 +441,27 @@ func checkSemantics(t *testing.T, schedule sim.Schedule, newStepper func() sim.S
 
 func checkSemanticsWithLimit(t *testing.T, schedule sim.Schedule, newStepper func() sim.Stepper, got sim.Trace, limit int) {
 	t.Helper()
-	want := semanticTraceWithLimit(schedule, newStepper, limit)
-	if !reflect.DeepEqual(want, got) {
-		wantJSON, err := want.JSONL()
-		if err != nil {
-			t.Fatalf("semantic trace JSONL: %v", err)
-		}
-		gotJSON, err := got.JSONL()
-		if err != nil {
-			t.Fatalf("simulator trace JSONL: %v", err)
-		}
-		t.Fatalf("semantic trace mismatch\nsemantic:\n%s\nsimulator:\n%s", wantJSON, gotJSON)
+	if diff := semanticTraceDiff(schedule, newStepper, got, limit); diff != "" {
+		t.Fatalf("%s", diff)
 	}
+}
+
+// semanticTraceDiff returns an empty string when got matches the
+// independently calculated reference trace, otherwise a readable diff.
+func semanticTraceDiff(schedule sim.Schedule, newStepper func() sim.Stepper, got sim.Trace, limit int) string {
+	want := semanticTraceWithLimit(schedule, newStepper, limit)
+	if reflect.DeepEqual(want, got) {
+		return ""
+	}
+	wantJSON, err := want.JSONL()
+	if err != nil {
+		return fmt.Sprintf("semantic trace JSONL: %v", err)
+	}
+	gotJSON, err := got.JSONL()
+	if err != nil {
+		return fmt.Sprintf("simulator trace JSONL: %v", err)
+	}
+	return fmt.Sprintf("semantic trace mismatch\nsemantic:\n%s\nsimulator:\n%s", wantJSON, gotJSON)
 }
 
 // assertTraceSemantically runs the simulator, verifies it against the
