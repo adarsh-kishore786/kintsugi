@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/commands/bounds"
 	"github.com/adarsh-kishore786/kintsugi/sim"
 )
 
@@ -466,27 +467,46 @@ func livenessViolations(ops map[int]*sim.Op, trace sim.Trace) []violation {
 	return out
 }
 
-// Validate is the PLACEHOLDER schedule validator: schema + bounds against
-// the current sim contract. The real admission door is infra's.
+// Validate is the PLACEHOLDER schedule validator: schema + bounds (from
+// the bounds package) + non-degeneracy floor (a clean window with a put
+// and a subsequent get of the same key). The real admission door is
+// infra's `kintsugi validate` / `admit`.
 func Validate(s sim.Schedule) error {
+	b := bounds.Current()
 	var errs []string
 	add := func(format string, args ...any) {
 		errs = append(errs, fmt.Sprintf(format, args...))
 	}
-	if s.Nodes != 3 {
-		add("nodes must be 3, got %d", s.Nodes)
+	inRange := func(name string, v int, r bounds.Range) bool {
+		if v < r.Min || v > r.Max {
+			add("%s=%d outside [%d,%d]", name, v, r.Min, r.Max)
+			return false
+		}
+		return true
 	}
-	if len(s.Events) == 0 {
-		add("schedule has no events")
+	contains := func(list []string, v string) bool {
+		for _, x := range list {
+			if x == v {
+				return true
+			}
+		}
+		return false
 	}
-	if len(s.Events) > 200 {
-		add("too many events: %d (max 200)", len(s.Events))
+
+	if s.Nodes != b.Cluster.Nodes {
+		add("nodes must be %d, got %d", b.Cluster.Nodes, s.Nodes)
+	}
+	if len(s.Events) < b.Schedule.MinEvents {
+		add("schedule has %d events (min %d)", len(s.Events), b.Schedule.MinEvents)
+	}
+	if len(s.Events) > b.Schedule.MaxEvents {
+		add("too many events: %d (max %d)", len(s.Events), b.Schedule.MaxEvents)
 	}
 	seenOpID := make(map[int]bool)
 	ops := 0
 	for i, e := range s.Events {
-		if e.At < 0 || e.At > 10000 {
-			add("events[%d].at=%d outside [0,10000]", i, e.At)
+		if e.At < int64(b.Schedule.TickMin) || e.At > int64(b.Schedule.TickMax) {
+			add("events[%d].at=%d outside [%d,%d]", i, e.At, b.Schedule.TickMin, b.Schedule.TickMax)
 		}
 		if e.Op != nil && e.Fault != nil {
 			add("events[%d] has both op and fault", i)
@@ -503,25 +523,20 @@ func Validate(s sim.Schedule) error {
 				add("events[%d].op.id=%d is not unique", i, op.ID)
 			}
 			seenOpID[op.ID] = true
-			if op.Client <= 0 || op.Client > 100 {
-				add("events[%d].op.client=%d outside [1,100]", i, op.Client)
+			inRange(fmt.Sprintf("events[%d].op.client", i), op.Client, b.Cluster.ClientID)
+			if !contains(b.Cluster.OpKinds, op.Kind) {
+				add("events[%d].op.kind=%q invalid (want %v)", i, op.Kind, b.Cluster.OpKinds)
 			}
-			switch op.Kind {
-			case "put", "get", "delete":
-			default:
-				add("events[%d].op.kind=%q invalid", i, op.Kind)
-			}
-			if op.Key == "" || len(op.Key) > 64 {
-				add("events[%d].op.key length must be 1..64", i)
-			}
-			if len(op.Value) > 256 {
-				add("events[%d].op.value too long (%d > 256)", i, len(op.Value))
-			}
+			inRange(fmt.Sprintf("events[%d].op.key length", i), len(op.Key), b.Cluster.KeyLen)
+			inRange(fmt.Sprintf("events[%d].op.value length", i), len(op.Value), b.Cluster.ValueLen)
 			if op.To < 0 || op.To >= s.Nodes {
 				add("events[%d].op.to=%d outside [0,%d)", i, op.To, s.Nodes)
 			}
 		}
 		if f := e.Fault; f != nil {
+			if !contains(b.Cluster.FaultKinds, f.Kind) {
+				add("events[%d].fault.kind=%q invalid (want %v)", i, f.Kind, b.Cluster.FaultKinds)
+			}
 			switch f.Kind {
 			case "crash", "restart":
 				if f.Node < 0 || f.Node >= s.Nodes {
@@ -531,16 +546,99 @@ func Validate(s sim.Schedule) error {
 				if f.A < 0 || f.A >= s.Nodes || f.B < 0 || f.B >= s.Nodes || f.A == f.B {
 					add("events[%d].fault %s needs distinct a,b in [0,%d)", i, f.Kind, s.Nodes)
 				}
-			default:
-				add("events[%d].fault.kind=%q invalid (crash,restart,partition,heal)", i, f.Kind)
 			}
 		}
 	}
-	if ops == 0 {
-		add("schedule has no client operations")
+	if ops < b.Schedule.MinOps {
+		add("schedule has %d client operations (min %d)", ops, b.Schedule.MinOps)
+	}
+
+	if errs == nil && !hasQualifyingCleanWindow(s, b.Schedule.MinCleanWindowTicks) {
+		add("no clean window of length >= %d containing a put/delete and a subsequent get of the same key", b.Schedule.MinCleanWindowTicks)
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// hasQualifyingCleanWindow approximates the R3 non-degeneracy floor:
+// at least one fault-free window of length >= minLen containing a write
+// (put/delete) followed by a get of the same key.
+func hasQualifyingCleanWindow(s sim.Schedule, minLen int) bool {
+	// Sort stable by tick (same-tick ties keep file order).
+	events := append([]sim.Event(nil), s.Events...)
+	sort.SliceStable(events, func(i, j int) bool { return events[i].At < events[j].At })
+
+	crashed := map[int]bool{}
+	partitioned := map[[2]int]bool{}
+	faultActive := func() bool { return len(crashed) > 0 || len(partitioned) > 0 }
+
+	type seg struct {
+		ops        []sim.Event
+		start, end int64
+	}
+	var cur []sim.Event
+	var segStart, segEnd int64
+	hasOps := false
+	clean := !faultActive()
+	flush := func() bool {
+		defer func() {
+			cur = nil
+			hasOps = false
+		}()
+		if !clean || !hasOps || len(cur) == 0 {
+			return false
+		}
+		if segEnd-segStart < int64(minLen) {
+			return false
+		}
+		// put/delete followed by a later get of the same key.
+		for i, e := range cur {
+			if e.Op == nil || (e.Op.Kind != "put" && e.Op.Kind != "delete") {
+				continue
+			}
+			for _, e2 := range cur[i+1:] {
+				if e2.Op != nil && e2.Op.Kind == "get" && e2.Op.Key == e.Op.Key && e2.At > e.At {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	for _, ev := range events {
+		if ev.Fault != nil {
+			if flush() {
+				return true
+			}
+			switch ev.Fault.Kind {
+			case "crash":
+				crashed[ev.Fault.Node] = true
+			case "restart":
+				delete(crashed, ev.Fault.Node)
+			case "partition":
+				a, b := ev.Fault.A, ev.Fault.B
+				if a > b {
+					a, b = b, a
+				}
+				partitioned[[2]int{a, b}] = true
+			case "heal":
+				a, b := ev.Fault.A, ev.Fault.B
+				if a > b {
+					a, b = b, a
+				}
+				delete(partitioned, [2]int{a, b})
+			}
+			clean = !faultActive()
+			continue
+		}
+		if !hasOps {
+			segStart = ev.At
+			hasOps = true
+		}
+		segEnd = ev.At
+		cur = append(cur, ev)
+	}
+	return flush()
 }

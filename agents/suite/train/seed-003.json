@@ -6,7 +6,7 @@
     { "at": 4, "fault": { "kind": "crash", "node": 2 } },
     { "at": 8, "op": { "id": 2, "client": 1, "kind": "get", "key": "alpha", "to": 0 } },
     { "at": 10, "fault": { "kind": "restart", "node": 2 } },
-    { "at": 12, "op": { "id": 3, "client": 2, "kind": "put", "key": "beta", "value": "2", "to": 1 } },
-    { "at": 15, "op": { "id": 4, "client": 2, "kind": "get", "key": "beta", "to": 1 } }
+    { "at": 20, "op": { "id": 3, "client": 2, "kind": "put", "key": "beta", "value": "2", "to": 1 } },
+    { "at": 35, "op": { "id": 4, "client": 2, "kind": "get", "key": "beta", "to": 1 } }
   ]
 }
