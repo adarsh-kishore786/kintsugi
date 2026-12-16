@@ -53,7 +53,7 @@ func effectToEntry(at int64, effect store.Effect) (Entry, bool) {
 
 	case "recover":
 		entry.Node = intPtr(effect.Node)
-		entry.State = effect.State
+		entry.State = copyValue(effect.State)
 
 	default:
 		return Entry{}, false
@@ -71,14 +71,7 @@ func copyMsg(msg map[string]any) map[string]any {
 	}
 	out := make(map[string]any, len(msg))
 	for k, v := range msg {
-		switch val := v.(type) {
-		case map[string]any:
-			out[k] = copyMsg(val)
-		case []any:
-			out[k] = copySlice(val)
-		default:
-			out[k] = val
-		}
+		out[k] = copyValue(v)
 	}
 	return out
 }
@@ -89,14 +82,18 @@ func copySlice(in []any) []any {
 	}
 	out := make([]any, len(in))
 	for i, v := range in {
-		switch val := v.(type) {
-		case map[string]any:
-			out[i] = copyMsg(val)
-		case []any:
-			out[i] = copySlice(val)
-		default:
-			out[i] = val
-		}
+		out[i] = copyValue(v)
 	}
 	return out
+}
+
+func copyValue(v any) any {
+	switch val := v.(type) {
+	case map[string]any:
+		return copyMsg(val)
+	case []any:
+		return copySlice(val)
+	default:
+		return val
+	}
 }

@@ -290,7 +290,7 @@ func semanticTraceWithLimit(schedule sim.Schedule, newStepper func() sim.Stepper
 		ev := queue.pop()
 
 		if ev.fault != nil {
-			trace = append(trace, applySemanticFault(ev.at, ev.fault, queue, crashed, partitioned, stepper)...)
+			trace = append(trace, applySemanticFault(ev.at, ev.fault, queue, crashed, partitioned, stepper, rng)...)
 		}
 		if ev.op != nil {
 			trace = append(trace, semanticStepOp(ev.at, ev.op, crashed, stepper, queue, rng)...)
@@ -302,7 +302,7 @@ func semanticTraceWithLimit(schedule sim.Schedule, newStepper func() sim.Stepper
 	return trace
 }
 
-func applySemanticFault(at int64, f *sim.Fault, queue *semanticQueue, crashed map[int]bool, partitioned map[semanticLink]bool, stepper sim.Stepper) sim.Trace {
+func applySemanticFault(at int64, f *sim.Fault, queue *semanticQueue, crashed map[int]bool, partitioned map[semanticLink]bool, stepper sim.Stepper, rng *rand.Rand) sim.Trace {
 	switch f.Kind {
 	case "crash":
 		crashed[f.Node] = true
@@ -311,7 +311,7 @@ func applySemanticFault(at int64, f *sim.Fault, queue *semanticQueue, crashed ma
 		delete(crashed, f.Node)
 		trace := sim.Trace{{At: at, Kind: "restart", Node: intPtr(f.Node)}}
 		effects := stepper.Step(store.Event{Kind: "restart", Node: f.Node})
-		return append(trace, appendSemanticEffects(at, effects, queue, nil)...)
+		return append(trace, appendSemanticEffects(at, effects, queue, rng)...)
 	case "partition":
 		l := makeSemanticLink(f.A, f.B)
 		partitioned[l] = true
