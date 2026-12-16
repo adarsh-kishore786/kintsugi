@@ -17,6 +17,7 @@ type Node struct {
 // convention: nothing outside this package mutates node state directly.
 type Cluster struct {
 	Nodes []*Node
+	data  map[string]string
 }
 
 // New creates an n-node cluster.
@@ -24,7 +25,10 @@ func New(n int) *Cluster {
 	if n < 1 {
 		n = 1
 	}
-	c := &Cluster{Nodes: make([]*Node, n)}
+	c := &Cluster{
+		Nodes: make([]*Node, n),
+		data:  make(map[string]string),
+	}
 	for i := range c.Nodes {
 		c.Nodes[i] = &Node{ID: i}
 	}

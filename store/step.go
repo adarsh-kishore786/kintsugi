@@ -9,6 +9,7 @@ func (c *Cluster) Step(event Event) []Effect {
 		if c.Put(event.Key, event.Value) {
 			return []Effect{
 				{Kind: "accept", Node: event.Node, Op: event.Op},
+				{Kind: "ack", Node: event.Node, Op: event.Op},
 			}
 		}
 		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "refused"}}
@@ -27,6 +28,7 @@ func (c *Cluster) Step(event Event) []Effect {
 		if c.Delete(event.Key) {
 			return []Effect{
 				{Kind: "accept", Node: event.Node, Op: event.Op},
+				{Kind: "ack", Node: event.Node, Op: event.Op},
 			}
 		}
 		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "refused"}}
