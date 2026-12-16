@@ -29,6 +29,7 @@ func TestOpToCrashedNodeIsRejectedWithoutCallingStore(t *testing.T) {
 
 	stepper := &countingStepper{}
 	trace := sim.NewWithStepper(schedule, stepper).Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return &countingStepper{} }, trace)
 
 	want := strings.Join([]string{
 		`{"at":1,"kind":"crash","node":0}`,

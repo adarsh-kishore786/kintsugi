@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
+	"github.com/adarsh-kishore786/kintsugi/store"
 )
 
 func TestRunTrace(t *testing.T) {
@@ -20,6 +21,8 @@ func TestRunTrace(t *testing.T) {
 	}
 
 	trace := sim.Run(schedule)
+	checkSemantics(t, schedule, func() sim.Stepper { return store.New(schedule.Nodes) }, trace)
+
 	want := strings.Join([]string{
 		`{"at":0,"kind":"reject","node":0,"op":1,"reason":"refused"}`,
 		`{"at":11,"kind":"crash","node":0}`,
@@ -42,6 +45,8 @@ func TestRunOrdersSameTickByFileOrder(t *testing.T) {
 	}
 
 	trace := sim.Run(schedule)
+	checkSemantics(t, schedule, func() sim.Stepper { return store.New(schedule.Nodes) }, trace)
+
 	want := strings.Join([]string{
 		`{"at":5,"kind":"crash","node":0}`,
 		`{"at":5,"kind":"restart","node":0}`,
@@ -64,6 +69,8 @@ func TestRunAllFaults(t *testing.T) {
 	}
 
 	trace := sim.Run(schedule)
+	checkSemantics(t, schedule, func() sim.Stepper { return store.New(schedule.Nodes) }, trace)
+
 	want := strings.Join([]string{
 		`{"at":1,"kind":"crash","node":0}`,
 		`{"at":2,"kind":"restart","node":0}`,
@@ -96,8 +103,12 @@ func TestRepeatedRunResetsJitterState(t *testing.T) {
 	}, "\n")
 
 	s := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes))
-	assertTraceJSONL(t, s.Run(), want)
-	assertTraceJSONL(t, s.Run(), want)
+	first := s.Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, first)
+	assertTraceJSONL(t, first, want)
+	second := s.Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, second)
+	assertTraceJSONL(t, second, want)
 }
 
 func TestRunIsDeterministic(t *testing.T) {
@@ -120,7 +131,10 @@ func TestRunIsDeterministic(t *testing.T) {
 		"",
 	}, "\n")
 
-	for i := 0; i < 100; i++ {
+	first := sim.Run(schedule)
+	checkSemantics(t, schedule, func() sim.Stepper { return store.New(schedule.Nodes) }, first)
+	assertTraceJSONL(t, first, want)
+	for i := 1; i < 100; i++ {
 		assertTraceJSONL(t, sim.Run(schedule), want)
 	}
 }

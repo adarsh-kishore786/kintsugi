@@ -82,6 +82,8 @@ func TestStoreCannotEmitPhysicsEntries(t *testing.T) {
 	}
 
 	trace := sim.NewWithStepper(schedule, physicsForgingStepper{}).Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return physicsForgingStepper{} }, trace)
+
 	want := strings.Join([]string{
 		`{"at":0,"kind":"accept","node":0,"op":1}`,
 		`{"at":0,"kind":"ack","node":0,"op":1}`,

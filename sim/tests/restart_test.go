@@ -40,6 +40,7 @@ func TestRestartReachesStoreAndCrashedNodeDoesNot(t *testing.T) {
 
 	stepper := &restartStepper{}
 	trace := sim.NewWithStepper(schedule, stepper).Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return &restartStepper{} }, trace)
 
 	want := strings.Join([]string{
 		`{"at":1,"kind":"crash","node":0}`,

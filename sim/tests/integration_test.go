@@ -22,6 +22,7 @@ func TestIntegrationPartitionDelayDropAndHeal(t *testing.T) {
 	}
 
 	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, trace)
 
 	want := strings.Join([]string{
 		`{"at":0,"kind":"accept","node":0,"op":1}`,
@@ -60,6 +61,7 @@ func TestIntegrationCrashRestartQueuedDeliveryAndReject(t *testing.T) {
 	}
 
 	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, trace)
 
 	want := strings.Join([]string{
 		`{"at":0,"kind":"accept","node":0,"op":1}`,
@@ -97,6 +99,9 @@ func TestIntegrationFaultStormIsDeterministic(t *testing.T) {
 			{At: 10, Op: &sim.Op{ID: 4, Client: 2, Kind: "get", Key: "alpha", To: 1}},
 		},
 	}
+
+	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, trace)
 
 	want := strings.Join([]string{
 		`{"at":0,"kind":"accept","node":0,"op":1}`,
@@ -192,6 +197,7 @@ func TestIntegrationMessagePayloadIsFrozenAfterStoreMutation(t *testing.T) {
 
 	stepper := &mutatingMsgStepper{}
 	trace := sim.NewWithStepper(schedule, stepper).Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return &mutatingMsgStepper{} }, trace)
 
 	want := strings.Join([]string{
 		`{"at":0,"kind":"send","from":0,"to":1,"msg":{"type":"replicate","op":1,"key":"alpha","value":"original"}}`,

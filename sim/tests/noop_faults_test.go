@@ -20,6 +20,7 @@ func TestNoopPhysicsFaultsEmitNothingWhenNoMessagesInFlight(t *testing.T) {
 
 	stepper := &countingStepper{}
 	trace := sim.NewWithStepper(schedule, stepper).Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return &countingStepper{} }, trace)
 
 	assertTraceJSONL(t, trace, "")
 	if stepper.calls != 0 {

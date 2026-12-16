@@ -18,6 +18,7 @@ func TestScheduleEventsProcessBeforeGeneratedDeliveriesAtSameTick(t *testing.T) 
 	}
 
 	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, trace)
 
 	want := strings.Join([]string{
 		`{"at":0,"kind":"accept","node":0,"op":1}`,
