@@ -1,17 +1,6 @@
 # Kintsugi — the goal (anchor)
 
-Locked 2026-12-16. This is the anchor for three people and their
-agents: when our workstreams disagree, this document wins on **what**
-and **why**. The frozen technical interfaces live in `contract.md` and
-`invariants.md` and win on their own ground. Design detail lives in
-`kintsugi.md` (due a cleanup pass — parts of it predate the pivot).
-Working rules and lessons live in `lessons.md`; open study questions in
-`questions.md`.
-
-Supersedes `handoff.md` and the original idea document (both deleted
-2026-12-16).
-
-## The one sentence
+##  Overview
 
 Agents grow a correct replicated key-value store out of an honest stub
 floor, inside a deterministic fault simulator, under adversarial
@@ -39,7 +28,7 @@ an evidence bundle they can put in front of a reviewer.
 **Rubric consequence:** user value is 40% of the Indie score. The video
 opens with the user and the pain, not the architecture.
 
-## What this is — and is not
+## What this is and is not
 
 - A testbed for evolving a store under adversarial schedules. **Not a
   production database.**
@@ -52,7 +41,7 @@ opens with the user and the pain, not the architecture.
   stops; Kintsugi clusters the failure, dispatches patches, scores,
   selects, and remembers.
 
-## The strategic bet (locked)
+## The strategic bet 
 
 **The store starts as a stub floor** (commit 4cce3c1): the frozen API
 exists, the implementation does nothing and honestly reports failure.
@@ -107,7 +96,7 @@ with an executable verifier**. The headline claim — more agent
 throughput, better store, same budget — is a testable scaling claim,
 not a vibe.
 
-## Guardrails (why the loop cannot cheat)
+## Guardrails 
 
 Each frozen surface closes a cheat path — the full table is in
 `lessons.md`. The ones the harness enforces every generation:
@@ -130,7 +119,7 @@ Each frozen surface closes a cheat path — the full table is in
    disqualification. A flat scaling curve is a finding and gets
    published.
 
-## The headline experiment (pre-registered, locked 2026-12-16)
+## The headline experiment 
 
 The **scaling curve**: same stub-floor store, same starting suite, the
 full repair loop run for a **fixed wall clock** at heal concurrency
@@ -152,7 +141,7 @@ final generation, reported whatever it is.
 Aspirations, not promises: 10,000+ schedules per run, 100% held-out
 survival, zero regressions.
 
-## Timeline (dates are facts; no rest days)
+## Timeline 
 
 | Date | Goal |
 | --- | --- |
@@ -163,7 +152,7 @@ survival, zero regressions.
 | Dec 20 | Buffer. README (setup, deps, model settings, reproduction, metrics methodology, prior-art credit). Video. Submission. |
 | Dec 21, 07:59 UTC (13:29 IST) | Hard close. Judging Dec 21. |
 
-## Submission requirements (non-negotiable, verified Dec 14)
+## Submission requirements 
 
 - Public GitHub repo; demo video with a real input.
 - **Private, redacted Nexus dashboard screenshot per builder** (models
@@ -180,7 +169,7 @@ survival, zero regressions.
   Machine.
 - Keep a timestamped copy of the submitted version.
 
-## Nexus constraints (verified — work within, not around)
+## Nexus constraints 
 
 - Model id **`auto`** via `https://api.fireworks.ai/inference`.
   Direct calls to specific model ids return 403 on Pro/Team seats;
@@ -191,7 +180,7 @@ survival, zero regressions.
 - Pro seats pause when included usage is exhausted. Check before any
   large fan-out.
 
-## Vocabulary (keep these separate)
+## Vocabulary 
 
 - **The store / the replicas** — the 3-node cluster under test. Never
   a bare "cluster".
@@ -207,7 +196,6 @@ survival, zero regressions.
   dedup, append-only immutable history, quotas, and the per-schedule
   feedback record with a state fingerprint — the attack loop's only
   steering signal.
-- `kintsugi.md` cleanup pass (its planted-bugs rows and "not AI writes
   a database" line contradict the locked pivot).
 - Village-raid dashboard: wanted, but internals first — polish only
   after the loop works, and every visual element must map to a
