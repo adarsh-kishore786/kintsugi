@@ -1,0 +1,574 @@
+package store_test
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/adarsh-kishore786/kintsugi/sim"
+)
+
+func intPtr(v int) *int          { return &v }
+func boolPtr(v bool) *bool       { return &v }
+func stringPtr(v string) *string { return &v }
+
+type violation struct {
+	Invariant string
+	Op        int
+	Line      int
+	Detail    string
+}
+
+func (v violation) String() string {
+	return fmt.Sprintf("%s at line %d (op %d): %s", v.Invariant, v.Line, v.Op, v.Detail)
+}
+
+func opMap(s sim.Schedule) map[int]*sim.Op {
+	ops := make(map[int]*sim.Op)
+	for i := range s.Events {
+		if s.Events[i].Op != nil {
+			ops[s.Events[i].Op.ID] = s.Events[i].Op
+		}
+	}
+	return ops
+}
+
+func opFor(ops map[int]*sim.Op, e sim.Entry) *sim.Op {
+	if e.Op == nil {
+		return nil
+	}
+	return ops[*e.Op]
+}
+
+func entryOp(e sim.Entry) int {
+	if e.Op == nil {
+		return 0
+	}
+	return *e.Op
+}
+
+// checkNoLostAckedWrite implements invariant 1.
+func checkNoLostAckedWrite(s sim.Schedule, trace sim.Trace) []violation {
+	ops := opMap(s)
+
+	type writeState struct {
+		value   string
+		deleted bool
+	}
+	acked := make(map[string]writeState)
+
+	var out []violation
+	for i, e := range trace {
+		op := opFor(ops, e)
+		switch e.Kind {
+		case "ack":
+			if op == nil {
+				continue
+			}
+			switch op.Kind {
+			case "put":
+				acked[op.Key] = writeState{value: op.Value}
+			case "delete":
+				acked[op.Key] = writeState{deleted: true}
+			}
+		case "read":
+			if op == nil {
+				continue
+			}
+			state, ok := acked[op.Key]
+			if !ok {
+				continue
+			}
+			if state.deleted {
+				if e.Found != nil && *e.Found {
+					out = append(out, violation{
+						Invariant: "no-lost-acknowledged-write",
+						Op:        entryOp(e),
+						Line:      i + 1,
+						Detail:    fmt.Sprintf("read of deleted key %q returned a value", op.Key),
+					})
+				}
+				continue
+			}
+			found := e.Found != nil && *e.Found
+			value := ""
+			if e.Value != nil {
+				value = *e.Value
+			}
+			if !found || value != state.value {
+				out = append(out, violation{
+					Invariant: "no-lost-acknowledged-write",
+					Op:        entryOp(e),
+					Line:      i + 1,
+					Detail:    fmt.Sprintf("read of %q returned (%q, %v), want (%q, true)", op.Key, value, found, state.value),
+				})
+			}
+		}
+	}
+	return out
+}
+
+// checkMonotonicReads implements invariant 2.
+func checkMonotonicReads(s sim.Schedule, trace sim.Trace) []violation {
+	ops := opMap(s)
+
+	versions := make(map[string]map[string]int)
+	deleteVersion := make(map[string]int)
+	type seenKey struct {
+		client int
+		key    string
+	}
+	seen := make(map[seenKey]int)
+	nextVersion := 0
+
+	var out []violation
+	for i, e := range trace {
+		op := opFor(ops, e)
+		switch e.Kind {
+		case "ack":
+			if op == nil {
+				continue
+			}
+			nextVersion++
+			switch op.Kind {
+			case "put":
+				if versions[op.Key] == nil {
+					versions[op.Key] = make(map[string]int)
+				}
+				versions[op.Key][op.Value] = nextVersion
+			case "delete":
+				deleteVersion[op.Key] = nextVersion
+			}
+		case "read":
+			if op == nil {
+				continue
+			}
+			sk := seenKey{client: op.Client, key: op.Key}
+			prev, hadPrev := seen[sk]
+			found := e.Found != nil && *e.Found
+			if !found {
+				if hadPrev && deleteVersion[op.Key] < prev {
+					out = append(out, violation{
+						Invariant: "monotonic-reads",
+						Op:        entryOp(e),
+						Line:      i + 1,
+						Detail:    fmt.Sprintf("client %d saw %q then later got a miss", op.Client, op.Key),
+					})
+				}
+				continue
+			}
+			value := ""
+			if e.Value != nil {
+				value = *e.Value
+			}
+			ver, ok := versions[op.Key][value]
+			if !ok {
+				continue
+			}
+			if hadPrev && ver < prev {
+				out = append(out, violation{
+					Invariant: "monotonic-reads",
+					Op:        entryOp(e),
+					Line:      i + 1,
+					Detail:    fmt.Sprintf("client %d read older value %q for %q", op.Client, value, op.Key),
+				})
+			}
+			if !hadPrev || ver > prev {
+				seen[sk] = ver
+			}
+		}
+	}
+	return out
+}
+
+// checkOneLeaderPerTerm implements invariant 3.
+func checkOneLeaderPerTerm(trace sim.Trace) []violation {
+	owners := make(map[int]int)
+	var out []violation
+	for i, e := range trace {
+		if e.Kind != "claim-leader" || e.Term == nil || e.Node == nil {
+			continue
+		}
+		term, node := *e.Term, *e.Node
+		if owner, ok := owners[term]; ok && owner != node {
+			out = append(out, violation{
+				Invariant: "one-leader-per-term",
+				Line:      i + 1,
+				Detail:    fmt.Sprintf("term %d claimed by node %d and node %d", term, owner, node),
+			})
+			continue
+		}
+		owners[term] = node
+	}
+	return out
+}
+
+// checkLogMatching implements invariant 4.
+func checkLogMatching(trace sim.Trace) []violation {
+	logs := make(map[int]map[int]int)
+	for _, e := range trace {
+		if e.Kind != "commit" || e.Node == nil || e.Index == nil || e.Term == nil {
+			continue
+		}
+		if logs[*e.Node] == nil {
+			logs[*e.Node] = make(map[int]int)
+		}
+		logs[*e.Node][*e.Index] = *e.Term
+	}
+
+	nodes := make([]int, 0, len(logs))
+	for node := range logs {
+		nodes = append(nodes, node)
+	}
+	var out []violation
+	for i := 0; i < len(nodes); i++ {
+		for j := i + 1; j < len(nodes); j++ {
+			a, b := nodes[i], nodes[j]
+			for index, termA := range logs[a] {
+				termB, ok := logs[b][index]
+				if !ok || termA != termB {
+					continue
+				}
+				for k := 0; k <= index; k++ {
+					ta, oka := logs[a][k]
+					tb, okb := logs[b][k]
+					if oka != okb || (oka && ta != tb) {
+						out = append(out, violation{
+							Invariant: "log-matching",
+							Detail:    fmt.Sprintf("nodes %d and %d share index %d term %d but differ at index %d", a, b, index, termA, k),
+						})
+						break
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func stateContains(state any, index, term int) bool {
+	switch v := state.(type) {
+	case map[string]any:
+		idx, okIdx := v["index"].(int)
+		trm, okTerm := v["term"].(int)
+		if okIdx && okTerm && idx == index && trm == term {
+			return true
+		}
+		for _, child := range v {
+			if stateContains(child, index, term) {
+				return true
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if stateContains(child, index, term) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// checkCommittedSurviveRestart implements invariant 5.
+func checkCommittedSurviveRestart(trace sim.Trace) []violation {
+	committed := make(map[int]map[int]int)
+	pending := make(map[int]map[int]int)
+	var out []violation
+
+	for i, e := range trace {
+		switch e.Kind {
+		case "commit":
+			if e.Node == nil || e.Index == nil || e.Term == nil {
+				continue
+			}
+			if committed[*e.Node] == nil {
+				committed[*e.Node] = make(map[int]int)
+			}
+			committed[*e.Node][*e.Index] = *e.Term
+		case "crash":
+			if e.Node == nil {
+				continue
+			}
+			snapshot := make(map[int]int)
+			for idx, term := range committed[*e.Node] {
+				snapshot[idx] = term
+			}
+			pending[*e.Node] = snapshot
+		case "recover":
+			if e.Node == nil {
+				continue
+			}
+			for idx, term := range pending[*e.Node] {
+				if !stateContains(e.State, idx, term) {
+					out = append(out, violation{
+						Invariant: "committed-survive-restart",
+						Line:      i + 1,
+						Detail:    fmt.Sprintf("node %d recovered without committed entry index=%d term=%d", *e.Node, idx, term),
+					})
+				}
+			}
+			delete(pending, *e.Node)
+		}
+	}
+	return out
+}
+
+func safetyViolations(s sim.Schedule, trace sim.Trace) []violation {
+	var out []violation
+	out = append(out, checkNoLostAckedWrite(s, trace)...)
+	out = append(out, checkMonotonicReads(s, trace)...)
+	out = append(out, checkOneLeaderPerTerm(trace)...)
+	out = append(out, checkLogMatching(trace)...)
+	out = append(out, checkCommittedSurviveRestart(trace)...)
+	return out
+}
+
+func isFaultKind(kind string) bool {
+	switch kind {
+	case "crash", "restart", "partition", "heal", "drop", "delay":
+		return true
+	}
+	return false
+}
+
+// livenessViolations implements invariant 6 over fault-free windows.
+func livenessViolations(s sim.Schedule, trace sim.Trace) []violation {
+	ops := opMap(s)
+
+	type writeState struct {
+		value   string
+		deleted bool
+	}
+	globalAcked := make(map[string]writeState)
+
+	var out []violation
+	checkWindow := func(window []sim.Entry) {
+		ackedOps := make(map[int]bool)
+		seenOps := make(map[int]*sim.Op)
+
+		for i, e := range window {
+			op := opFor(ops, e)
+			if op != nil && (op.Kind == "put" || op.Kind == "delete") {
+				seenOps[op.ID] = op
+			}
+			switch e.Kind {
+			case "ack":
+				if op == nil {
+					continue
+				}
+				ackedOps[op.ID] = true
+				switch op.Kind {
+				case "put":
+					globalAcked[op.Key] = writeState{value: op.Value}
+				case "delete":
+					globalAcked[op.Key] = writeState{deleted: true}
+				}
+			case "read":
+				if op == nil {
+					continue
+				}
+				state, ok := globalAcked[op.Key]
+				if !ok {
+					continue
+				}
+				found := e.Found != nil && *e.Found
+				value := ""
+				if e.Value != nil {
+					value = *e.Value
+				}
+				if state.deleted {
+					if found {
+						out = append(out, violation{
+							Invariant: "liveness-floor",
+							Op:        op.ID,
+							Line:      i + 1,
+							Detail:    fmt.Sprintf("get %q returned %q, want miss after acked delete", op.Key, value),
+						})
+					}
+					continue
+				}
+				if !found || value != state.value {
+					out = append(out, violation{
+						Invariant: "liveness-floor",
+						Op:        op.ID,
+						Line:      i + 1,
+						Detail:    fmt.Sprintf("get %q returned (%q, %v), want (%q, true)", op.Key, value, found, state.value),
+					})
+				}
+			}
+		}
+
+		for _, op := range seenOps {
+			if !ackedOps[op.ID] {
+				out = append(out, violation{
+					Invariant: "liveness-floor",
+					Op:        op.ID,
+					Detail:    fmt.Sprintf("%s %q=%q was not acknowledged in a fault-free window", op.Kind, op.Key, op.Value),
+				})
+			}
+		}
+	}
+
+	var window []sim.Entry
+	for _, e := range trace {
+		if isFaultKind(e.Kind) {
+			checkWindow(window)
+			window = nil
+			continue
+		}
+		window = append(window, e)
+	}
+	checkWindow(window)
+	return out
+}
+
+func TestStubSafetyInvariantsPassVacuously(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  42,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+			{At: 2, Op: &sim.Op{ID: 2, Client: 1, Kind: "get", Key: "alpha", To: 1}},
+			{At: 3, Op: &sim.Op{ID: 3, Client: 2, Kind: "delete", Key: "alpha", To: 2}},
+			{At: 4, Fault: &sim.Fault{Kind: "crash", Node: 0}},
+			{At: 5, Fault: &sim.Fault{Kind: "restart", Node: 0}},
+			{At: 6, Fault: &sim.Fault{Kind: "partition", A: 1, B: 2}},
+			{At: 7, Fault: &sim.Fault{Kind: "heal", A: 1, B: 2}},
+			{At: 8, Op: &sim.Op{ID: 4, Client: 2, Kind: "put", Key: "beta", Value: "3", To: 1}},
+			{At: 9, Op: &sim.Op{ID: 5, Client: 2, Kind: "get", Key: "beta", To: 2}},
+		},
+	}
+
+	trace := sim.Run(schedule)
+	for _, v := range safetyViolations(schedule, trace) {
+		t.Errorf("stub violated safety invariant: %s", v)
+	}
+
+	for _, e := range trace {
+		switch e.Kind {
+		case "ack", "claim-leader", "commit", "recover":
+			t.Fatalf("stub unexpectedly emitted %q; safety invariants are supposed to pass only vacuously", e.Kind)
+		}
+	}
+}
+
+// The stub cannot pass the liveness floor: it refuses every write and every
+// read misses. This test passes by asserting that the floor rejects the stub.
+func TestLivenessFloorRejectsStub(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  7,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+			{At: 2, Op: &sim.Op{ID: 2, Client: 1, Kind: "get", Key: "alpha", To: 1}},
+			{At: 4, Op: &sim.Op{ID: 3, Client: 2, Kind: "put", Key: "beta", Value: "3", To: 2}},
+		},
+	}
+
+	trace := sim.Run(schedule)
+	violations := livenessViolations(schedule, trace)
+	if len(violations) == 0 {
+		t.Fatal("liveness floor accepted the stub; it must reject it")
+	}
+	foundUnackedPut := false
+	for _, v := range violations {
+		if v.Invariant != "liveness-floor" {
+			t.Fatalf("unexpected invariant %q", v.Invariant)
+		}
+		if v.Op == 1 {
+			foundUnackedPut = true
+		}
+	}
+	if !foundUnackedPut {
+		t.Fatalf("liveness floor did not report the unacknowledged put op 1: %v", violations)
+	}
+}
+
+func TestLivenessFloorAcceptsAckedTrace(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  1,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+			{At: 2, Op: &sim.Op{ID: 2, Client: 1, Kind: "get", Key: "alpha", To: 1}},
+		},
+	}
+	trace := sim.Trace{
+		{At: 0, Kind: "accept", Node: intPtr(0), Op: intPtr(1)},
+		{At: 0, Kind: "ack", Node: intPtr(0), Op: intPtr(1)},
+		{At: 2, Kind: "read", Node: intPtr(1), Op: intPtr(2), Value: stringPtr("2"), Found: boolPtr(true)},
+	}
+	if got := livenessViolations(schedule, trace); len(got) != 0 {
+		t.Fatalf("liveness floor rejected a valid trace: %v", got)
+	}
+}
+
+func TestSafetyCheckersCatchBrokenTraces(t *testing.T) {
+	t.Run("lost acknowledged write", func(t *testing.T) {
+		schedule := sim.Schedule{
+			Events: []sim.Event{
+				{Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+				{Op: &sim.Op{ID: 2, Client: 2, Kind: "get", Key: "alpha", To: 1}},
+			},
+		}
+		trace := sim.Trace{
+			{At: 0, Kind: "ack", Node: intPtr(0), Op: intPtr(1)},
+			{At: 1, Kind: "read", Node: intPtr(1), Op: intPtr(2), Value: stringPtr(""), Found: boolPtr(false)},
+		}
+		if got := checkNoLostAckedWrite(schedule, trace); len(got) == 0 {
+			t.Fatal("missed lost acknowledged write")
+		}
+	})
+
+	t.Run("monotonic reads", func(t *testing.T) {
+		schedule := sim.Schedule{
+			Events: []sim.Event{
+				{Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "old", To: 0}},
+				{Op: &sim.Op{ID: 2, Client: 1, Kind: "put", Key: "alpha", Value: "new", To: 0}},
+				{Op: &sim.Op{ID: 3, Client: 1, Kind: "get", Key: "alpha", To: 0}},
+				{Op: &sim.Op{ID: 4, Client: 1, Kind: "get", Key: "alpha", To: 1}},
+			},
+		}
+		trace := sim.Trace{
+			{At: 0, Kind: "ack", Node: intPtr(0), Op: intPtr(1)},
+			{At: 1, Kind: "ack", Node: intPtr(0), Op: intPtr(2)},
+			{At: 2, Kind: "read", Node: intPtr(0), Op: intPtr(3), Value: stringPtr("new"), Found: boolPtr(true)},
+			{At: 3, Kind: "read", Node: intPtr(1), Op: intPtr(4), Value: stringPtr("old"), Found: boolPtr(true)},
+		}
+		if got := checkMonotonicReads(schedule, trace); len(got) == 0 {
+			t.Fatal("missed monotonic-reads violation")
+		}
+	})
+
+	t.Run("split brain", func(t *testing.T) {
+		trace := sim.Trace{
+			{At: 0, Kind: "claim-leader", Node: intPtr(0), Term: intPtr(1)},
+			{At: 1, Kind: "claim-leader", Node: intPtr(1), Term: intPtr(1)},
+		}
+		if got := checkOneLeaderPerTerm(trace); len(got) == 0 {
+			t.Fatal("missed split brain")
+		}
+	})
+
+	t.Run("log mismatch", func(t *testing.T) {
+		trace := sim.Trace{
+			{At: 0, Kind: "commit", Node: intPtr(0), Index: intPtr(1), Term: intPtr(1)},
+			{At: 1, Kind: "commit", Node: intPtr(0), Index: intPtr(2), Term: intPtr(2)},
+			{At: 2, Kind: "commit", Node: intPtr(1), Index: intPtr(1), Term: intPtr(9)},
+			{At: 3, Kind: "commit", Node: intPtr(1), Index: intPtr(2), Term: intPtr(2)},
+		}
+		if got := checkLogMatching(trace); len(got) == 0 {
+			t.Fatal("missed log-matching violation")
+		}
+	})
+
+	t.Run("committed lost on restart", func(t *testing.T) {
+		trace := sim.Trace{
+			{At: 0, Kind: "commit", Node: intPtr(0), Index: intPtr(1), Term: intPtr(1)},
+			{At: 1, Kind: "crash", Node: intPtr(0)},
+			{At: 2, Kind: "recover", Node: intPtr(0), State: map[string]any{"entries": []any{}}},
+		}
+		if got := checkCommittedSurviveRestart(trace); len(got) == 0 {
+			t.Fatal("missed committed-survive-restart violation")
+		}
+	})
+}
