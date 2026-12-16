@@ -2,6 +2,7 @@ package sim
 
 import (
 	"container/heap"
+	"sort"
 )
 
 // queuedEvent is one item in the simulator's discrete-event queue. It is
@@ -115,6 +116,49 @@ func (q *eventQueue) duplicateLink(l link) []delivery {
 	}
 	for _, c := range copies {
 		q.push(c)
+	}
+	return affected
+}
+
+// reorderLink reverses the arrival order of every in-flight delivery
+// crossing l. Arrival times are swapped among the affected events, so the
+// messages themselves stay intact but reach the store in the opposite
+// order. The heap is re-initialized after the swap.
+func (q *eventQueue) reorderLink(l link) []delivery {
+	var idxs []int
+	for i := range q.events {
+		if d := q.events[i].delivery; d != nil && makeLink(d.from, d.to) == l {
+			idxs = append(idxs, i)
+		}
+	}
+	if len(idxs) < 2 {
+		return nil
+	}
+
+	sort.Slice(idxs, func(i, j int) bool {
+		a, b := q.events[idxs[i]], q.events[idxs[j]]
+		if a.at != b.at {
+			return a.at < b.at
+		}
+		return a.seq < b.seq
+	})
+
+	ats := make([]int64, len(idxs))
+	seqs := make([]int, len(idxs))
+	for k, idx := range idxs {
+		ats[k] = q.events[idx].at
+		seqs[k] = q.events[idx].seq
+	}
+	for k, idx := range idxs {
+		rev := len(idxs) - 1 - k
+		q.events[idx].at = ats[rev]
+		q.events[idx].seq = seqs[rev]
+	}
+	heap.Init(q)
+
+	affected := make([]delivery, 0, len(idxs))
+	for _, idx := range idxs {
+		affected = append(affected, *q.events[idx].delivery)
 	}
 	return affected
 }

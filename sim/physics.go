@@ -80,6 +80,10 @@ func (s *Sim) applyFault(at int64, f *Fault) Trace {
 		l := makeLink(f.A, f.B)
 		s.queue.duplicateLink(l)
 		return nil
+	case "reorder":
+		l := makeLink(f.A, f.B)
+		s.queue.reorderLink(l)
+		return nil
 	default:
 		return Trace{{At: at, Kind: f.Kind}}
 	}

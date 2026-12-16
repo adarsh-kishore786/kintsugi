@@ -21,7 +21,7 @@ any store is the experiment.
 | `op.kind` | `put` / `get` / `delete`. |
 | `op.key`, `op.value` | the payload. |
 | `op.to` | the node the CLIENT contacts. Deliberately explicit: it may be any node, including one that is not currently coordinating — that is bug surface, not an error. Never resolved to "the current coordinator": input must not depend on store state, or the same-schedule/different-store comparison breaks. |
-| `fault.kind` | `crash`, `restart`, `partition`, `heal`, `delay`, `drop`, `duplicate`. Later physics (reorder) joins here. |
+| `fault.kind` | `crash`, `restart`, `partition`, `heal`, `delay`, `drop`, `duplicate`, `reorder`. |
 
 ## Output
 
@@ -49,6 +49,9 @@ and fields are listed in the store's `contract.md`.
 
 The author split is a security boundary: a store that could emit
 physics entries could forge evidence.
+
+`reorder` is observable through the changed order of `deliver` entries; it
+does not add its own trace kind.
 
 
 What this trace is: the naive store (acks before quorum) — note the
