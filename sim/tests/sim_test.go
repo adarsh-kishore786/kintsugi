@@ -1,11 +1,17 @@
-package sim
+package sim_test
 
 import (
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/adarsh-kishore786/kintsugi/sim"
 )
+
+func intPtr(v int) *int          { return &v }
+func boolPtr(v bool) *bool       { return &v }
+func stringPtr(v string) *string { return &v }
 
 func TestParseSchedule(t *testing.T) {
 	data := []byte(`{
@@ -18,7 +24,7 @@ func TestParseSchedule(t *testing.T) {
 		]
 	}`)
 
-	s, err := ParseSchedule(data)
+	s, err := sim.ParseSchedule(data)
 	if err != nil {
 		t.Fatalf("ParseSchedule returned error: %v", err)
 	}
@@ -40,7 +46,7 @@ func TestParseSchedule(t *testing.T) {
 }
 
 func TestParseScheduleRejectsInvalidJSON(t *testing.T) {
-	if _, err := ParseSchedule([]byte(`{not json`)); err == nil {
+	if _, err := sim.ParseSchedule([]byte(`{not json`)); err == nil {
 		t.Fatal("expected error for invalid JSON")
 	}
 }
@@ -53,7 +59,7 @@ func TestLoadSchedule(t *testing.T) {
 		t.Fatalf("write schedule: %v", err)
 	}
 
-	s, err := LoadSchedule(path)
+	s, err := sim.LoadSchedule(path)
 	if err != nil {
 		t.Fatalf("LoadSchedule returned error: %v", err)
 	}
@@ -63,18 +69,18 @@ func TestLoadSchedule(t *testing.T) {
 }
 
 func TestStubRunTrace(t *testing.T) {
-	schedule := Schedule{
+	schedule := sim.Schedule{
 		Seed:  42,
 		Nodes: 3,
-		Events: []Event{
-			{At: 0, Op: &Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
-			{At: 11, Fault: &Fault{Kind: "crash", Node: 0}},
-			{At: 15, Op: &Op{ID: 4, Client: 2, Kind: "get", Key: "alpha", To: 1}},
-			{At: 20, Fault: &Fault{Kind: "partition", A: 0, B: 1}},
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+			{At: 11, Fault: &sim.Fault{Kind: "crash", Node: 0}},
+			{At: 15, Op: &sim.Op{ID: 4, Client: 2, Kind: "get", Key: "alpha", To: 1}},
+			{At: 20, Fault: &sim.Fault{Kind: "partition", A: 0, B: 1}},
 		},
 	}
 
-	got, err := Run(schedule).JSONL()
+	got, err := sim.Run(schedule).JSONL()
 	if err != nil {
 		t.Fatalf("JSONL returned error: %v", err)
 	}
@@ -91,17 +97,17 @@ func TestStubRunTrace(t *testing.T) {
 }
 
 func TestRunOrdersSameTickByFileOrder(t *testing.T) {
-	schedule := Schedule{
+	schedule := sim.Schedule{
 		Seed:  1,
 		Nodes: 3,
-		Events: []Event{
-			{At: 5, Fault: &Fault{Kind: "crash", Node: 0}},
-			{At: 5, Fault: &Fault{Kind: "restart", Node: 0}},
-			{At: 5, Fault: &Fault{Kind: "partition", A: 0, B: 1}},
+		Events: []sim.Event{
+			{At: 5, Fault: &sim.Fault{Kind: "crash", Node: 0}},
+			{At: 5, Fault: &sim.Fault{Kind: "restart", Node: 0}},
+			{At: 5, Fault: &sim.Fault{Kind: "partition", A: 0, B: 1}},
 		},
 	}
 
-	trace := Run(schedule)
+	trace := sim.Run(schedule)
 	if len(trace) != 3 {
 		t.Fatalf("got %d trace entries, want 3", len(trace))
 	}
@@ -114,18 +120,18 @@ func TestRunOrdersSameTickByFileOrder(t *testing.T) {
 }
 
 func TestRunAllFaults(t *testing.T) {
-	schedule := Schedule{
+	schedule := sim.Schedule{
 		Seed:  2,
 		Nodes: 3,
-		Events: []Event{
-			{At: 1, Fault: &Fault{Kind: "crash", Node: 0}},
-			{At: 2, Fault: &Fault{Kind: "restart", Node: 0}},
-			{At: 3, Fault: &Fault{Kind: "partition", A: 1, B: 2}},
-			{At: 4, Fault: &Fault{Kind: "heal", A: 1, B: 2}},
+		Events: []sim.Event{
+			{At: 1, Fault: &sim.Fault{Kind: "crash", Node: 0}},
+			{At: 2, Fault: &sim.Fault{Kind: "restart", Node: 0}},
+			{At: 3, Fault: &sim.Fault{Kind: "partition", A: 1, B: 2}},
+			{At: 4, Fault: &sim.Fault{Kind: "heal", A: 1, B: 2}},
 		},
 	}
 
-	got, err := Run(schedule).JSONL()
+	got, err := sim.Run(schedule).JSONL()
 	if err != nil {
 		t.Fatalf("JSONL returned error: %v", err)
 	}
@@ -142,23 +148,23 @@ func TestRunAllFaults(t *testing.T) {
 }
 
 func TestRunIsDeterministic(t *testing.T) {
-	schedule := Schedule{
+	schedule := sim.Schedule{
 		Seed:  99,
 		Nodes: 3,
-		Events: []Event{
-			{At: 0, Op: &Op{ID: 1, Client: 1, Kind: "put", Key: "k", Value: "v", To: 0}},
-			{At: 2, Op: &Op{ID: 2, Client: 1, Kind: "get", Key: "k", To: 1}},
-			{At: 3, Op: &Op{ID: 3, Client: 2, Kind: "delete", Key: "k", To: 2}},
-			{At: 4, Fault: &Fault{Kind: "crash", Node: 0}},
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "k", Value: "v", To: 0}},
+			{At: 2, Op: &sim.Op{ID: 2, Client: 1, Kind: "get", Key: "k", To: 1}},
+			{At: 3, Op: &sim.Op{ID: 3, Client: 2, Kind: "delete", Key: "k", To: 2}},
+			{At: 4, Fault: &sim.Fault{Kind: "crash", Node: 0}},
 		},
 	}
 
-	first, err := Run(schedule).JSONL()
+	first, err := sim.Run(schedule).JSONL()
 	if err != nil {
 		t.Fatalf("JSONL returned error: %v", err)
 	}
 	for i := 0; i < 100; i++ {
-		got, err := Run(schedule).JSONL()
+		got, err := sim.Run(schedule).JSONL()
 		if err != nil {
 			t.Fatalf("run %d JSONL returned error: %v", i, err)
 		}
@@ -169,7 +175,7 @@ func TestRunIsDeterministic(t *testing.T) {
 }
 
 func TestTracePreservesZeroIdentityFields(t *testing.T) {
-	trace := Trace{
+	trace := sim.Trace{
 		{
 			At:   0,
 			Kind: "send",
@@ -207,7 +213,7 @@ func TestTracePreservesZeroIdentityFields(t *testing.T) {
 }
 
 func TestDelayStub(t *testing.T) {
-	s := New(Schedule{Nodes: 3})
+	s := sim.New(sim.Schedule{Nodes: 3})
 	if got := s.Delay(0, 1); got != 1 {
 		t.Fatalf("Delay(0,1) = %d, want 1", got)
 	}
@@ -217,7 +223,7 @@ func TestDelayStub(t *testing.T) {
 }
 
 func TestNewDefaultsToAtLeastOneNode(t *testing.T) {
-	s := New(Schedule{Nodes: 0})
+	s := sim.New(sim.Schedule{Nodes: 0})
 	if len(s.Cluster.Nodes) != 1 {
 		t.Fatalf("got %d nodes, want 1", len(s.Cluster.Nodes))
 	}
