@@ -1,5 +1,7 @@
 package sim
 
+import "github.com/adarsh-kishore786/kintsugi/store"
+
 // link identifies an undirected network link between two nodes.
 type link struct {
 	a int
@@ -19,23 +21,27 @@ func (s *Sim) Delay(from, to int) int64 {
 	return 2
 }
 
-// applyFault updates simulator physics state and emits the corresponding physics trace entry.
-func (s *Sim) applyFault(at int64, f *Fault) Entry {
+// applyFault updates simulator physics state and emits the corresponding
+// physics trace entries. A crash is invisible to the store; a restart is the
+// node's recovery hook and may produce store effects (for example recover).
+func (s *Sim) applyFault(at int64, f *Fault) Trace {
 	switch f.Kind {
 	case "crash":
 		s.crashed[f.Node] = true
-		return Entry{At: at, Kind: "crash", Node: intPtr(f.Node)}
+		return Trace{{At: at, Kind: "crash", Node: intPtr(f.Node)}}
 	case "restart":
 		delete(s.crashed, f.Node)
-		return Entry{At: at, Kind: "restart", Node: intPtr(f.Node)}
+		trace := Trace{{At: at, Kind: "restart", Node: intPtr(f.Node)}}
+		effects := s.stepper.Step(store.Event{Kind: "restart", Node: f.Node})
+		return append(trace, s.appendEffects(at, effects)...)
 	case "partition":
 		l := makeLink(f.A, f.B)
 		s.partitioned[l] = true
-		return Entry{At: at, Kind: "partition", A: intPtr(f.A), B: intPtr(f.B)}
+		return Trace{{At: at, Kind: "partition", A: intPtr(f.A), B: intPtr(f.B)}}
 	case "heal":
 		delete(s.partitioned, makeLink(f.A, f.B))
-		return Entry{At: at, Kind: "heal", A: intPtr(f.A), B: intPtr(f.B)}
+		return Trace{{At: at, Kind: "heal", A: intPtr(f.A), B: intPtr(f.B)}}
 	default:
-		return Entry{At: at, Kind: f.Kind}
+		return Trace{{At: at, Kind: f.Kind}}
 	}
 }

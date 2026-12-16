@@ -31,6 +31,11 @@ func (c *Cluster) Step(event Event) []Effect {
 		}
 		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "refused"}}
 
+	case "restart":
+		// The node is booting again. A store with durable state can rebuild
+		// here and emit a recover effect; the stub has no durable state.
+		return nil
+
 	default:
 		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "unknown op"}}
 	}

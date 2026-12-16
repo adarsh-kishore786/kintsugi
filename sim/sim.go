@@ -92,7 +92,7 @@ func (s *Sim) Run() Trace {
 	for !s.queue.empty() {
 		ev := s.queue.pop()
 		if ev.fault != nil {
-			trace = append(trace, s.applyFault(ev.at, ev.fault))
+			trace = append(trace, s.applyFault(ev.at, ev.fault)...)
 		}
 		if ev.op != nil {
 			trace = append(trace, s.stepOp(ev.at, ev.op)...)
