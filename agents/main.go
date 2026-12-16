@@ -1,77 +1,87 @@
-// Command agents is the Kintsugi attack/heal harness.
+// Command agents is the Kintsugi attack/heal harness (v2).
 //
-// Two adversarial loops over the frozen testbed:
+// One cycle:
 //
-//	HEAL   failure classes -> heal agent (one auto call per candidate,
-//	       one retry round with execution feedback) -> patch -> cascade
-//	       (apply+build -> target seed -> full suite) -> regression gate
-//	       -> merge accepted patch into store/.
+//	phase 0  run the train suite against the current branch's store
+//	phase 1  attack fan-out (hypothesis / mutation / swarm) -> validate
+//	         -> run -> violating schedules admitted to the train suite
+//	phase 2  ONE heal agent, bounded turns: all failures in one context,
+//	         read-only deterministic tools + one patch per patch attempt,
+//	         cascade feedback as the next turn
+//	phase 3  accept iff zero regressions + strict improvement (partial
+//	         fixes count); turn budget exhausted -> no branch
+//	phase 4  commit the accepted patch on kintsugi/gen-NNN, branched
+//	         from the previous cycle's branch
 //
-//	ATTACK attack agent proposes a NEW schedule (mechanism first, then
-//	       schedule JSON) -> validated -> run against the current store
-//	       -> violating schedules are admitted to the train suite,
-//	       near-misses go to the near-miss pool.
-//
-// Everything except the model calls is deterministic Go. Runtime
-// artifacts (attempts log, admitted schedules) stay under agents/.
+// Subcommand: `agents report` builds routing/growth insights from
+// agents/results/*.jsonl.
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
-	"strings"
 
-	"github.com/adarsh-kishore786/kintsugi/agents/devcheck"
-	"github.com/adarsh-kishore786/kintsugi/sim"
+	"github.com/adarsh-kishore786/kintsugi/agents/tools"
 )
 
-type config struct {
-	root        string
-	suiteDir    string
-	resultsDir  string
-	generations int
-	k           int
-	attack      bool
-	retry       bool
-	commit      bool
-	maxTokens   int
-	temperature float64
+type runConfig struct {
+	root         string
+	suiteDir     string
+	resultsDir   string
+	cycles       int
+	attack       bool
+	attackFanout int
+	maxPatches   int
+	maxToolCalls int
+	maxTokens    int
+	temperature  float64
+	branchPrefix string
+	baseBranch   string
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "report" {
+		if err := runReport(os.Args[2:]); err != nil {
+			fatal(err)
+		}
+		return
+	}
+
 	root := flag.String("root", ".", "repo root")
 	suiteDir := flag.String("suite", "", "train suite dir (default <root>/agents/suite/train)")
 	resultsDir := flag.String("results", "", "results dir (default <root>/agents/results)")
-	generations := flag.Int("generations", 3, "max heal generations")
-	k := flag.Int("k", 1, "heal slots per failure class")
-	attack := flag.Bool("attack", true, "run the attack loop after each accepted heal")
-	retry := flag.Bool("retry", true, "one retry round per slot with execution feedback")
-	commit := flag.Bool("commit", true, "git commit accepted patches to store/")
+	cycles := flag.Int("cycles", 1, "number of generation cycles to run")
+	attack := flag.Bool("attack", true, "run the attack fan-out each cycle")
+	attackFanout := flag.Int("attack-fanout", 3, "attack attempts per cycle (parallel)")
+	maxPatches := flag.Int("heal-patches", 8, "max patch proposals per heal cycle")
+	maxToolCalls := flag.Int("heal-tools", 16, "max heal tool calls per cycle")
 	maxTokens := flag.Int("max-tokens", 8192, "max completion tokens per call")
 	temperature := flag.Float64("temperature", -1, "sampling temperature (-1 omits it)")
+	branchPrefix := flag.String("branch-prefix", "kintsugi/gen", "branch prefix for the evolution chain")
+	baseBranch := flag.String("base-branch", "main", "base branch for generation 1")
 	flag.Parse()
 
 	absRoot, err := filepath.Abs(*root)
 	if err != nil {
 		fatal(err)
 	}
-	cfg := config{
-		root:        absRoot,
-		suiteDir:    *suiteDir,
-		resultsDir:  *resultsDir,
-		generations: *generations,
-		k:           *k,
-		attack:      *attack,
-		retry:       *retry,
-		commit:      *commit,
-		maxTokens:   *maxTokens,
-		temperature: *temperature,
+	cfg := runConfig{
+		root:         absRoot,
+		suiteDir:     *suiteDir,
+		resultsDir:   *resultsDir,
+		cycles:       *cycles,
+		attack:       *attack,
+		attackFanout: *attackFanout,
+		maxPatches:   *maxPatches,
+		maxToolCalls: *maxToolCalls,
+		maxTokens:    *maxTokens,
+		temperature:  *temperature,
+		branchPrefix: *branchPrefix,
+		baseBranch:   *baseBranch,
 	}
 	if cfg.suiteDir == "" {
 		cfg.suiteDir = filepath.Join(absRoot, "agents", "suite", "train")
@@ -79,7 +89,7 @@ func main() {
 	if cfg.resultsDir == "" {
 		cfg.resultsDir = filepath.Join(absRoot, "agents", "results")
 	}
-	if err := runDemo(cfg); err != nil {
+	if err := runCycles(cfg); err != nil {
 		fatal(err)
 	}
 }
@@ -89,379 +99,199 @@ func fatal(err error) {
 	os.Exit(1)
 }
 
-func runDemo(cfg config) error {
+func runCycles(cfg runConfig) error {
 	client, err := newNexusClient()
 	if err != nil {
 		return err
 	}
 	ctx := context.Background()
+	tr := &tools.Placeholder{Root: cfg.root}
+	nearMissDir := filepath.Join(filepath.Dir(cfg.suiteDir), "nearmiss")
 
-	suitePaths, err := suiteFiles(cfg.suiteDir)
-	if err != nil {
-		return err
-	}
-	if len(suitePaths) == 0 {
-		return fmt.Errorf("no schedules in %s", cfg.suiteDir)
-	}
-	fmt.Printf("== Kintsugi harness ==\nroot:  %s\nsuite: %s (%d schedules)\n\n", cfg.root, cfg.suiteDir, len(suitePaths))
-
-	results, evalMs, err := evaluateCurrent(cfg.root, suitePaths)
-	if err != nil {
-		return err
-	}
-	passed := countPassed(results)
-	fmt.Printf("[suite] current store: %d/%d pass (%dms)\n", passed, len(results), evalMs)
-
-	var acceptedLog []acceptedSummary
-	prevPassing := passingSet(results)
-	prevPassed := passed
+	accepted := []acceptedNote{}
+	failed := []failedNote{}
 	attackSeq := 0
-	attemptSeq := 0
 
-	for gen := 1; gen <= cfg.generations; gen++ {
-		failures := groupFailures(results)
-		if len(failures) == 0 {
-			fmt.Printf("[gen %d] suite passes; nothing to heal\n", gen)
-			break
-		}
-		classInv := pickClass(failures)
-		target := failures[classInv][0]
-		targetPath := filepath.Join(cfg.suiteDir, target.Schedule)
-		fmt.Printf("\n[gen %d] %d/%d pass — failure class %s (%d schedules), target %s\n",
-			gen, prevPassed, len(results), classInv, len(failures[classInv]), target.Schedule)
+	fmt.Printf("== Kintsugi harness v2 ==\nroot: %s\nsuite: %s\n\n", cfg.root, cfg.suiteDir)
 
-		healed := false
-		for slot := 0; slot < cfg.k && !healed; slot++ {
-			maxRounds := 1
-			if cfg.retry {
-				maxRounds = 2
-			}
-			var retryInfo *retryInfo
-			for round := 0; round < maxRounds; round++ {
-				attemptSeq++
-				attemptID := fmt.Sprintf("heal-g%d-s%d-r%d", gen, slot, round)
-				accepted, newResults, rec, err := healOnce(ctx, client, cfg, healInput{
-					Root:      cfg.root,
-					ClassID:   classInv,
-					Invariant: classInv,
-					Target:    target,
-					Accepted:  acceptedLog,
-					Retry:     retryInfo,
-					Slot:      slot,
-				}, targetPath, suitePaths, prevPassing, prevPassed, attemptID)
-				if err != nil {
-					return err
-				}
-				rec.Generation = gen
-				rec.Slot = slot
-				rec.RetryRound = round
-				rec.ClassID = classInv
-				rec.Invariant = classInv
-				rec.Target = target.Schedule
-				if err := appendAttempt(cfg.resultsDir, rec); err != nil {
-					return err
-				}
-				printHealAttempt(rec)
-				if accepted {
-					acceptedLog = append(acceptedLog, acceptedSummary{
-						AttemptID: attemptID,
-						Invariant: classInv,
-						Summary:   fmt.Sprintf("changed %s (patch %s)", strings.Join(changedFilesOf(rec), ", "), rec.DiffHash),
-					})
-					results = newResults
-					prevPassed = countPassed(results)
-					prevPassing = passingSet(results)
-					healed = true
-					break
-				}
-				ri := retryInfoFrom(rec, round+1)
-				retryInfo = &ri
-			}
-		}
-		if !healed {
-			fmt.Printf("[gen %d] no acceptable patch; stopping\n", gen)
-			break
-		}
-
-		if cfg.attack {
-			attackSeq++
-			attemptSeq++
-			admitted, res, rec, err := attackOnce(ctx, client, cfg, gen, attackSeq, attemptSeq)
-			if err != nil {
-				fmt.Printf("[attack] error: %v\n", err)
-			} else {
-				rec.Generation = gen
-				rec.Mode = "M1-hypothesis"
-				rec.AttemptID = fmt.Sprintf("attack-g%d-%03d", gen, attackSeq)
-				if err := appendAttempt(cfg.resultsDir, rec); err != nil {
-					return err
-				}
-				printAttackAttempt(rec)
-				if admitted && res != nil {
-					results = append(results, *res)
-					suitePaths = append(suitePaths, filepath.Join(cfg.suiteDir, res.Schedule))
-					sort.Strings(suitePaths)
-					prevPassed = countPassed(results)
-					prevPassing = passingSet(results)
-				}
-			}
-		}
-	}
-
-	finalPassed := countPassed(results)
-	fmt.Printf("\n[final] suite %d/%d pass; %d attempts logged to %s\n",
-		finalPassed, len(results), attemptSeq, filepath.Join(cfg.resultsDir, "attempts.jsonl"))
-	return nil
-}
-
-// healOnce runs one model call + cascade for a heal candidate.
-func healOnce(ctx context.Context, client *nexusClient, cfg config, in healInput, targetPath string, suitePaths []string, prevPassing map[string]bool, prevPassed int, attemptID string) (bool, []scheduleResult, attemptRecord, error) {
-	rec := attemptRecord{AttemptID: attemptID, Kind: "heal", Model: "auto"}
-	messages, err := buildHealMessages(in)
-	if err != nil {
-		return false, nil, rec, err
-	}
-	res, err := client.Chat(ctx, messages, cfg.maxTokens, cfg.temperature)
-	if err != nil {
-		rec.Error = err.Error()
-		return false, nil, rec, nil
-	}
-	rec.ModelServed = res.Model
-	rec.PromptTokens = res.PromptTokens
-	rec.CompTokens = res.CompletionTokens
-	rec.CostUSD = res.CostUSD
-	rec.LatencyMs = res.LatencyMs
-	rec.Patch = res.Content
-
-	p, err := parsePatch(res.Content)
-	if err != nil {
-		rec.Rejection = "patch_parse"
-		rec.Detail = err.Error()
-		return false, nil, rec, nil
-	}
-	rec.DiffHash = patchHash(p)
-
-	outcome, err := evaluateCandidate(cfg.root, suitePaths, targetPath, p)
-	if err != nil {
-		rec.Error = err.Error()
-		return false, nil, rec, nil
-	}
-	rec.ApplyOK = outcome.ApplyOK
-	rec.CompileOK = outcome.CompileOK
-	rec.TargetPass = outcome.TargetPass
-	rec.ApplyMs = outcome.ApplyMs
-	rec.BuildMs = outcome.BuildMs
-	rec.VerifyMs = outcome.VerifyMs
-	rec.SuitePassed = outcome.SuitePassed
-	rec.SuiteTotal = outcome.SuiteTotal
-	rec.Detail = outcome.Detail
-
-	regressionOK := true
-	rejection := outcome.RejectionReason
-	if outcome.CompileOK && outcome.TargetPass && len(outcome.Results) > 0 {
-		for name := range prevPassing {
-			if !passingSet(outcome.Results)[name] {
-				regressionOK = false
-				rejection = "regression"
-				rec.Detail = fmt.Sprintf("previously passing schedule %s now fails", name)
-				break
-			}
-		}
-		if regressionOK && outcome.SuitePassed <= prevPassed {
-			rejection = "no_improvement"
-		}
-	}
-	rec.RegressionOK = regressionOK
-	rec.Rejection = rejection
-	accepted := outcome.ApplyOK && outcome.CompileOK && outcome.TargetPass && regressionOK && outcome.SuitePassed > prevPassed
-	rec.Accepted = accepted
-
-	if !accepted {
-		return false, nil, rec, nil
-	}
-
-	// Merge: apply the accepted patch to the real store/ and commit it.
-	changed, err := p.applyToDir(cfg.root)
-	if err != nil {
-		rec.Accepted = false
-		rec.Rejection = "merge_failed"
-		rec.Detail = err.Error()
-		return false, nil, rec, nil
-	}
-	rec.ChangedFiles = changed
-	if cfg.commit {
-		sha, err := commitStore(cfg.root, attemptID, in.Invariant, outcome.SuitePassed, outcome.SuiteTotal)
+	for cycle := 1; cycle <= cfg.cycles; cycle++ {
+		latest, latestGen, err := latestGenBranch(cfg.root, cfg.branchPrefix)
 		if err != nil {
-			fmt.Printf("[heal] warning: git commit failed: %v\n", err)
-		} else {
-			rec.Commit = sha
+			return err
 		}
-	}
-	return true, outcome.Results, rec, nil
-}
+		base := cfg.baseBranch
+		gen := 1
+		if latest != "" {
+			base = latest
+			gen = latestGen + 1
+		}
 
-func retryInfoFrom(rec attemptRecord, nextRound int) retryInfo {
-	failure := rec.Rejection
-	if rec.Error != "" {
-		failure = "model error: " + rec.Error
-	}
-	if rec.Detail != "" {
-		failure += ": " + rec.Detail
-	}
-	return retryInfo{PriorPatch: rec.Patch, Failure: failure, Round: nextRound}
-}
+		bi, err := createCycleWorktree(cfg.root, cfg.branchPrefix, base, gen)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("\n=== cycle %d: branch %s (from %s) ===\n", gen, bi.Branch, base)
 
-func printHealAttempt(rec attemptRecord) {
-	if rec.Error != "" {
-		fmt.Printf("[heal] %s model=%s ERROR: %s\n", rec.AttemptID, rec.ModelServed, rec.Error)
-		return
-	}
-	status := "REJECTED"
-	if rec.Accepted {
-		status = "ACCEPTED"
-	}
-	fmt.Printf("[heal] %s model=%s latency=%.1fs tokens=%d/%d cost=$%.5f\n",
-		rec.AttemptID, rec.ModelServed, float64(rec.LatencyMs)/1000, rec.PromptTokens, rec.CompTokens, rec.CostUSD)
-	fmt.Printf("       apply=%v(%dms) build=%v(%dms) target=%v verify=%dms suite=%d/%d regression=%v → %s",
-		rec.ApplyOK, rec.ApplyMs, rec.CompileOK, rec.BuildMs, rec.TargetPass, rec.VerifyMs,
-		rec.SuitePassed, rec.SuiteTotal, rec.RegressionOK, status)
-	if rec.Rejection != "" {
-		fmt.Printf(" (%s)", rec.Rejection)
-	}
-	if rec.Detail != "" {
-		fmt.Printf(" — %s", truncate(rec.Detail, 200))
-	}
-	if rec.Commit != "" {
-		fmt.Printf(" [commit %s]", rec.Commit)
-	}
-	fmt.Println()
-}
+		suitePaths, err := suiteFiles(cfg.suiteDir)
+		if err != nil {
+			_ = cleanupFailedCycle(bi)
+			return err
+		}
+		if len(suitePaths) == 0 {
+			_ = cleanupFailedCycle(bi)
+			return fmt.Errorf("no schedules in %s", cfg.suiteDir)
+		}
 
-type attackProposal struct {
-	Hypothesis        string          `json:"hypothesis"`
-	TargetedInvariant string          `json:"targeted_invariant"`
-	Schedule          json.RawMessage `json:"schedule"`
-}
+		// Phase 0: suite on the base branch's store.
+		results, err := tr.RunSuite(bi.storeDir(), suitePaths)
+		if err != nil {
+			_ = cleanupFailedCycle(bi)
+			return err
+		}
+		passedBefore := countPassed(results)
+		total := len(results)
+		fmt.Printf("[suite] base store: %d/%d pass\n", passedBefore, total)
 
-func attackOnce(ctx context.Context, client *nexusClient, cfg config, gen, seq, _ int) (bool, *scheduleResult, attemptRecord, error) {
-	rec := attemptRecord{Kind: "attack", Model: "auto"}
+		// Phase 1: attack fan-out.
+		admittedCount := 0
+		if cfg.attack && cfg.attackFanout > 0 {
+			suiteEntries, err := loadSuiteEntries(cfg.suiteDir)
+			if err != nil {
+				_ = cleanupFailedCycle(bi)
+				return err
+			}
+			nearMissEntries, _ := loadSuiteEntries(nearMissDir)
+			seqBase := attackSeq + 1
+			attackSeq += cfg.attackFanout
+			aout := runAttackFanout(ctx, attackConfig{
+				Tools:           tr,
+				Client:          client,
+				ResultsDir:      cfg.resultsDir,
+				SuiteDir:        cfg.suiteDir,
+				NearMissDir:     nearMissDir,
+				StoreDir:        bi.storeDir(),
+				Branch:          bi.Branch,
+				Cycle:           gen,
+				Fanout:          cfg.attackFanout,
+				MaxTokens:       cfg.maxTokens,
+				Temperature:     cfg.temperature,
+				SuiteEntries:    suiteEntries,
+				NearMissEntries: nearMissEntries,
+				Bounds:          tr.Bounds(),
+				NextSeq:         seqBase,
+			})
+			for _, rec := range aout.Records {
+				if err := appendAttempt(cfg.resultsDir, rec); err != nil {
+					return err
+				}
+				fmt.Printf("[attack] %s\n", attackSummary(rec))
+			}
+			admittedCount = len(aout.Admitted)
+			for i := range aout.Admitted {
+				r := aout.Admitted[i]
+				results = append(results, r)
+				suitePaths = append(suitePaths, filepath.Join(cfg.suiteDir, r.Schedule))
+			}
+			sort.Strings(suitePaths)
+			total = len(results)
+			if admittedCount > 0 {
+				fmt.Printf("[attack] %d new violating schedule(s) admitted to the train suite\n", admittedCount)
+			}
+		}
 
-	entries, err := loadSuiteEntries(cfg.suiteDir)
-	if err != nil {
-		return false, nil, rec, err
-	}
-	messages, err := buildAttackMessages(attackInput{Root: cfg.root, Suite: entries, Generation: gen})
-	if err != nil {
-		return false, nil, rec, err
-	}
-	res, err := client.Chat(ctx, messages, cfg.maxTokens, cfg.temperature)
-	if err != nil {
-		rec.Error = err.Error()
-		return false, nil, rec, nil
-	}
-	rec.ModelServed = res.Model
-	rec.PromptTokens = res.PromptTokens
-	rec.CompTokens = res.CompletionTokens
-	rec.CostUSD = res.CostUSD
-	rec.LatencyMs = res.LatencyMs
-	rec.Patch = res.Content
+		failures := failingResults(results)
+		if len(failures) == 0 {
+			fmt.Printf("[cycle %d] suite passes (%d/%d); no heal needed — no new branch\n", gen, total, total)
+			_ = cleanupFailedCycle(bi)
+			_ = appendCycle(cfg.resultsDir, cycleRecord{
+				Cycle: gen, Branch: bi.Branch, Base: base,
+				PassedBefore: passedBefore, Total: total, Failures: 0,
+				AttackAdmitted: admittedCount, HealAccepted: false, PassedAfter: total,
+			})
+			break
+		}
 
-	prop, err := parseAttackProposal(res.Content)
-	if err != nil {
-		rec.Rejection = "proposal_parse"
-		rec.Detail = err.Error()
-		return false, nil, rec, nil
-	}
-	rec.Hypothesis = prop.Hypothesis
-	rec.Invariant = prop.TargetedInvariant
+		byInv := map[string]int{}
+		for _, f := range failures {
+			byInv[f.Invariant]++
+		}
+		fmt.Printf("[cycle %d] %d failure(s) to heal: %v\n", gen, len(failures), byInv)
 
-	var sched sim.Schedule
-	if err := json.Unmarshal(prop.Schedule, &sched); err != nil {
-		rec.Rejection = "invalid_schedule"
-		rec.Detail = err.Error()
-		return false, nil, rec, nil
-	}
-	if err := devcheck.Validate(sched); err != nil {
-		rec.Rejection = "invalid_schedule"
-		rec.Detail = err.Error()
-		return false, nil, rec, nil
+		// Phase 2 + 3: one bounded-turn heal agent; cascade per patch.
+		healRes, err := runHeal(ctx, healConfig{
+			Tools:        tr,
+			Client:       client,
+			ResultsDir:   cfg.resultsDir,
+			SuiteDir:     cfg.suiteDir,
+			SuitePaths:   suitePaths,
+			StoreDir:     bi.storeDir(),
+			Branch:       bi.Branch,
+			Cycle:        gen,
+			Failures:     failures,
+			PrevPassing:  passingSet(results),
+			PrevPassed:   countPassed(results),
+			Total:        total,
+			Accepted:     accepted,
+			Failed:       failed,
+			Bounds:       tr.Bounds(),
+			MaxPatches:   cfg.maxPatches,
+			MaxToolCalls: cfg.maxToolCalls,
+			MaxTokens:    cfg.maxTokens,
+			Temperature:  cfg.temperature,
+		})
+		if err != nil {
+			_ = cleanupFailedCycle(bi)
+			_ = appendCycle(cfg.resultsDir, cycleRecord{
+				Cycle: gen, Branch: bi.Branch, Base: base,
+				PassedBefore: passedBefore, Total: total, Failures: len(failures),
+				AttackAdmitted: admittedCount, HealAccepted: false, PassedAfter: passedBefore,
+				Detail: "error: " + err.Error(),
+			})
+			return err
+		}
+		failed = healRes.Failed
+
+		if !healRes.Accepted {
+			fmt.Printf("[heal] no acceptable patch after %d patch attempt(s), %d tool call(s) (last: %s: %s)\n",
+				healRes.PatchAttempts, healRes.ToolCalls, healRes.LastRejection, truncate(healRes.LastDetail, 200))
+			fmt.Printf("[cycle %d] no new branch — cleaning up %s\n", gen, bi.Branch)
+			_ = cleanupFailedCycle(bi)
+			_ = appendCycle(cfg.resultsDir, cycleRecord{
+				Cycle: gen, Branch: bi.Branch, Base: base,
+				PassedBefore: passedBefore, Total: total, Failures: len(failures),
+				AttackAdmitted: admittedCount, HealAccepted: false, PassedAfter: passedBefore,
+				PatchAttempts: healRes.PatchAttempts, ToolCalls: healRes.ToolCalls,
+				Detail: healRes.LastRejection + ": " + healRes.LastDetail,
+			})
+			break
+		}
+
+		// Phase 4: apply accepted patch to the worktree and commit it.
+		if _, err := healRes.Patch.ApplyToDir(bi.Worktree); err != nil {
+			_ = cleanupFailedCycle(bi)
+			return fmt.Errorf("apply accepted patch to worktree: %w", err)
+		}
+		commit, cerr := commitStore(bi, healRes.AcceptedNote.AttemptID, healRes.AcceptedNote.Invariant,
+			healRes.Outcome.SuitePassed, healRes.Outcome.SuiteTotal)
+		if cerr != nil {
+			fmt.Printf("[heal] warning: git commit failed: %v\n", cerr)
+		}
+		accepted = append(accepted, *healRes.AcceptedNote)
+		fmt.Printf("[heal] ACCEPTED %s patch=%s changed=%v\n",
+			healRes.AcceptedNote.AttemptID, healRes.Patch.Hash(), healRes.Patch.ChangedFiles())
+		fmt.Printf("[heal] suite %d/%d pass; committed %s on %s\n", healRes.Outcome.SuitePassed, healRes.Outcome.SuiteTotal, commit, bi.Branch)
+		_ = appendCycle(cfg.resultsDir, cycleRecord{
+			Cycle: gen, Branch: bi.Branch, Base: base,
+			PassedBefore: passedBefore, Total: total, Failures: len(failures),
+			AttackAdmitted: admittedCount, HealAccepted: true,
+			PassedAfter:   healRes.Outcome.SuitePassed,
+			PatchAttempts: healRes.PatchAttempts, ToolCalls: healRes.ToolCalls,
+			DiffHash: healRes.Patch.Hash(), Commit: commit,
+		})
 	}
 
-	name := fmt.Sprintf("attack-%03d.json", seq)
-	path := filepath.Join(cfg.suiteDir, name)
-	raw, err := json.MarshalIndent(sched, "", "  ")
-	if err != nil {
-		return false, nil, rec, err
-	}
-	raw = append(raw, '\n')
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
-		return false, nil, rec, err
-	}
-	rec.ScheduleFile = name
-	rec.ScheduleJSON = string(raw)
-
-	results, _, err := evaluateCurrent(cfg.root, []string{path})
-	if err != nil {
-		rec.Error = err.Error()
-		return false, nil, rec, err
-	}
-	if len(results) != 1 {
-		return false, nil, rec, fmt.Errorf("attack eval returned %d results", len(results))
-	}
-	r := results[0]
-	rec.SuiteTotal = 1
-	if r.Pass {
-		// Near miss: keep it out of the train suite, park it in nearmiss/.
-		nearDir := filepath.Join(filepath.Dir(cfg.suiteDir), "nearmiss")
-		_ = os.MkdirAll(nearDir, 0o755)
-		_ = os.Rename(path, filepath.Join(nearDir, name))
-		rec.Rejection = "no_violation"
-		rec.Detail = "schedule passed on current store"
-		return false, nil, rec, nil
-	}
-	rec.Violation = true
-	rec.Accepted = true
-	rec.Invariant = r.Invariant
-	rec.SuitePassed = 0
-	rec.Detail = fmt.Sprintf("%s op=%d trace_line=%d: %s", r.Invariant, r.Op, r.TraceLine, r.Detail)
-	return true, &r, rec, nil
-}
-
-func printAttackAttempt(rec attemptRecord) {
-	if rec.Error != "" {
-		fmt.Printf("[attack] %s model=%s ERROR: %s\n", rec.AttemptID, rec.ModelServed, rec.Error)
-		return
-	}
-	fmt.Printf("[attack] %s model=%s latency=%.1fs tokens=%d/%d\n",
-		rec.AttemptID, rec.ModelServed, float64(rec.LatencyMs)/1000, rec.PromptTokens, rec.CompTokens)
-	if rec.Hypothesis != "" {
-		fmt.Printf("         hypothesis: %s\n", truncate(rec.Hypothesis, 240))
-	}
-	if rec.Violation {
-		fmt.Printf("         schedule %s valid → VIOLATION %s → ADMITTED\n", rec.ScheduleFile, truncate(rec.Detail, 180))
-	} else if rec.Rejection != "" {
-		fmt.Printf("         rejected (%s): %s\n", rec.Rejection, truncate(rec.Detail, 180))
-	} else {
-		fmt.Printf("         schedule %s valid → no violation (near-miss)\n", rec.ScheduleFile)
-	}
-}
-
-func parseAttackProposal(content string) (attackProposal, error) {
-	text := strings.ReplaceAll(content, "\r\n", "\n")
-	start := strings.Index(text, "{")
-	end := strings.LastIndex(text, "}")
-	if start < 0 || end <= start {
-		return attackProposal{}, fmt.Errorf("no JSON object in response")
-	}
-	obj := text[start : end+1]
-	var prop attackProposal
-	if err := json.Unmarshal([]byte(obj), &prop); err != nil {
-		return attackProposal{}, fmt.Errorf("proposal JSON: %w", err)
-	}
-	if len(prop.Schedule) == 0 {
-		return attackProposal{}, fmt.Errorf("proposal has no schedule")
-	}
-	return prop, nil
+	fmt.Printf("\n[final] attempts: %s\n[final] cycles:   %s\n", filepath.Join(cfg.resultsDir, "attempts.jsonl"), filepath.Join(cfg.resultsDir, "cycles.jsonl"))
+	return nil
 }
 
 func suiteFiles(dir string) ([]string, error) {
@@ -471,13 +301,17 @@ func suiteFiles(dir string) ([]string, error) {
 	}
 	var out []string
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+		if e.IsDir() || !hasSuffix(e.Name(), ".json") {
 			continue
 		}
 		out = append(out, filepath.Join(dir, e.Name()))
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+func hasSuffix(s, suffix string) bool {
+	return len(s) >= len(suffix) && s[len(s)-len(suffix):] == suffix
 }
 
 func loadSuiteEntries(dir string) ([]suiteEntry, error) {
@@ -491,41 +325,32 @@ func loadSuiteEntries(dir string) ([]suiteEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, suiteEntry{Name: filepath.Base(p), Raw: strings.TrimSpace(string(raw))})
+		out = append(out, suiteEntry{Name: filepath.Base(p), Raw: trimSpace(string(raw))})
 	}
 	return out, nil
 }
 
-func groupFailures(results []scheduleResult) map[string][]scheduleResult {
-	out := map[string][]scheduleResult{}
+func trimSpace(s string) string {
+	for len(s) > 0 && (s[0] == ' ' || s[0] == '\n' || s[0] == '\t' || s[0] == '\r') {
+		s = s[1:]
+	}
+	for len(s) > 0 && (s[len(s)-1] == ' ' || s[len(s)-1] == '\n' || s[len(s)-1] == '\t' || s[len(s)-1] == '\r') {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+func failingResults(results []tools.ScheduleResult) []tools.ScheduleResult {
+	var out []tools.ScheduleResult
 	for _, r := range results {
-		if r.Pass {
-			continue
+		if !r.Pass {
+			out = append(out, r)
 		}
-		inv := r.Invariant
-		if inv == "" {
-			inv = "unknown"
-		}
-		out[inv] = append(out[inv], r)
 	}
 	return out
 }
 
-func pickClass(failures map[string][]scheduleResult) string {
-	for _, inv := range invariantOrder {
-		if len(failures[inv]) > 0 {
-			return inv
-		}
-	}
-	names := make([]string, 0, len(failures))
-	for k := range failures {
-		names = append(names, k)
-	}
-	sort.Strings(names)
-	return names[0]
-}
-
-func countPassed(results []scheduleResult) int {
+func countPassed(results []tools.ScheduleResult) int {
 	n := 0
 	for _, r := range results {
 		if r.Pass {
@@ -535,51 +360,10 @@ func countPassed(results []scheduleResult) int {
 	return n
 }
 
-func passingSet(results []scheduleResult) map[string]bool {
+func passingSet(results []tools.ScheduleResult) map[string]bool {
 	out := map[string]bool{}
 	for _, r := range results {
 		out[r.Schedule] = r.Pass
 	}
 	return out
-}
-
-func commitStore(root, attemptID, invariant string, passed, total int) (string, error) {
-	add := exec.Command("git", "-C", root, "add", "store")
-	if out, err := add.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("git add: %v: %s", err, strings.TrimSpace(string(out)))
-	}
-	msg := fmt.Sprintf("store: accept %s (%s) — suite %d/%d\n\nAccepted by the Kintsugi harness. Attempt log: agents/results/attempts.jsonl", attemptID, invariant, passed, total)
-	commit := exec.Command("git", "-C", root, "commit", "-m", msg)
-	if out, err := commit.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("git commit: %v: %s", err, strings.TrimSpace(string(out)))
-	}
-	rev := exec.Command("git", "-C", root, "rev-parse", "--short", "HEAD")
-	out, err := rev.Output()
-	if err != nil {
-		return "committed", nil
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-// changedFilesOf reconstructs changed file names from the raw patch text
-// for the one-line accepted summary.
-func changedFilesOf(rec attemptRecord) []string {
-	var files []string
-	seen := map[string]bool{}
-	for _, line := range strings.Split(rec.Patch, "\n") {
-		t := strings.TrimSpace(strings.Trim(line, "*"))
-		upper := strings.ToUpper(t)
-		if strings.HasPrefix(upper, "FILE:") || strings.HasPrefix(upper, "FILE :") {
-			f := strings.TrimSpace(t[len("FILE:"):])
-			f = strings.Trim(f, "`\"'")
-			if f != "" && !seen[f] {
-				seen[f] = true
-				files = append(files, f)
-			}
-		}
-	}
-	if len(files) == 0 {
-		return []string{"store/"}
-	}
-	return files
 }

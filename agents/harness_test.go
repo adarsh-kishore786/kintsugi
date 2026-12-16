@@ -1,0 +1,416 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/adarsh-kishore786/kintsugi/agents/tools"
+)
+
+func repoRootFromAgents(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func copyRec(t *testing.T, src, dst string) {
+	t.Helper()
+	info, err := os.Stat(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.IsDir() {
+		raw, err := os.ReadFile(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		copyRec(t, filepath.Join(src, e.Name()), filepath.Join(dst, e.Name()))
+	}
+}
+
+func runGitT(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// setupTempRepo creates a throwaway git repo containing the pieces the
+// harness needs (go.mod, sim, store, devcheck, eval, bounds, seed suite).
+func setupTempRepo(t *testing.T) string {
+	t.Helper()
+	srcRoot := repoRootFromAgents(t)
+	root := t.TempDir()
+	for _, rel := range []string{
+		"go.mod", "sim", "store", "cmd/kintsugi/commands/bounds",
+		"agents/devcheck", "agents/eval", "agents/suite/train",
+	} {
+		copyRec(t, filepath.Join(srcRoot, filepath.FromSlash(rel)), filepath.Join(root, filepath.FromSlash(rel)))
+	}
+	runGitT(t, root, "init", "-b", "main")
+	runGitT(t, root, "config", "user.email", "test@example.com")
+	runGitT(t, root, "config", "user.name", "Test")
+	runGitT(t, root, "add", "-A")
+	runGitT(t, root, "commit", "-m", "init")
+	return root
+}
+
+func fakeNexus(t *testing.T, handler func(req map[string]any) map[string]any) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req map[string]any
+		if err := json.Unmarshal(body, &req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		resp := handler(req)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func fakeToolCallResponse(name, args string) map[string]any {
+	return map[string]any{
+		"model": "fake-model-heal",
+		"choices": []any{map[string]any{
+			"finish_reason": "tool_calls",
+			"message": map[string]any{
+				"role":    "assistant",
+				"content": nil,
+				"tool_calls": []any{map[string]any{
+					"id":   "call_1",
+					"type": "function",
+					"function": map[string]any{
+						"name":      name,
+						"arguments": args,
+					},
+				}},
+			},
+		}},
+		"usage": map[string]any{"prompt_tokens": 11, "completion_tokens": 7, "cost": 0.0001},
+	}
+}
+
+func fakeContentResponse(model, content string) map[string]any {
+	return map[string]any{
+		"model": model,
+		"choices": []any{map[string]any{
+			"finish_reason": "stop",
+			"message":       map[string]any{"role": "assistant", "content": content},
+		}},
+		"usage": map[string]any{"prompt_tokens": 20, "completion_tokens": 30, "cost": 0.0002},
+	}
+}
+
+func sawToolMessage(req map[string]any) bool {
+	msgs, _ := req["messages"].([]any)
+	for _, m := range msgs {
+		mm, ok := m.(map[string]any)
+		if ok && mm["role"] == "tool" {
+			return true
+		}
+	}
+	return false
+}
+
+const testSharedMapPatch = `FILE: store/store.go
+<<<<<<< FULL
+package store
+
+// Node is one replica.
+type Node struct {
+	ID int
+}
+
+// Cluster is the replicated store.
+type Cluster struct {
+	Nodes []*Node
+	data  map[string]string
+}
+
+// New creates an n-node cluster.
+func New(n int) *Cluster {
+	if n < 1 {
+		n = 1
+	}
+	c := &Cluster{Nodes: make([]*Node, n), data: make(map[string]string)}
+	for i := range c.Nodes {
+		c.Nodes[i] = &Node{ID: i}
+	}
+	return c
+}
+>>>>>>> END
+FILE: store/api.go
+<<<<<<< FULL
+package store
+
+// Put stores key=value and reports whether the write was acknowledged.
+func (c *Cluster) Put(key, value string) bool {
+	if c.data == nil {
+		c.data = make(map[string]string)
+	}
+	c.data[key] = value
+	return true
+}
+
+// Get returns the value for key and whether it was found.
+func (c *Cluster) Get(key string) (string, bool) {
+	v, ok := c.data[key]
+	return v, ok
+}
+
+// Delete removes the key and reports whether the delete was acknowledged.
+func (c *Cluster) Delete(key string) bool {
+	delete(c.data, key)
+	return true
+}
+>>>>>>> END
+FILE: store/step.go
+<<<<<<< FULL
+package store
+
+// Step advances the store by one event and returns the effects it emitted.
+func (c *Cluster) Step(event Event) []Effect {
+	switch event.Kind {
+	case "put":
+		if c.Put(event.Key, event.Value) {
+			return []Effect{
+				{Kind: "accept", Node: event.Node, Op: event.Op},
+				{Kind: "ack", Node: event.Node, Op: event.Op},
+			}
+		}
+		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "refused"}}
+	case "get":
+		value, found := c.Get(event.Key)
+		return []Effect{{Kind: "read", Node: event.Node, Op: event.Op, Value: value, Found: found}}
+	case "delete":
+		if c.Delete(event.Key) {
+			return []Effect{
+				{Kind: "accept", Node: event.Node, Op: event.Op},
+				{Kind: "ack", Node: event.Node, Op: event.Op},
+			}
+		}
+		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "refused"}}
+	default:
+		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "unknown op"}}
+	}
+}
+>>>>>>> END
+`
+
+func TestBranchWorktreeFlow(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "f.txt"), []byte("main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitT(t, root, "init", "-b", "main")
+	runGitT(t, root, "config", "user.email", "test@example.com")
+	runGitT(t, root, "config", "user.name", "Test")
+	runGitT(t, root, "add", "-A")
+	runGitT(t, root, "commit", "-m", "init")
+
+	if b, g, err := latestGenBranch(root, "kintsugi/gen"); err != nil || b != "" || g != 0 {
+		t.Fatalf("latestGenBranch empty = (%q,%d,%v)", b, g, err)
+	}
+
+	bi, err := createCycleWorktree(root, "kintsugi/gen", "main", 1)
+	if err != nil {
+		t.Fatalf("create gen-001: %v", err)
+	}
+	if bi.Branch != "kintsugi/gen-001" {
+		t.Fatalf("branch = %q", bi.Branch)
+	}
+	if _, err := os.Stat(filepath.Join(bi.Worktree, "f.txt")); err != nil {
+		t.Fatalf("worktree missing file: %v", err)
+	}
+
+	// Commit a store change on the cycle branch.
+	if err := os.MkdirAll(filepath.Join(bi.Worktree, "store"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bi.Worktree, "store", "x.go"), []byte("package store\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sha, err := commitStore(bi, "heal-g1-m1", "liveness-floor", 3, 3)
+	if err != nil {
+		t.Fatalf("commitStore: %v", err)
+	}
+	if sha == "" {
+		t.Fatal("empty commit sha")
+	}
+
+	b, g, err := latestGenBranch(root, "kintsugi/gen")
+	if err != nil || b != "kintsugi/gen-001" || g != 1 {
+		t.Fatalf("latestGenBranch = (%q,%d,%v)", b, g, err)
+	}
+
+	// Failed cycle cleanup removes the worktree and the branch.
+	bi2, err := createCycleWorktree(root, "kintsugi/gen", "kintsugi/gen-001", 2)
+	if err != nil {
+		t.Fatalf("create gen-002: %v", err)
+	}
+	if err := cleanupFailedCycle(bi2); err != nil {
+		t.Fatalf("cleanupFailedCycle: %v", err)
+	}
+	if _, err := os.Stat(bi2.Worktree); !os.IsNotExist(err) {
+		t.Fatalf("worktree still exists after cleanup")
+	}
+	if b, g, _ := latestGenBranch(root, "kintsugi/gen"); b != "kintsugi/gen-001" || g != 1 {
+		t.Fatalf("latest branch after cleanup = (%q,%d)", b, g)
+	}
+}
+
+func TestRunCycleWithFakeNexus(t *testing.T) {
+	root := setupTempRepo(t)
+	srv := fakeNexus(t, func(req map[string]any) map[string]any {
+		if !sawToolMessage(req) {
+			return fakeToolCallResponse("replay", `{"schedule":"seed-001.json"}`)
+		}
+		return fakeContentResponse("fake-model-heal", testSharedMapPatch)
+	})
+	t.Setenv("NEXUS_BASE_URL", srv.URL)
+	t.Setenv("FIREWORKS_API_KEY", "test-key")
+
+	cfg := runConfig{
+		root:         root,
+		suiteDir:     filepath.Join(root, "agents", "suite", "train"),
+		resultsDir:   filepath.Join(root, "agents", "results"),
+		cycles:       1,
+		attack:       false,
+		attackFanout: 0,
+		maxPatches:   4,
+		maxToolCalls: 4,
+		maxTokens:    1000,
+		temperature:  -1,
+		branchPrefix: "kintsugi/gen",
+		baseBranch:   "main",
+	}
+	if err := runCycles(cfg); err != nil {
+		t.Fatalf("runCycles: %v", err)
+	}
+
+	// Branch created and worktree kept.
+	if b, g, _ := latestGenBranch(root, "kintsugi/gen"); b != "kintsugi/gen-001" || g != 1 {
+		t.Fatalf("latest branch = (%q,%d), want kintsugi/gen-001", b, g)
+	}
+	wtStore := filepath.Join(root, "agents", "workspaces", "gen-001", "store", "api.go")
+	raw, err := os.ReadFile(wtStore)
+	if err != nil {
+		t.Fatalf("worktree store: %v", err)
+	}
+	if !strings.Contains(string(raw), "c.data[key] = value") {
+		t.Fatalf("accepted patch not in worktree store:\n%s", raw)
+	}
+	// Main checkout store stays the stub floor.
+	mainStore, _ := os.ReadFile(filepath.Join(root, "store", "api.go"))
+	if !strings.Contains(string(mainStore), "return false") {
+		t.Fatalf("main store was modified: %s", mainStore)
+	}
+
+	// Cycle + attempt logs written.
+	cycleRaw, err := os.ReadFile(filepath.Join(cfg.resultsDir, "cycles.jsonl"))
+	if err != nil {
+		t.Fatalf("cycles.jsonl: %v", err)
+	}
+	var c cycleRecord
+	if err := json.Unmarshal([]byte(strings.TrimSpace(string(cycleRaw))), &c); err != nil {
+		t.Fatalf("cycle record: %v", err)
+	}
+	if !c.HealAccepted || c.PassedAfter != 3 || c.Cycle != 1 || c.Branch != "kintsugi/gen-001" {
+		t.Fatalf("unexpected cycle record: %+v", c)
+	}
+	attemptsRaw, err := os.ReadFile(filepath.Join(cfg.resultsDir, "attempts.jsonl"))
+	if err != nil {
+		t.Fatalf("attempts.jsonl: %v", err)
+	}
+	if !strings.Contains(string(attemptsRaw), `"kind":"tool"`) || !strings.Contains(string(attemptsRaw), `"accepted":true`) {
+		t.Fatalf("attempts log missing tool/accepted rows:\n%s", attemptsRaw)
+	}
+}
+
+func TestAttackFanoutWithFakeNexus(t *testing.T) {
+	root := setupTempRepo(t)
+	proposal := `{"hypothesis":"stub rejects every write","targeted_invariant":"liveness-floor","schedule":{"seed":7,"nodes":3,"events":[{"at":0,"op":{"id":1,"client":1,"kind":"put","key":"k1","value":"v1","to":0}},{"at":20,"op":{"id":2,"client":1,"kind":"get","key":"k1","to":0}}]}}`
+	srv := fakeNexus(t, func(req map[string]any) map[string]any {
+		return fakeContentResponse("fake-model-attack", proposal)
+	})
+	t.Setenv("NEXUS_BASE_URL", srv.URL)
+	t.Setenv("FIREWORKS_API_KEY", "test-key")
+	client, err := newNexusClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &tools.Placeholder{Root: root}
+	suiteDir := filepath.Join(root, "agents", "suite", "train")
+	resultsDir := filepath.Join(root, "agents", "results")
+	suiteEntries, err := loadSuiteEntries(suiteDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := runAttackFanout(context.Background(), attackConfig{
+		Tools:        tr,
+		Client:       client,
+		ResultsDir:   resultsDir,
+		SuiteDir:     suiteDir,
+		NearMissDir:  filepath.Join(root, "agents", "suite", "nearmiss"),
+		StoreDir:     filepath.Join(root, "store"),
+		Branch:       "kintsugi/gen-001",
+		Cycle:        1,
+		Fanout:       2,
+		MaxTokens:    1000,
+		Temperature:  -1,
+		SuiteEntries: suiteEntries,
+		Bounds:       tr.Bounds(),
+		NextSeq:      1,
+	})
+	if len(out.Admitted) != 2 {
+		t.Fatalf("admitted = %d, want 2; records=%+v", len(out.Admitted), out.Records)
+	}
+	if _, err := os.Stat(filepath.Join(suiteDir, "attack-001.json")); err != nil {
+		t.Fatalf("attack-001.json not admitted: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(suiteDir, "attack-002.json")); err != nil {
+		t.Fatalf("attack-002.json not admitted: %v", err)
+	}
+	for _, rec := range out.Records {
+		if rec.Kind != "attack" || !rec.Violation || !rec.Accepted {
+			t.Fatalf("unexpected attack record: %+v", rec)
+		}
+		if rec.Invariant != "liveness-floor" {
+			t.Fatalf("invariant = %q", rec.Invariant)
+		}
+	}
+}

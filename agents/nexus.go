@@ -13,8 +13,8 @@ import (
 )
 
 // nexusClient is a minimal OpenAI-compatible client for Fireworks Nexus.
-// Every patch attempt is one call with model id "auto"; the response's
-// "model" field names the model that actually served it, and we log it.
+// Every call uses model id "auto"; the response's "model" field names
+// the model that actually served it, and we log it.
 type nexusClient struct {
 	baseURL string
 	apiKey  string
@@ -22,12 +22,36 @@ type nexusClient struct {
 }
 
 type chatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string     `json:"role"`
+	Content    string     `json:"content,omitempty"`
+	ToolCalls  []toolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+	Name       string     `json:"name,omitempty"`
+}
+
+type toolCall struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+type toolDef struct {
+	Type     string          `json:"type"`
+	Function toolFunctionDef `json:"function"`
+}
+
+type toolFunctionDef struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Parameters  map[string]any `json:"parameters"`
 }
 
 type chatResult struct {
 	Content          string
+	ToolCalls        []toolCall
 	Model            string
 	PromptTokens     int
 	CompletionTokens int
@@ -86,6 +110,7 @@ type chatRequest struct {
 	Messages    []chatMessage `json:"messages"`
 	MaxTokens   int           `json:"max_tokens,omitempty"`
 	Temperature *float64      `json:"temperature,omitempty"`
+	Tools       []toolDef     `json:"tools,omitempty"`
 }
 
 type chatResponse struct {
@@ -93,8 +118,9 @@ type chatResponse struct {
 	Choices []struct {
 		FinishReason string `json:"finish_reason"`
 		Message      struct {
-			Content          *string `json:"content"`
-			ReasoningContent string  `json:"reasoning_content"`
+			Content          *string    `json:"content"`
+			ReasoningContent string     `json:"reasoning_content"`
+			ToolCalls        []toolCall `json:"tool_calls"`
 		} `json:"message"`
 	} `json:"choices"`
 	Usage struct {
@@ -107,10 +133,11 @@ type chatResponse struct {
 	} `json:"error"`
 }
 
-// Chat sends one completion request and returns the content plus
-// telemetry. modelRequested is "auto"; temperature < 0 means omit.
-func (c *nexusClient) Chat(ctx context.Context, messages []chatMessage, maxTokens int, temperature float64) (chatResult, error) {
-	req := chatRequest{Model: "auto", Messages: messages, MaxTokens: maxTokens}
+// Chat sends one completion request (optionally with tool definitions)
+// and returns content and/or tool calls plus telemetry. modelRequested
+// is "auto"; temperature < 0 means omit.
+func (c *nexusClient) Chat(ctx context.Context, messages []chatMessage, toolDefs []toolDef, maxTokens int, temperature float64) (chatResult, error) {
+	req := chatRequest{Model: "auto", Messages: messages, MaxTokens: maxTokens, Tools: toolDefs}
 	if temperature >= 0 {
 		t := temperature
 		req.Temperature = &t
@@ -157,7 +184,7 @@ func (c *nexusClient) Chat(ctx context.Context, messages []chatMessage, maxToken
 	if ch.Message.Content != nil {
 		content = *ch.Message.Content
 	}
-	if content == "" {
+	if content == "" && len(ch.Message.ToolCalls) == 0 {
 		if ch.FinishReason == "length" {
 			return chatResult{}, fmt.Errorf("nexus: empty content (finish_reason=length); raise max_tokens")
 		}
@@ -165,6 +192,7 @@ func (c *nexusClient) Chat(ctx context.Context, messages []chatMessage, maxToken
 	}
 	return chatResult{
 		Content:          content,
+		ToolCalls:        ch.Message.ToolCalls,
 		Model:            parsed.Model,
 		PromptTokens:     parsed.Usage.PromptTokens,
 		CompletionTokens: parsed.Usage.CompletionTokens,
