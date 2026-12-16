@@ -43,6 +43,19 @@ any other design that satisfies the invariants.
 | `durable-write` | node, sequence, epoch | a write became durable on a node (history-prefix-agreement, durable-write-survive-restart). |
 | `recover` | node, state | what a restarted node recovered with (durable-write-survive-restart). |
 
+## Simulator behavior visible to the store
+
+- A client operation addressed to a crashed node is rejected by the
+  simulator and never reaches `step`.
+- Crash itself is not delivered to the store. Restart is delivered as a
+  `restart` event; the store may emit `recover`.
+- Store `send` effects are scheduled on links. Partition/heal,
+  crash/restart, delay, drop, duplicate, and reorder can affect delivery.
+- Only messages that survive physics reach the store, as `deliver` events.
+- Message payloads are copied when emitted and when queued; later mutation
+  of a `Msg` map by the store cannot change already-recorded trace entries
+  or in-flight deliveries.
+
 The trace file format, replay rules and simulator-authored physics
 entries (`crash`, `restart`, `partition`, `heal`, `deliver`, `drop`,
 `delay`) are specified in the simulator's `contract.md`.

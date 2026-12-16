@@ -418,10 +418,17 @@ func appendSemanticEffects(at int64, effects []store.Effect, queue *semanticQueu
 	return trace
 }
 
+func semanticBaseLatency(from, to int) int64 {
+	l := makeSemanticLink(from, to)
+	if l.a == 1 && l.b == 2 {
+		return 3
+	}
+	return 2
+}
+
 func semanticDelay(from, to int, rng *rand.Rand) int64 {
-	const baseLatency int64 = 2
 	const maxJitter int64 = 1
-	return baseLatency + rng.Int63n(maxJitter+1)
+	return semanticBaseLatency(from, to) + rng.Int63n(maxJitter+1)
 }
 
 // checkSemantics verifies that the simulator's trace matches an independently

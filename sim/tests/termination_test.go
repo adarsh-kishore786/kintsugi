@@ -42,8 +42,8 @@ func TestRunTerminatesOnEndlessMessageLoop(t *testing.T) {
 		`{"at":0,"kind":"send","from":0,"to":1,"msg":{"type":"loop","op":1}}`,
 		`{"at":2,"kind":"deliver","from":0,"to":1}`,
 		`{"at":2,"kind":"send","from":1,"to":2,"msg":{"type":"loop","op":1}}`,
-		`{"at":5,"kind":"deliver","from":1,"to":2}`,
-		`{"at":5,"kind":"send","from":2,"to":0,"msg":{"type":"loop","op":1}}`,
+		`{"at":6,"kind":"deliver","from":1,"to":2}`,
+		`{"at":6,"kind":"send","from":2,"to":0,"msg":{"type":"loop","op":1}}`,
 		"",
 	}, "\n")
 	assertTraceJSONL(t, trace, want)

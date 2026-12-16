@@ -48,6 +48,40 @@ func TestDelayDifferentSeedsDiffer(t *testing.T) {
 	}
 }
 
+type linkLatencyStepper struct{}
+
+func (linkLatencyStepper) Step(ev store.Event) []store.Effect {
+	if ev.Kind == "put" {
+		return []store.Effect{{
+			Kind: "send",
+			From: ev.Node,
+			To:   2,
+			Msg:  map[string]any{"type": "link", "op": ev.Op},
+		}}
+	}
+	return nil
+}
+
+func TestPerLinkBaseLatency(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  1,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 1}},
+		},
+	}
+
+	trace := sim.NewWithStepper(schedule, linkLatencyStepper{}).Run()
+	checkSemantics(t, schedule, func() sim.Stepper { return linkLatencyStepper{} }, trace)
+
+	want := strings.Join([]string{
+		`{"at":0,"kind":"send","from":1,"to":2,"msg":{"type":"link","op":1}}`,
+		`{"at":3,"kind":"deliver","from":1,"to":2}`,
+		"",
+	}, "\n")
+	assertTraceJSONL(t, trace, want)
+}
+
 func TestNewDefaultsToAtLeastOneNode(t *testing.T) {
 	s := sim.New(sim.Schedule{Nodes: 0})
 	if len(s.Cluster.Nodes) != 1 {

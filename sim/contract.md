@@ -50,8 +50,20 @@ and fields are listed in the store's `contract.md`.
 The author split is a security boundary: a store that could emit
 physics entries could forge evidence.
 
-`reorder` is observable through the changed order of `deliver` entries; it
-does not add its own trace kind.
+### Fault semantics
+
+All faults take effect at their scheduled tick. `delay`, `drop`, `duplicate`,
+and `reorder` operate on messages already in flight on the undirected link
+between `a` and `b`:
+
+- `delay` shifts those deliveries later by `ticks` and emits a `delay` entry per affected message.
+- `drop` removes them and emits a `drop` entry per affected message.
+- `duplicate` enqueues an extra copy of each affected delivery; the duplicate is visible as a repeated `deliver`.
+- `reorder` reverses the arrival order of affected deliveries; it is visible through the changed order of `deliver` entries and has no separate trace kind.
+
+Message latency is deterministic from the link and schedule seed: a per-link
+base latency plus seeded integer jitter. A run processes at most
+`MaxProcessedEvents` (10,000) events.
 
 
 What this trace is: the naive store (acks before quorum) — note the
