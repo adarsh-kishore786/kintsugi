@@ -502,6 +502,40 @@ func TestLivenessFloorAcceptsAckedTrace(t *testing.T) {
 	}
 }
 
+// Invariant 3 is "at most one leader per term", so zero leaders is legal.
+// A leaderless store can still pass every safety invariant and the liveness
+// floor as long as it acknowledges writes and serves consistent reads.
+func TestLeaderlessTracePassesAllInvariants(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  3,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+			{At: 2, Op: &sim.Op{ID: 2, Client: 1, Kind: "get", Key: "alpha", To: 1}},
+		},
+	}
+	trace := sim.Trace{
+		{At: 0, Kind: "accept", Node: intPtr(0), Op: intPtr(1)},
+		{At: 0, Kind: "ack", Node: intPtr(0), Op: intPtr(1)},
+		{At: 2, Kind: "read", Node: intPtr(1), Op: intPtr(2), Value: stringPtr("2"), Found: boolPtr(true)},
+	}
+
+	for _, e := range trace {
+		if e.Kind == "claim-leader" {
+			t.Fatalf("trace is supposed to be leaderless, found claim-leader: %+v", e)
+		}
+	}
+	if got := checkOneLeaderPerTerm(trace); len(got) != 0 {
+		t.Fatalf("one-leader-per-term rejected a leaderless trace: %v", got)
+	}
+	if got := safetyViolations(schedule, trace); len(got) != 0 {
+		t.Fatalf("leaderless trace violated a safety invariant: %v", got)
+	}
+	if got := livenessViolations(schedule, trace); len(got) != 0 {
+		t.Fatalf("leaderless trace violated the liveness floor: %v", got)
+	}
+}
+
 func TestSafetyCheckersCatchBrokenTraces(t *testing.T) {
 	t.Run("lost acknowledged write", func(t *testing.T) {
 		schedule := sim.Schedule{

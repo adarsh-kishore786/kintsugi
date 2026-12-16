@@ -24,7 +24,7 @@ that has seen the future cannot be sent back to the past.
 Trace requires: op + client on reads; values on reads.
 
 ### 3. `one-leader-per-term`
-At most one node may emit a leadership claim for any given term number.
+At most one node may emit a leadership claim for any given term number. (can be zero also for a leaderless DB)
 Two claims for the same term is split brain. A stale leader of an OLD
 term acting while a newer term exists elsewhere is legal and is NOT a
 violation of this invariant — it is policed by invariant 1, via lost
