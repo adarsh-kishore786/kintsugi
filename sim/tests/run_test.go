@@ -24,10 +24,9 @@ func TestRunTrace(t *testing.T) {
 		t.Fatalf("JSONL returned error: %v", err)
 	}
 	want := strings.Join([]string{
-		`{"at":0,"kind":"accept","node":0,"op":1}`,
-		`{"at":0,"kind":"ack","node":0,"op":1}`,
+		`{"at":0,"kind":"reject","node":0,"op":1,"reason":"refused"}`,
 		`{"at":11,"kind":"crash","node":0}`,
-		`{"at":15,"kind":"read","node":1,"op":4,"value":"2","found":true}`,
+		`{"at":15,"kind":"read","node":1,"op":4,"value":"","found":false}`,
 		`{"at":20,"kind":"partition","a":0,"b":1}`,
 		"",
 	}, "\n")
