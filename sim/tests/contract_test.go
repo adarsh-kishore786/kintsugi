@@ -26,8 +26,8 @@ func newContractStore(n int) *contractStore {
 }
 
 func (c *contractStore) Step(ev store.Event) []store.Effect {
-	switch ev.Kind {
-	case "put":
+	switch ev := ev.(type) {
+	case store.PutEvent:
 		node := ev.Node
 		c.nodes[node][ev.Key] = ev.Value
 
@@ -38,10 +38,9 @@ func (c *contractStore) Step(ev store.Event) []store.Effect {
 			}
 		}
 
-		effects := []store.Effect{{Kind: "accept", Node: node, Op: ev.Op}}
+		effects := []store.Effect{store.Accept{Node: node, Op: ev.Op}}
 		for _, peer := range peers {
-			effects = append(effects, store.Effect{
-				Kind: "send",
+			effects = append(effects, store.Send{
 				From: node,
 				To:   peer,
 				Msg: map[string]any{
@@ -52,46 +51,37 @@ func (c *contractStore) Step(ev store.Event) []store.Effect {
 				},
 			})
 		}
-		effects = append(effects, store.Effect{Kind: "ack", Node: node, Op: ev.Op})
+		effects = append(effects, store.Ack{Node: node, Op: ev.Op})
 		return effects
 
-	case "get":
+	case store.GetEvent:
 		value, found := c.nodes[ev.Node][ev.Key]
-		return []store.Effect{{
-			Kind:  "read",
+		return []store.Effect{store.Read{
 			Node:  ev.Node,
 			Op:    ev.Op,
 			Value: value,
 			Found: found,
 		}}
 
-	case "delete":
+	case store.DeleteEvent:
 		delete(c.nodes[ev.Node], ev.Key)
 		return []store.Effect{
-			{Kind: "accept", Node: ev.Node, Op: ev.Op},
-			{Kind: "ack", Node: ev.Node, Op: ev.Op},
+			store.Accept{Node: ev.Node, Op: ev.Op},
+			store.Ack{Node: ev.Node, Op: ev.Op},
 		}
 
-	case "deliver":
+	case store.DeliverEvent:
 		key, _ := ev.Msg["key"].(string)
 		value, _ := ev.Msg["value"].(string)
 		c.nodes[ev.To][key] = value
 
-		op := 0
-		switch v := ev.Msg["op"].(type) {
-		case int:
-			op = v
-		case float64:
-			op = int(v)
-		}
+		return []store.Effect{store.Confirm{From: ev.To, To: ev.From, Op: ev.Op}}
 
-		return []store.Effect{{Kind: "confirm", From: ev.To, To: ev.From, Op: op}}
-
-	case "restart":
-		return []store.Effect{{Kind: "recover", Node: ev.Node, State: map[string]any{"entries": []any{}}}}
+	case store.RestartEvent:
+		return []store.Effect{store.Recover{Node: ev.Node, State: map[string]any{"entries": []any{}}}}
 
 	default:
-		return []store.Effect{{Kind: "reject", Node: ev.Node, Op: ev.Op, Reason: "unknown op"}}
+		return nil
 	}
 }
 

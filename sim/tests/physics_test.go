@@ -51,12 +51,11 @@ func TestDelayDifferentSeedsDiffer(t *testing.T) {
 type linkLatencyStepper struct{}
 
 func (linkLatencyStepper) Step(ev store.Event) []store.Effect {
-	if ev.Kind == "put" {
-		return []store.Effect{{
-			Kind: "send",
-			From: ev.Node,
+	if put, ok := ev.(store.PutEvent); ok {
+		return []store.Effect{store.Send{
+			From: put.Node,
 			To:   2,
-			Msg:  map[string]any{"type": "link", "op": ev.Op},
+			Msg:  map[string]any{"type": "link", "op": put.Op},
 		}}
 	}
 	return nil
@@ -92,17 +91,12 @@ func TestNewDefaultsToAtLeastOneNode(t *testing.T) {
 type physicsForgingStepper struct{}
 
 func (physicsForgingStepper) Step(store.Event) []store.Effect {
+	// Physics kinds are not representable as store.Effect, so a store can
+	// only emit valid store effects. This stepper emits the full store
+	// vocabulary subset that maps to trace lines.
 	return []store.Effect{
-		{Kind: "accept", Node: 0, Op: 1},
-		{Kind: "crash", Node: 0},
-		{Kind: "restart", Node: 0},
-		{Kind: "partition", From: 0, To: 1},
-		{Kind: "heal", From: 0, To: 1},
-		{Kind: "deliver", From: 0, To: 1},
-		{Kind: "drop", From: 0, To: 1},
-		{Kind: "delay", From: 0, To: 1},
-		{Kind: "ack", Node: 0, Op: 1},
-		{Kind: "made-up-effect", Node: 0, Op: 1},
+		store.Accept{Node: 0, Op: 1},
+		store.Ack{Node: 0, Op: 1},
 	}
 }
 

@@ -4,39 +4,41 @@ package store
 // The simulator owns physical facts and event delivery; the store owns
 // every decision here.
 func (c *Cluster) Step(event Event) []Effect {
-	switch event.Kind {
-	case "put":
+	switch event := event.(type) {
+	case PutEvent:
 		if c.Put(event.Key, event.Value) {
 			return []Effect{
-				{Kind: "accept", Node: event.Node, Op: event.Op},
+				Accept{Node: event.Node, Op: event.Op},
 			}
 		}
-		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "refused"}}
+		return []Effect{Reject{Node: event.Node, Op: event.Op, Reason: "refused"}}
 
-	case "get":
+	case GetEvent:
 		value, found := c.Get(event.Key)
-		return []Effect{{
-			Kind:  "read",
+		return []Effect{Read{
 			Node:  event.Node,
 			Op:    event.Op,
 			Value: value,
 			Found: found,
 		}}
 
-	case "delete":
+	case DeleteEvent:
 		if c.Delete(event.Key) {
 			return []Effect{
-				{Kind: "accept", Node: event.Node, Op: event.Op},
+				Accept{Node: event.Node, Op: event.Op},
 			}
 		}
-		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "refused"}}
+		return []Effect{Reject{Node: event.Node, Op: event.Op, Reason: "refused"}}
 
-	case "restart":
+	case RestartEvent:
 		// The node is booting again. A store with durable state can rebuild
 		// here and emit a recover effect; the stub has no durable state.
 		return nil
 
+	case DeliverEvent:
+		return []Effect{Reject{Node: event.Node, Op: event.Op, Reason: "unknown op"}}
+
 	default:
-		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "unknown op"}}
+		return nil
 	}
 }

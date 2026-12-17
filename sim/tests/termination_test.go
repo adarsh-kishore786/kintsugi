@@ -14,12 +14,24 @@ type infiniteStepper struct {
 
 func (i *infiniteStepper) Step(ev store.Event) []store.Effect {
 	i.calls++
-	to := (ev.Node + 1) % 3
-	return []store.Effect{{
-		Kind: "send",
-		From: ev.Node,
+	node, op := 0, 0
+	switch ev := ev.(type) {
+	case store.PutEvent:
+		node, op = ev.Node, ev.Op
+	case store.GetEvent:
+		node, op = ev.Node, ev.Op
+	case store.DeleteEvent:
+		node, op = ev.Node, ev.Op
+	case store.DeliverEvent:
+		node, op = ev.Node, ev.Op
+	case store.RestartEvent:
+		node = ev.Node
+	}
+	to := (node + 1) % 3
+	return []store.Effect{store.Send{
+		From: node,
 		To:   to,
-		Msg:  map[string]any{"type": "loop", "op": ev.Op},
+		Msg:  map[string]any{"type": "loop", "op": op},
 	}}
 }
 

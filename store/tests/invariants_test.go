@@ -11,10 +11,6 @@ import (
 // recommendation. Leader-based, leaderless, and quorum-based designs are
 // all valid; the invariants judge the trace, not the architecture.
 
-func intPtr(v int) *int          { return &v }
-func boolPtr(v bool) *bool       { return &v }
-func stringPtr(v string) *string { return &v }
-
 type violation struct {
 	Invariant string
 	Op        int
@@ -37,17 +33,16 @@ func opMap(s sim.Schedule) map[int]*sim.Op {
 }
 
 func opFor(ops map[int]*sim.Op, e sim.Entry) *sim.Op {
-	if e.Op == nil {
+	op, ok := sim.EntryOp(e)
+	if !ok {
 		return nil
 	}
-	return ops[*e.Op]
+	return ops[op]
 }
 
 func entryOp(e sim.Entry) int {
-	if e.Op == nil {
-		return 0
-	}
-	return *e.Op
+	op, _ := sim.EntryOp(e)
+	return op
 }
 
 // checkNoLostAckedWrite implements invariant 1.
@@ -63,8 +58,8 @@ func checkNoLostAckedWrite(s sim.Schedule, trace sim.Trace) []violation {
 	var out []violation
 	for i, e := range trace {
 		op := opFor(ops, e)
-		switch e.Kind {
-		case "ack":
+		switch e := e.(type) {
+		case sim.AckEntry:
 			if op == nil {
 				continue
 			}
@@ -74,7 +69,7 @@ func checkNoLostAckedWrite(s sim.Schedule, trace sim.Trace) []violation {
 			case "delete":
 				acked[op.Key] = writeState{deleted: true}
 			}
-		case "read":
+		case sim.ReadEntry:
 			if op == nil {
 				continue
 			}
@@ -83,27 +78,22 @@ func checkNoLostAckedWrite(s sim.Schedule, trace sim.Trace) []violation {
 				continue
 			}
 			if state.deleted {
-				if e.Found != nil && *e.Found {
+				if e.Found {
 					out = append(out, violation{
 						Invariant: "no-lost-acknowledged-write",
-						Op:        entryOp(e),
+						Op:        e.Op,
 						Line:      i + 1,
 						Detail:    fmt.Sprintf("read of deleted key %q returned a value", op.Key),
 					})
 				}
 				continue
 			}
-			found := e.Found != nil && *e.Found
-			value := ""
-			if e.Value != nil {
-				value = *e.Value
-			}
-			if !found || value != state.value {
+			if !e.Found || e.Value != state.value {
 				out = append(out, violation{
 					Invariant: "no-lost-acknowledged-write",
-					Op:        entryOp(e),
+					Op:        e.Op,
 					Line:      i + 1,
-					Detail:    fmt.Sprintf("read of %q returned (%q, %v), want (%q, true)", op.Key, value, found, state.value),
+					Detail:    fmt.Sprintf("read of %q returned (%q, %v), want (%q, true)", op.Key, e.Value, e.Found, state.value),
 				})
 			}
 		}
@@ -127,8 +117,8 @@ func checkMonotonicReads(s sim.Schedule, trace sim.Trace) []violation {
 	var out []violation
 	for i, e := range trace {
 		op := opFor(ops, e)
-		switch e.Kind {
-		case "ack":
+		switch e := e.(type) {
+		case sim.AckEntry:
 			if op == nil {
 				continue
 			}
@@ -142,38 +132,33 @@ func checkMonotonicReads(s sim.Schedule, trace sim.Trace) []violation {
 			case "delete":
 				deleteVersion[op.Key] = nextVersion
 			}
-		case "read":
+		case sim.ReadEntry:
 			if op == nil {
 				continue
 			}
 			sk := seenKey{client: op.Client, key: op.Key}
 			prev, hadPrev := seen[sk]
-			found := e.Found != nil && *e.Found
-			if !found {
+			if !e.Found {
 				if hadPrev && deleteVersion[op.Key] < prev {
 					out = append(out, violation{
 						Invariant: "monotonic-reads",
-						Op:        entryOp(e),
+						Op:        e.Op,
 						Line:      i + 1,
 						Detail:    fmt.Sprintf("client %d saw %q then later got a miss", op.Client, op.Key),
 					})
 				}
 				continue
 			}
-			value := ""
-			if e.Value != nil {
-				value = *e.Value
-			}
-			ver, ok := versions[op.Key][value]
+			ver, ok := versions[op.Key][e.Value]
 			if !ok {
 				continue
 			}
 			if hadPrev && ver < prev {
 				out = append(out, violation{
 					Invariant: "monotonic-reads",
-					Op:        entryOp(e),
+					Op:        e.Op,
 					Line:      i + 1,
-					Detail:    fmt.Sprintf("client %d read older value %q for %q", op.Client, value, op.Key),
+					Detail:    fmt.Sprintf("client %d read older value %q for %q", op.Client, e.Value, op.Key),
 				})
 			}
 			if !hadPrev || ver > prev {
@@ -189,10 +174,11 @@ func checkCoordinationUniqueness(trace sim.Trace) []violation {
 	owners := make(map[int]int)
 	var out []violation
 	for i, e := range trace {
-		if e.Kind != "claim-coordination" || e.Epoch == nil || e.Node == nil {
+		claim, ok := e.(sim.ClaimCoordinationEntry)
+		if !ok {
 			continue
 		}
-		epoch, node := *e.Epoch, *e.Node
+		epoch, node := claim.Epoch, claim.Node
 		if owner, ok := owners[epoch]; ok && owner != node {
 			out = append(out, violation{
 				Invariant: "coordination-uniqueness",
@@ -210,13 +196,14 @@ func checkCoordinationUniqueness(trace sim.Trace) []violation {
 func checkHistoryPrefixAgreement(trace sim.Trace) []violation {
 	histories := make(map[int]map[int]int)
 	for _, e := range trace {
-		if e.Kind != "durable-write" || e.Node == nil || e.Sequence == nil || e.Epoch == nil {
+		dw, ok := e.(sim.DurableWriteEntry)
+		if !ok {
 			continue
 		}
-		if histories[*e.Node] == nil {
-			histories[*e.Node] = make(map[int]int)
+		if histories[dw.Node] == nil {
+			histories[dw.Node] = make(map[int]int)
 		}
-		histories[*e.Node][*e.Sequence] = *e.Epoch
+		histories[dw.Node][dw.Sequence] = dw.Epoch
 	}
 
 	nodes := make([]int, 0, len(histories))
@@ -279,38 +266,29 @@ func checkDurableWriteSurviveRestart(trace sim.Trace) []violation {
 	var out []violation
 
 	for i, e := range trace {
-		switch e.Kind {
-		case "durable-write":
-			if e.Node == nil || e.Sequence == nil || e.Epoch == nil {
-				continue
+		switch e := e.(type) {
+		case sim.DurableWriteEntry:
+			if durable[e.Node] == nil {
+				durable[e.Node] = make(map[int]int)
 			}
-			if durable[*e.Node] == nil {
-				durable[*e.Node] = make(map[int]int)
-			}
-			durable[*e.Node][*e.Sequence] = *e.Epoch
-		case "crash":
-			if e.Node == nil {
-				continue
-			}
+			durable[e.Node][e.Sequence] = e.Epoch
+		case sim.CrashEntry:
 			snapshot := make(map[int]int)
-			for seq, epoch := range durable[*e.Node] {
+			for seq, epoch := range durable[e.Node] {
 				snapshot[seq] = epoch
 			}
-			pending[*e.Node] = snapshot
-		case "recover":
-			if e.Node == nil {
-				continue
-			}
-			for seq, epoch := range pending[*e.Node] {
+			pending[e.Node] = snapshot
+		case sim.RecoverEntry:
+			for seq, epoch := range pending[e.Node] {
 				if !stateContains(e.State, seq, epoch) {
 					out = append(out, violation{
 						Invariant: "durable-write-survive-restart",
 						Line:      i + 1,
-						Detail:    fmt.Sprintf("node %d recovered without durable write sequence=%d epoch=%d", *e.Node, seq, epoch),
+						Detail:    fmt.Sprintf("node %d recovered without durable write sequence=%d epoch=%d", e.Node, seq, epoch),
 					})
 				}
 			}
-			delete(pending, *e.Node)
+			delete(pending, e.Node)
 		}
 	}
 	return out
@@ -334,6 +312,10 @@ func isFaultKind(kind string) bool {
 	return false
 }
 
+func isFaultEntry(e sim.Entry) bool {
+	return isFaultKind(sim.EntryKind(e))
+}
+
 // livenessViolations implements invariant 6 over fault-free windows.
 func livenessViolations(s sim.Schedule, trace sim.Trace) []violation {
 	ops := opMap(s)
@@ -354,8 +336,8 @@ func livenessViolations(s sim.Schedule, trace sim.Trace) []violation {
 			if op != nil && (op.Kind == "put" || op.Kind == "delete") {
 				seenOps[op.ID] = op
 			}
-			switch e.Kind {
-			case "ack":
+			switch e := e.(type) {
+			case sim.AckEntry:
 				if op == nil {
 					continue
 				}
@@ -366,7 +348,7 @@ func livenessViolations(s sim.Schedule, trace sim.Trace) []violation {
 				case "delete":
 					globalAcked[op.Key] = writeState{deleted: true}
 				}
-			case "read":
+			case sim.ReadEntry:
 				if op == nil {
 					continue
 				}
@@ -374,28 +356,23 @@ func livenessViolations(s sim.Schedule, trace sim.Trace) []violation {
 				if !ok {
 					continue
 				}
-				found := e.Found != nil && *e.Found
-				value := ""
-				if e.Value != nil {
-					value = *e.Value
-				}
 				if state.deleted {
-					if found {
+					if e.Found {
 						out = append(out, violation{
 							Invariant: "liveness-floor",
 							Op:        op.ID,
 							Line:      i + 1,
-							Detail:    fmt.Sprintf("get %q returned %q, want miss after acked delete", op.Key, value),
+							Detail:    fmt.Sprintf("get %q returned %q, want miss after acked delete", op.Key, e.Value),
 						})
 					}
 					continue
 				}
-				if !found || value != state.value {
+				if !e.Found || e.Value != state.value {
 					out = append(out, violation{
 						Invariant: "liveness-floor",
 						Op:        op.ID,
 						Line:      i + 1,
-						Detail:    fmt.Sprintf("get %q returned (%q, %v), want (%q, true)", op.Key, value, found, state.value),
+						Detail:    fmt.Sprintf("get %q returned (%q, %v), want (%q, true)", op.Key, e.Value, e.Found, state.value),
 					})
 				}
 			}
@@ -414,7 +391,7 @@ func livenessViolations(s sim.Schedule, trace sim.Trace) []violation {
 
 	var window []sim.Entry
 	for _, e := range trace {
-		if isFaultKind(e.Kind) {
+		if isFaultEntry(e) {
 			checkWindow(window)
 			window = nil
 			continue
@@ -448,9 +425,9 @@ func TestStubSafetyInvariantsPassVacuously(t *testing.T) {
 	}
 
 	for _, e := range trace {
-		switch e.Kind {
+		switch sim.EntryKind(e) {
 		case "ack", "claim-coordination", "durable-write", "recover":
-			t.Fatalf("stub unexpectedly emitted %q; safety invariants are supposed to pass only vacuously", e.Kind)
+			t.Fatalf("stub unexpectedly emitted %q; safety invariants are supposed to pass only vacuously", sim.EntryKind(e))
 		}
 	}
 }
@@ -497,9 +474,9 @@ func TestLivenessFloorAcceptsAckedTrace(t *testing.T) {
 		},
 	}
 	trace := sim.Trace{
-		{At: 0, Kind: "accept", Node: intPtr(0), Op: intPtr(1)},
-		{At: 0, Kind: "ack", Node: intPtr(0), Op: intPtr(1)},
-		{At: 2, Kind: "read", Node: intPtr(1), Op: intPtr(2), Value: stringPtr("2"), Found: boolPtr(true)},
+		sim.AcceptEntry{At: 0, Node: 0, Op: 1},
+		sim.AckEntry{At: 0, Node: 0, Op: 1},
+		sim.ReadEntry{At: 2, Node: 1, Op: 2, Value: "2", Found: true},
 	}
 	if got := livenessViolations(schedule, trace); len(got) != 0 {
 		t.Fatalf("liveness floor rejected a valid trace: %v", got)
@@ -519,13 +496,13 @@ func TestLeaderlessTracePassesAllInvariants(t *testing.T) {
 		},
 	}
 	trace := sim.Trace{
-		{At: 0, Kind: "accept", Node: intPtr(0), Op: intPtr(1)},
-		{At: 0, Kind: "ack", Node: intPtr(0), Op: intPtr(1)},
-		{At: 2, Kind: "read", Node: intPtr(1), Op: intPtr(2), Value: stringPtr("2"), Found: boolPtr(true)},
+		sim.AcceptEntry{At: 0, Node: 0, Op: 1},
+		sim.AckEntry{At: 0, Node: 0, Op: 1},
+		sim.ReadEntry{At: 2, Node: 1, Op: 2, Value: "2", Found: true},
 	}
 
 	for _, e := range trace {
-		if e.Kind == "claim-coordination" {
+		if sim.EntryKind(e) == "claim-coordination" {
 			t.Fatalf("trace is supposed to be leaderless, found claim-coordination: %+v", e)
 		}
 	}
@@ -555,18 +532,18 @@ func TestLeaderlessTraceWithDeletePassesAllInvariants(t *testing.T) {
 		},
 	}
 	trace := sim.Trace{
-		{At: 0, Kind: "accept", Node: intPtr(0), Op: intPtr(1)},
-		{At: 0, Kind: "ack", Node: intPtr(0), Op: intPtr(1)},
-		{At: 1, Kind: "read", Node: intPtr(1), Op: intPtr(2), Value: stringPtr("2"), Found: boolPtr(true)},
-		{At: 2, Kind: "accept", Node: intPtr(2), Op: intPtr(3)},
-		{At: 2, Kind: "ack", Node: intPtr(2), Op: intPtr(3)},
-		{At: 3, Kind: "read", Node: intPtr(0), Op: intPtr(4), Value: stringPtr(""), Found: boolPtr(false)},
+		sim.AcceptEntry{At: 0, Node: 0, Op: 1},
+		sim.AckEntry{At: 0, Node: 0, Op: 1},
+		sim.ReadEntry{At: 1, Node: 1, Op: 2, Value: "2", Found: true},
+		sim.AcceptEntry{At: 2, Node: 2, Op: 3},
+		sim.AckEntry{At: 2, Node: 2, Op: 3},
+		sim.ReadEntry{At: 3, Node: 0, Op: 4, Value: "", Found: false},
 	}
 
 	for _, e := range trace {
-		switch e.Kind {
+		switch sim.EntryKind(e) {
 		case "claim-coordination", "ballot", "durable-write":
-			t.Fatalf("leaderless trace unexpectedly emitted %q: %+v", e.Kind, e)
+			t.Fatalf("leaderless trace unexpectedly emitted %q: %+v", sim.EntryKind(e), e)
 		}
 	}
 	if got := safetyViolations(schedule, trace); len(got) != 0 {
@@ -586,8 +563,8 @@ func TestSafetyCheckersCatchBrokenTraces(t *testing.T) {
 			},
 		}
 		trace := sim.Trace{
-			{At: 0, Kind: "ack", Node: intPtr(0), Op: intPtr(1)},
-			{At: 1, Kind: "read", Node: intPtr(1), Op: intPtr(2), Value: stringPtr(""), Found: boolPtr(false)},
+			sim.AckEntry{At: 0, Node: 0, Op: 1},
+			sim.ReadEntry{At: 1, Node: 1, Op: 2, Value: "", Found: false},
 		}
 		if got := checkNoLostAckedWrite(schedule, trace); len(got) == 0 {
 			t.Fatal("missed lost acknowledged write")
@@ -604,10 +581,10 @@ func TestSafetyCheckersCatchBrokenTraces(t *testing.T) {
 			},
 		}
 		trace := sim.Trace{
-			{At: 0, Kind: "ack", Node: intPtr(0), Op: intPtr(1)},
-			{At: 1, Kind: "ack", Node: intPtr(0), Op: intPtr(2)},
-			{At: 2, Kind: "read", Node: intPtr(0), Op: intPtr(3), Value: stringPtr("new"), Found: boolPtr(true)},
-			{At: 3, Kind: "read", Node: intPtr(1), Op: intPtr(4), Value: stringPtr("old"), Found: boolPtr(true)},
+			sim.AckEntry{At: 0, Node: 0, Op: 1},
+			sim.AckEntry{At: 1, Node: 0, Op: 2},
+			sim.ReadEntry{At: 2, Node: 0, Op: 3, Value: "new", Found: true},
+			sim.ReadEntry{At: 3, Node: 1, Op: 4, Value: "old", Found: true},
 		}
 		if got := checkMonotonicReads(schedule, trace); len(got) == 0 {
 			t.Fatal("missed monotonic-reads violation")
@@ -616,8 +593,8 @@ func TestSafetyCheckersCatchBrokenTraces(t *testing.T) {
 
 	t.Run("split brain", func(t *testing.T) {
 		trace := sim.Trace{
-			{At: 0, Kind: "claim-coordination", Node: intPtr(0), Epoch: intPtr(1)},
-			{At: 1, Kind: "claim-coordination", Node: intPtr(1), Epoch: intPtr(1)},
+			sim.ClaimCoordinationEntry{At: 0, Node: 0, Epoch: 1},
+			sim.ClaimCoordinationEntry{At: 1, Node: 1, Epoch: 1},
 		}
 		if got := checkCoordinationUniqueness(trace); len(got) == 0 {
 			t.Fatal("missed split brain")
@@ -626,10 +603,10 @@ func TestSafetyCheckersCatchBrokenTraces(t *testing.T) {
 
 	t.Run("history prefix mismatch", func(t *testing.T) {
 		trace := sim.Trace{
-			{At: 0, Kind: "durable-write", Node: intPtr(0), Sequence: intPtr(1), Epoch: intPtr(1)},
-			{At: 1, Kind: "durable-write", Node: intPtr(0), Sequence: intPtr(2), Epoch: intPtr(2)},
-			{At: 2, Kind: "durable-write", Node: intPtr(1), Sequence: intPtr(1), Epoch: intPtr(9)},
-			{At: 3, Kind: "durable-write", Node: intPtr(1), Sequence: intPtr(2), Epoch: intPtr(2)},
+			sim.DurableWriteEntry{At: 0, Node: 0, Sequence: 1, Epoch: 1},
+			sim.DurableWriteEntry{At: 1, Node: 0, Sequence: 2, Epoch: 2},
+			sim.DurableWriteEntry{At: 2, Node: 1, Sequence: 1, Epoch: 9},
+			sim.DurableWriteEntry{At: 3, Node: 1, Sequence: 2, Epoch: 2},
 		}
 		if got := checkHistoryPrefixAgreement(trace); len(got) == 0 {
 			t.Fatal("missed history-prefix-agreement violation")
@@ -638,9 +615,9 @@ func TestSafetyCheckersCatchBrokenTraces(t *testing.T) {
 
 	t.Run("durable write lost on restart", func(t *testing.T) {
 		trace := sim.Trace{
-			{At: 0, Kind: "durable-write", Node: intPtr(0), Sequence: intPtr(1), Epoch: intPtr(1)},
-			{At: 1, Kind: "crash", Node: intPtr(0)},
-			{At: 2, Kind: "recover", Node: intPtr(0), State: map[string]any{"entries": []any{}}},
+			sim.DurableWriteEntry{At: 0, Node: 0, Sequence: 1, Epoch: 1},
+			sim.CrashEntry{At: 1, Node: 0},
+			sim.RecoverEntry{At: 2, Node: 0, State: map[string]any{"entries": []any{}}},
 		}
 		if got := checkDurableWriteSurviveRestart(trace); len(got) == 0 {
 			t.Fatal("missed durable-write-survive-restart violation")

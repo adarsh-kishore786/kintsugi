@@ -9,20 +9,18 @@ import (
 
 func TestTracePreservesZeroIdentityFields(t *testing.T) {
 	trace := sim.Trace{
-		{
+		sim.SendEntry{
 			At:   0,
-			Kind: "send",
-			From: intPtr(0),
-			To:   intPtr(0),
+			From: 0,
+			To:   0,
 			Msg:  map[string]any{"type": "replicate", "op": 0},
 		},
-		{
+		sim.ReadEntry{
 			At:    1,
-			Kind:  "read",
-			Node:  intPtr(0),
-			Op:    intPtr(0),
-			Value: stringPtr(""),
-			Found: boolPtr(false),
+			Node:  0,
+			Op:    0,
+			Value: "",
+			Found: false,
 		},
 	}
 

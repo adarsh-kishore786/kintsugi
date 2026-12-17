@@ -14,15 +14,16 @@ type restartStepper struct {
 
 func (r *restartStepper) Step(ev store.Event) []store.Effect {
 	r.events = append(r.events, ev)
-	switch ev.Kind {
-	case "restart":
-		return []store.Effect{{
-			Kind:  "recover",
+	switch ev := ev.(type) {
+	case store.RestartEvent:
+		return []store.Effect{store.Recover{
 			Node:  ev.Node,
 			State: map[string]any{"entries": []any{}},
 		}}
+	case store.PutEvent:
+		return []store.Effect{store.Ack{Node: ev.Node, Op: ev.Op}}
 	default:
-		return []store.Effect{{Kind: "ack", Node: ev.Node, Op: ev.Op}}
+		return nil
 	}
 }
 
@@ -55,10 +56,10 @@ func TestRestartReachesStoreAndCrashedNodeDoesNot(t *testing.T) {
 	if len(stepper.events) != 2 {
 		t.Fatalf("store got %d events, want 2 (restart and post-restart op): %+v", len(stepper.events), stepper.events)
 	}
-	if stepper.events[0].Kind != "restart" || stepper.events[0].Node != 0 {
+	if ev, ok := stepper.events[0].(store.RestartEvent); !ok || ev.Node != 0 {
 		t.Fatalf("first store event = %+v, want restart for node 0", stepper.events[0])
 	}
-	if stepper.events[1].Kind != "put" || stepper.events[1].Op != 2 {
+	if ev, ok := stepper.events[1].(store.PutEvent); !ok || ev.Op != 2 {
 		t.Fatalf("second store event = %+v, want put op 2", stepper.events[1])
 	}
 }

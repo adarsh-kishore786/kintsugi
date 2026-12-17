@@ -40,30 +40,29 @@ func (s *Sim) applyFault(at int64, f *Fault) Trace {
 	switch f.Kind {
 	case "crash":
 		s.crashed[f.Node] = true
-		return Trace{{At: at, Kind: "crash", Node: intPtr(f.Node)}}
+		return Trace{CrashEntry{At: at, Node: f.Node}}
 	case "restart":
 		delete(s.crashed, f.Node)
-		trace := Trace{{At: at, Kind: "restart", Node: intPtr(f.Node)}}
-		effects := s.stepper.Step(store.Event{Kind: "restart", Node: f.Node})
+		trace := Trace{RestartEntry{At: at, Node: f.Node}}
+		effects := s.stepper.Step(store.RestartEvent{Node: f.Node})
 		return append(trace, s.appendEffects(at, effects)...)
 	case "partition":
 		l := makeLink(f.A, f.B)
 		s.partitioned[l] = true
-		return Trace{{At: at, Kind: "partition", A: intPtr(f.A), B: intPtr(f.B)}}
+		return Trace{PartitionEntry{At: at, A: f.A, B: f.B}}
 	case "heal":
 		delete(s.partitioned, makeLink(f.A, f.B))
-		return Trace{{At: at, Kind: "heal", A: intPtr(f.A), B: intPtr(f.B)}}
+		return Trace{HealEntry{At: at, A: f.A, B: f.B}}
 	case "delay":
 		l := makeLink(f.A, f.B)
 		affected := s.queue.delayLink(l, f.Ticks)
 		trace := make(Trace, 0, len(affected))
 		for _, d := range affected {
-			trace = append(trace, Entry{
+			trace = append(trace, DelayEntry{
 				At:    at,
-				Kind:  "delay",
-				From:  intPtr(d.from),
-				To:    intPtr(d.to),
-				Ticks: int64Ptr(f.Ticks),
+				From:  d.from,
+				To:    d.to,
+				Ticks: f.Ticks,
 			})
 		}
 		return trace
@@ -72,11 +71,10 @@ func (s *Sim) applyFault(at int64, f *Fault) Trace {
 		affected := s.queue.dropLink(l)
 		trace := make(Trace, 0, len(affected))
 		for _, d := range affected {
-			trace = append(trace, Entry{
+			trace = append(trace, DropEntry{
 				At:   at,
-				Kind: "drop",
-				From: intPtr(d.from),
-				To:   intPtr(d.to),
+				From: d.from,
+				To:   d.to,
 			})
 		}
 		return trace
@@ -89,6 +87,6 @@ func (s *Sim) applyFault(at int64, f *Fault) Trace {
 		s.queue.reorderLink(l)
 		return nil
 	default:
-		return Trace{{At: at, Kind: f.Kind}}
+		return nil
 	}
 }

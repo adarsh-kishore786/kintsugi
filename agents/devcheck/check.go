@@ -94,17 +94,16 @@ func opMap(s sim.Schedule) map[int]*sim.Op {
 }
 
 func opFor(ops map[int]*sim.Op, e sim.Entry) *sim.Op {
-	if e.Op == nil {
+	op, ok := sim.EntryOp(e)
+	if !ok {
 		return nil
 	}
-	return ops[*e.Op]
+	return ops[op]
 }
 
 func entryOp(e sim.Entry) int {
-	if e.Op == nil {
-		return 0
-	}
-	return *e.Op
+	op, _ := sim.EntryOp(e)
+	return op
 }
 
 type writeState struct {
@@ -117,8 +116,8 @@ func checkNoLostAckedWrite(ops map[int]*sim.Op, trace sim.Trace) []violation {
 	var out []violation
 	for i, e := range trace {
 		op := opFor(ops, e)
-		switch e.Kind {
-		case "ack":
+		switch e := e.(type) {
+		case sim.AckEntry:
 			if op == nil {
 				continue
 			}
@@ -128,7 +127,7 @@ func checkNoLostAckedWrite(ops map[int]*sim.Op, trace sim.Trace) []violation {
 			case "delete":
 				acked[op.Key] = writeState{deleted: true}
 			}
-		case "read":
+		case sim.ReadEntry:
 			if op == nil {
 				continue
 			}
@@ -136,13 +135,8 @@ func checkNoLostAckedWrite(ops map[int]*sim.Op, trace sim.Trace) []violation {
 			if !ok {
 				continue
 			}
-			found := e.Found != nil && *e.Found
-			value := ""
-			if e.Value != nil {
-				value = *e.Value
-			}
 			if state.deleted {
-				if found {
+				if e.Found {
 					out = append(out, violation{
 						invariant: "no-lost-acknowledged-write", op: op.ID, line: i + 1,
 						detail: fmt.Sprintf("read of deleted key %q returned a value", op.Key),
@@ -150,10 +144,10 @@ func checkNoLostAckedWrite(ops map[int]*sim.Op, trace sim.Trace) []violation {
 				}
 				continue
 			}
-			if !found || value != state.value {
+			if !e.Found || e.Value != state.value {
 				out = append(out, violation{
 					invariant: "no-lost-acknowledged-write", op: op.ID, line: i + 1,
-					detail: fmt.Sprintf("read of %q returned (%q, %v), want (%q, true)", op.Key, value, found, state.value),
+					detail: fmt.Sprintf("read of %q returned (%q, %v), want (%q, true)", op.Key, e.Value, e.Found, state.value),
 				})
 			}
 		}
@@ -173,8 +167,8 @@ func checkMonotonicReads(ops map[int]*sim.Op, trace sim.Trace) []violation {
 	var out []violation
 	for i, e := range trace {
 		op := opFor(ops, e)
-		switch e.Kind {
-		case "ack":
+		switch e := e.(type) {
+		case sim.AckEntry:
 			if op == nil {
 				continue
 			}
@@ -188,14 +182,13 @@ func checkMonotonicReads(ops map[int]*sim.Op, trace sim.Trace) []violation {
 			case "delete":
 				deleteVersion[op.Key] = nextVersion
 			}
-		case "read":
+		case sim.ReadEntry:
 			if op == nil {
 				continue
 			}
 			sk := seenKey{op.Client, op.Key}
 			prev, hadPrev := seen[sk]
-			found := e.Found != nil && *e.Found
-			if !found {
+			if !e.Found {
 				if hadPrev && deleteVersion[op.Key] < prev {
 					out = append(out, violation{
 						invariant: "monotonic-reads", op: op.ID, line: i + 1,
@@ -204,18 +197,14 @@ func checkMonotonicReads(ops map[int]*sim.Op, trace sim.Trace) []violation {
 				}
 				continue
 			}
-			value := ""
-			if e.Value != nil {
-				value = *e.Value
-			}
-			ver, ok := versions[op.Key][value]
+			ver, ok := versions[op.Key][e.Value]
 			if !ok {
 				continue
 			}
 			if hadPrev && ver < prev {
 				out = append(out, violation{
 					invariant: "monotonic-reads", op: op.ID, line: i + 1,
-					detail: fmt.Sprintf("client %d read older value %q for %q", op.Client, value, op.Key),
+					detail: fmt.Sprintf("client %d read older value %q for %q", op.Client, e.Value, op.Key),
 				})
 			}
 			if !hadPrev || ver > prev {
@@ -230,10 +219,11 @@ func checkCoordinationUniqueness(trace sim.Trace) []violation {
 	owners := make(map[int]int)
 	var out []violation
 	for i, e := range trace {
-		if e.Kind != "claim-coordination" || e.Epoch == nil || e.Node == nil {
+		claim, ok := e.(sim.ClaimCoordinationEntry)
+		if !ok {
 			continue
 		}
-		epoch, node := *e.Epoch, *e.Node
+		epoch, node := claim.Epoch, claim.Node
 		if owner, ok := owners[epoch]; ok && owner != node {
 			out = append(out, violation{
 				invariant: "coordination-uniqueness", line: i + 1,
@@ -249,13 +239,14 @@ func checkCoordinationUniqueness(trace sim.Trace) []violation {
 func checkHistoryPrefixAgreement(trace sim.Trace) []violation {
 	histories := make(map[int]map[int]int)
 	for _, e := range trace {
-		if e.Kind != "durable-write" || e.Node == nil || e.Sequence == nil || e.Epoch == nil {
+		dw, ok := e.(sim.DurableWriteEntry)
+		if !ok {
 			continue
 		}
-		if histories[*e.Node] == nil {
-			histories[*e.Node] = make(map[int]int)
+		if histories[dw.Node] == nil {
+			histories[dw.Node] = make(map[int]int)
 		}
-		histories[*e.Node][*e.Sequence] = *e.Epoch
+		histories[dw.Node][dw.Sequence] = dw.Epoch
 	}
 	nodes := make([]int, 0, len(histories))
 	for node := range histories {
@@ -316,37 +307,28 @@ func checkDurableWriteSurviveRestart(trace sim.Trace) []violation {
 	pending := make(map[int]map[int]int)
 	var out []violation
 	for i, e := range trace {
-		switch e.Kind {
-		case "durable-write":
-			if e.Node == nil || e.Sequence == nil || e.Epoch == nil {
-				continue
+		switch e := e.(type) {
+		case sim.DurableWriteEntry:
+			if durable[e.Node] == nil {
+				durable[e.Node] = make(map[int]int)
 			}
-			if durable[*e.Node] == nil {
-				durable[*e.Node] = make(map[int]int)
-			}
-			durable[*e.Node][*e.Sequence] = *e.Epoch
-		case "crash":
-			if e.Node == nil {
-				continue
-			}
+			durable[e.Node][e.Sequence] = e.Epoch
+		case sim.CrashEntry:
 			snapshot := make(map[int]int)
-			for seq, epoch := range durable[*e.Node] {
+			for seq, epoch := range durable[e.Node] {
 				snapshot[seq] = epoch
 			}
-			pending[*e.Node] = snapshot
-		case "recover":
-			if e.Node == nil {
-				continue
-			}
-			for seq, epoch := range pending[*e.Node] {
+			pending[e.Node] = snapshot
+		case sim.RecoverEntry:
+			for seq, epoch := range pending[e.Node] {
 				if !stateContains(e.State, seq, epoch) {
 					out = append(out, violation{
 						invariant: "durable-write-survive-restart", line: i + 1,
-						detail: fmt.Sprintf("node %d recovered without durable write sequence=%d epoch=%d", *e.Node, seq, epoch),
+						detail: fmt.Sprintf("node %d recovered without durable write sequence=%d epoch=%d", e.Node, seq, epoch),
 					})
 				}
 			}
-			delete(pending, *e.Node)
+			delete(pending, e.Node)
 		}
 	}
 	return out
@@ -373,8 +355,8 @@ func livenessViolations(ops map[int]*sim.Op, trace sim.Trace) []violation {
 			if op != nil && (op.Kind == "put" || op.Kind == "delete") {
 				seenOps[op.ID] = op
 			}
-			switch e.Kind {
-			case "ack":
+			switch e := e.(type) {
+			case sim.AckEntry:
 				if op == nil {
 					continue
 				}
@@ -385,7 +367,7 @@ func livenessViolations(ops map[int]*sim.Op, trace sim.Trace) []violation {
 				case "delete":
 					globalAcked[op.Key] = writeState{deleted: true}
 				}
-			case "read":
+			case sim.ReadEntry:
 				if op == nil {
 					continue
 				}
@@ -393,24 +375,19 @@ func livenessViolations(ops map[int]*sim.Op, trace sim.Trace) []violation {
 				if !ok {
 					continue
 				}
-				found := e.Found != nil && *e.Found
-				value := ""
-				if e.Value != nil {
-					value = *e.Value
-				}
 				if state.deleted {
-					if found {
+					if e.Found {
 						out = append(out, violation{
 							invariant: "liveness-floor", op: op.ID, line: line,
-							detail: fmt.Sprintf("get %q returned %q, want miss after acked delete", op.Key, value),
+							detail: fmt.Sprintf("get %q returned %q, want miss after acked delete", op.Key, e.Value),
 						})
 					}
 					continue
 				}
-				if !found || value != state.value {
+				if !e.Found || e.Value != state.value {
 					out = append(out, violation{
 						invariant: "liveness-floor", op: op.ID, line: line,
-						detail: fmt.Sprintf("get %q returned (%q, %v), want (%q, true)", op.Key, value, found, state.value),
+						detail: fmt.Sprintf("get %q returned (%q, %v), want (%q, true)", op.Key, e.Value, e.Found, state.value),
 					})
 				}
 			}
@@ -432,29 +409,21 @@ func livenessViolations(ops map[int]*sim.Op, trace sim.Trace) []violation {
 	var window []sim.Entry
 	var offsets []int
 	for i, e := range trace {
-		if isFaultKind(e.Kind) {
+		if isFaultKind(sim.EntryKind(e)) {
 			if !faultActive() {
 				checkWindow(window, offsets)
 			}
 			window = nil
 			offsets = nil
-			switch e.Kind {
-			case "crash":
-				if e.Node != nil {
-					crashed[*e.Node] = true
-				}
-			case "restart":
-				if e.Node != nil {
-					delete(crashed, *e.Node)
-				}
-			case "partition":
-				if e.A != nil && e.B != nil {
-					partitioned[[2]int{min(*e.A, *e.B), max(*e.A, *e.B)}] = true
-				}
-			case "heal":
-				if e.A != nil && e.B != nil {
-					delete(partitioned, [2]int{min(*e.A, *e.B), max(*e.A, *e.B)})
-				}
+			switch e := e.(type) {
+			case sim.CrashEntry:
+				crashed[e.Node] = true
+			case sim.RestartEntry:
+				delete(crashed, e.Node)
+			case sim.PartitionEntry:
+				partitioned[[2]int{min(e.A, e.B), max(e.A, e.B)}] = true
+			case sim.HealEntry:
+				delete(partitioned, [2]int{min(e.A, e.B), max(e.A, e.B)})
 			}
 			continue
 		}

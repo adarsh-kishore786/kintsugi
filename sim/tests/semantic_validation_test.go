@@ -28,26 +28,32 @@ func TestSemanticCheckerRejectsCorruptedTraces(t *testing.T) {
 		{
 			name: "wrong tick",
 			mutate: func(tr sim.Trace) sim.Trace {
-				tr[4].At = 999
+				e := tr[4].(sim.DeliverEntry)
+				e.At = 999
+				tr[4] = e
 				return tr
 			},
 		},
 		{
 			name: "wrong node",
 			mutate: func(tr sim.Trace) sim.Trace {
-				tr[0].Node = intPtr(1)
+				e := tr[0].(sim.AcceptEntry)
+				e.Node = 1
+				tr[0] = e
 				return tr
 			},
 		},
 		{
 			name: "wrong payload",
 			mutate: func(tr sim.Trace) sim.Trace {
-				tr[1].Msg = map[string]any{
+				e := tr[1].(sim.SendEntry)
+				e.Msg = map[string]any{
 					"type":  "replicate",
 					"op":    1,
 					"key":   "alpha",
 					"value": "mutated",
 				}
+				tr[1] = e
 				return tr
 			},
 		},
@@ -67,13 +73,14 @@ func TestSemanticCheckerRejectsCorruptedTraces(t *testing.T) {
 		{
 			name: "extra line",
 			mutate: func(tr sim.Trace) sim.Trace {
-				return append(tr, sim.Entry{At: 99, Kind: "ack", Node: intPtr(0), Op: intPtr(1)})
+				return append(tr, sim.AckEntry{At: 99, Node: 0, Op: 1})
 			},
 		},
 		{
 			name: "wrong kind",
 			mutate: func(tr sim.Trace) sim.Trace {
-				tr[4].Kind = "drop"
+				e := tr[4].(sim.DeliverEntry)
+				tr[4] = sim.DropEntry{At: e.At, From: e.From, To: e.To}
 				return tr
 			},
 		},

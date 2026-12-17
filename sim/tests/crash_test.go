@@ -14,7 +14,7 @@ type countingStepper struct {
 
 func (c *countingStepper) Step(store.Event) []store.Effect {
 	c.calls++
-	return []store.Effect{{Kind: "ack", Node: 0, Op: 1}}
+	return []store.Effect{store.Ack{Node: 0, Op: 1}}
 }
 
 func TestOpToCrashedNodeIsRejectedWithoutCallingStore(t *testing.T) {

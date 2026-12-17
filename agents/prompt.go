@@ -182,7 +182,7 @@ func buildHealInit(in healInput) ([]chatMessage, error) {
 
 Rules:
 - You may ONLY edit files under store/.
-- The client API signatures (Put/Get/Delete) and existing store.Event / store.Effect field names are frozen contracts. You may add fields, methods and files under store/, but do not rename or remove existing ones.
+- The client API signatures (Put/Get/Delete) and the typed store.Event / store.Effect variants and their field names are frozen contracts. You may add methods and files under store/, but do not rename or remove existing variants or fields.
 - The simulator owns physical facts (message delivery, faults, timing); the store owns every decision. Emit effects through Cluster.Step (see store/contract.md).
 - You can call the provided read-only tools (replay, list_verdicts, read_store_file) to inspect the current store and test schedules.
 - When you propose a patch, reply with edit blocks ONLY (no prose, no tool calls in that message):

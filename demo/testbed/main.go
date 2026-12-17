@@ -210,8 +210,8 @@ func newDemoStore(n int) *demoStore {
 }
 
 func (c *demoStore) Step(ev store.Event) []store.Effect {
-	switch ev.Kind {
-	case "put":
+	switch ev := ev.(type) {
+	case store.PutEvent:
 		node := ev.Node
 		c.nodes[node][ev.Key] = ev.Value
 		peers := make([]int, 0, len(c.nodes)-1)
@@ -220,10 +220,9 @@ func (c *demoStore) Step(ev store.Event) []store.Effect {
 				peers = append(peers, i)
 			}
 		}
-		effects := []store.Effect{{Kind: "accept", Node: node, Op: ev.Op}}
+		effects := []store.Effect{store.Accept{Node: node, Op: ev.Op}}
 		for _, peer := range peers {
-			effects = append(effects, store.Effect{
-				Kind: "send",
+			effects = append(effects, store.Send{
 				From: node,
 				To:   peer,
 				Msg: map[string]any{
@@ -234,35 +233,26 @@ func (c *demoStore) Step(ev store.Event) []store.Effect {
 				},
 			})
 		}
-		effects = append(effects, store.Effect{Kind: "ack", Node: node, Op: ev.Op})
+		effects = append(effects, store.Ack{Node: node, Op: ev.Op})
 		return effects
 
-	case "get":
+	case store.GetEvent:
 		value, found := c.nodes[ev.Node][ev.Key]
-		return []store.Effect{{
-			Kind:  "read",
+		return []store.Effect{store.Read{
 			Node:  ev.Node,
 			Op:    ev.Op,
 			Value: value,
 			Found: found,
 		}}
 
-	case "deliver":
+	case store.DeliverEvent:
 		key, _ := ev.Msg["key"].(string)
 		value, _ := ev.Msg["value"].(string)
 		c.nodes[ev.To][key] = value
-		op := 0
-		switch v := ev.Msg["op"].(type) {
-		case int:
-			op = v
-		case float64:
-			op = int(v)
-		}
-		return []store.Effect{{Kind: "confirm", From: ev.To, To: ev.From, Op: op}}
+		return []store.Effect{store.Confirm{From: ev.To, To: ev.From, Op: ev.Op}}
 
-	case "restart":
-		return []store.Effect{{
-			Kind:  "recover",
+	case store.RestartEvent:
+		return []store.Effect{store.Recover{
 			Node:  ev.Node,
 			State: map[string]any{"entries": []any{}},
 		}}
@@ -379,25 +369,25 @@ func semanticFault(at int64, f *sim.Fault, queue *demoQueue, crashed map[int]boo
 	switch f.Kind {
 	case "crash":
 		crashed[f.Node] = true
-		return sim.Trace{{At: at, Kind: "crash", Node: intptr(f.Node)}}
+		return sim.Trace{sim.CrashEntry{At: at, Node: f.Node}}
 	case "restart":
 		delete(crashed, f.Node)
-		trace := sim.Trace{{At: at, Kind: "restart", Node: intptr(f.Node)}}
-		effects := stepper.Step(store.Event{Kind: "restart", Node: f.Node})
+		trace := sim.Trace{sim.RestartEntry{At: at, Node: f.Node}}
+		effects := stepper.Step(store.RestartEvent{Node: f.Node})
 		return append(trace, semanticEffects(at, effects, queue, rng)...)
 	case "partition":
 		l := makeLink(f.A, f.B)
 		partitioned[l] = true
-		return sim.Trace{{At: at, Kind: "partition", A: intptr(f.A), B: intptr(f.B)}}
+		return sim.Trace{sim.PartitionEntry{At: at, A: f.A, B: f.B}}
 	case "heal":
 		delete(partitioned, makeLink(f.A, f.B))
-		return sim.Trace{{At: at, Kind: "heal", A: intptr(f.A), B: intptr(f.B)}}
+		return sim.Trace{sim.HealEntry{At: at, A: f.A, B: f.B}}
 	case "delay":
 		l := makeLink(f.A, f.B)
 		affected := queue.delayLink(l, f.Ticks)
 		trace := make(sim.Trace, 0, len(affected))
 		for _, d := range affected {
-			trace = append(trace, sim.Entry{At: at, Kind: "delay", From: intptr(d.from), To: intptr(d.to), Ticks: int64ptr(f.Ticks)})
+			trace = append(trace, sim.DelayEntry{At: at, From: d.from, To: d.to, Ticks: f.Ticks})
 		}
 		return trace
 	case "drop":
@@ -405,7 +395,7 @@ func semanticFault(at int64, f *sim.Fault, queue *demoQueue, crashed map[int]boo
 		affected := queue.dropLink(l)
 		trace := make(sim.Trace, 0, len(affected))
 		for _, d := range affected {
-			trace = append(trace, sim.Entry{At: at, Kind: "drop", From: intptr(d.from), To: intptr(d.to)})
+			trace = append(trace, sim.DropEntry{At: at, From: d.from, To: d.to})
 		}
 		return trace
 	default:
@@ -413,33 +403,45 @@ func semanticFault(at int64, f *sim.Fault, queue *demoQueue, crashed map[int]boo
 	}
 }
 
+func demoEventFromOp(op *sim.Op) (store.Event, bool) {
+	switch op.Kind {
+	case "put":
+		return store.PutEvent{Node: op.To, Op: op.ID, Client: op.Client, Key: op.Key, Value: op.Value}, true
+	case "get":
+		return store.GetEvent{Node: op.To, Op: op.ID, Client: op.Client, Key: op.Key}, true
+	case "delete":
+		return store.DeleteEvent{Node: op.To, Op: op.ID, Client: op.Client, Key: op.Key}, true
+	default:
+		return nil, false
+	}
+}
+
 func semanticOp(at int64, op *sim.Op, crashed map[int]bool, stepper sim.Stepper, queue *demoQueue, rng *rand.Rand) sim.Trace {
 	if crashed[op.To] {
-		return semanticEffects(at, []store.Effect{{
-			Kind:   "reject",
+		return semanticEffects(at, []store.Effect{store.Reject{
 			Node:   op.To,
 			Op:     op.ID,
 			Reason: "node crashed",
 		}}, queue, rng)
 	}
-	effects := stepper.Step(store.Event{
-		Kind:   op.Kind,
-		Node:   op.To,
-		Op:     op.ID,
-		Client: op.Client,
-		Key:    op.Key,
-		Value:  op.Value,
-	})
+	event, ok := demoEventFromOp(op)
+	if !ok {
+		return semanticEffects(at, []store.Effect{store.Reject{
+			Node:   op.To,
+			Op:     op.ID,
+			Reason: "unknown op",
+		}}, queue, rng)
+	}
+	effects := stepper.Step(event)
 	return semanticEffects(at, effects, queue, rng)
 }
 
 func semanticDeliver(at int64, d *demoDelivery, crashed map[int]bool, partitioned map[demoLink]bool, stepper sim.Stepper, queue *demoQueue, rng *rand.Rand) sim.Trace {
 	if crashed[d.from] || crashed[d.to] || partitioned[makeLink(d.from, d.to)] {
-		return sim.Trace{{At: at, Kind: "drop", From: intptr(d.from), To: intptr(d.to)}}
+		return sim.Trace{sim.DropEntry{At: at, From: d.from, To: d.to}}
 	}
-	trace := sim.Trace{{At: at, Kind: "deliver", From: intptr(d.from), To: intptr(d.to)}}
-	effects := stepper.Step(store.Event{
-		Kind: "deliver",
+	trace := sim.Trace{sim.DeliverEntry{At: at, From: d.from, To: d.to}}
+	effects := stepper.Step(store.DeliverEvent{
 		Node: d.to,
 		From: d.from,
 		To:   d.to,
@@ -457,13 +459,13 @@ func semanticEffects(at int64, effects []store.Effect, queue *demoQueue, rng *ra
 			continue
 		}
 		trace = append(trace, entry)
-		if effect.Kind == "send" {
+		if send, ok := effect.(store.Send); ok {
 			queue.push(demoEvent{
-				at: at + semanticDelay(effect.From, effect.To, rng),
+				at: at + semanticDelay(send.From, send.To, rng),
 				delivery: &demoDelivery{
-					from: effect.From,
-					to:   effect.To,
-					msg:  copyMsg(effect.Msg),
+					from: send.From,
+					to:   send.To,
+					msg:  copyMsg(send.Msg),
 				},
 			})
 		}
@@ -472,35 +474,30 @@ func semanticEffects(at int64, effects []store.Effect, queue *demoQueue, rng *ra
 }
 
 func semanticEffectToEntry(at int64, effect store.Effect) (sim.Entry, bool) {
-	entry := sim.Entry{At: at, Kind: effect.Kind}
-	switch effect.Kind {
-	case "accept", "ack":
-		entry.Node = intptr(effect.Node)
-		entry.Op = intptr(effect.Op)
-	case "reject":
-		entry.Node = intptr(effect.Node)
-		entry.Op = intptr(effect.Op)
-		entry.Reason = effect.Reason
-	case "read":
-		entry.Node = intptr(effect.Node)
-		entry.Op = intptr(effect.Op)
-		entry.Value = stringptr(effect.Value)
-		entry.Found = boolptr(effect.Found)
-	case "send":
-		entry.From = intptr(effect.From)
-		entry.To = intptr(effect.To)
-		entry.Msg = copyMsg(effect.Msg)
-	case "confirm":
-		entry.From = intptr(effect.From)
-		entry.To = intptr(effect.To)
-		entry.Op = intptr(effect.Op)
-	case "recover":
-		entry.Node = intptr(effect.Node)
-		entry.State = effect.State
+	switch e := effect.(type) {
+	case store.Accept:
+		return sim.AcceptEntry{At: at, Node: e.Node, Op: e.Op}, true
+	case store.Reject:
+		return sim.RejectEntry{At: at, Node: e.Node, Op: e.Op, Reason: e.Reason}, true
+	case store.Send:
+		return sim.SendEntry{At: at, From: e.From, To: e.To, Msg: copyMsg(e.Msg)}, true
+	case store.Confirm:
+		return sim.ConfirmEntry{At: at, From: e.From, To: e.To, Op: e.Op}, true
+	case store.Ack:
+		return sim.AckEntry{At: at, Node: e.Node, Op: e.Op}, true
+	case store.Read:
+		return sim.ReadEntry{At: at, Node: e.Node, Op: e.Op, Value: e.Value, Found: e.Found}, true
+	case store.ClaimCoordination:
+		return sim.ClaimCoordinationEntry{At: at, Node: e.Node, Epoch: e.Epoch}, true
+	case store.Ballot:
+		return sim.BallotEntry{At: at, From: e.From, To: e.To, Epoch: e.Epoch, Granted: e.Granted}, true
+	case store.DurableWrite:
+		return sim.DurableWriteEntry{At: at, Node: e.Node, Sequence: e.Sequence, Epoch: e.Epoch}, true
+	case store.Recover:
+		return sim.RecoverEntry{At: at, Node: e.Node, State: e.State}, true
 	default:
-		return sim.Entry{}, false
+		return nil, false
 	}
-	return entry, true
 }
 
 func semanticDelay(from, to int, rng *rand.Rand) int64 {

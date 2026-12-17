@@ -153,8 +153,8 @@ type mutatingMsgStepper struct {
 }
 
 func (m *mutatingMsgStepper) Step(ev store.Event) []store.Effect {
-	switch ev.Kind {
-	case "put":
+	switch ev := ev.(type) {
+	case store.PutEvent:
 		msg := map[string]any{
 			"type":  "replicate",
 			"op":    ev.Op,
@@ -162,13 +162,12 @@ func (m *mutatingMsgStepper) Step(ev store.Event) []store.Effect {
 			"value": ev.Value,
 		}
 		m.pending = msg
-		return []store.Effect{{
-			Kind: "send",
+		return []store.Effect{store.Send{
 			From: ev.Node,
 			To:   (ev.Node + 1) % 3,
 			Msg:  msg,
 		}}
-	case "get":
+	case store.GetEvent:
 		// Mutate the previously emitted map on a later event; the
 		// simulator must have frozen both the trace entry and the queued
 		// delivery payload at emission/scheduling time.
@@ -177,7 +176,7 @@ func (m *mutatingMsgStepper) Step(ev store.Event) []store.Effect {
 			m.pending["extra"] = "should-not-leak"
 		}
 		return nil
-	case "deliver":
+	case store.DeliverEvent:
 		m.delivered = append(m.delivered, ev.Msg)
 		return nil
 	default:

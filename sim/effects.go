@@ -4,62 +4,107 @@ import "github.com/adarsh-kishore786/kintsugi/store"
 
 // effectToEntry converts a store-emitted effect into a trace entry,
 // stamping the simulator's current virtual tick. Only the store-effect
-// vocabulary is accepted; anything else (including physics kinds) is
-// rejected so the store cannot forge simulator-authored evidence.
-// Protocols may use any subset of this vocabulary.
+// vocabulary is accepted; physics entries cannot be authored by the store.
 func effectToEntry(at int64, effect store.Effect) (Entry, bool) {
-	entry := Entry{At: at, Kind: effect.Kind}
+	switch e := effect.(type) {
+	case store.Accept:
+		return AcceptEntry{At: at, Node: e.Node, Op: e.Op}, true
+	case *store.Accept:
+		if e == nil {
+			return nil, false
+		}
+		return effectToEntry(at, *e)
 
-	switch effect.Kind {
-	case "accept", "ack":
-		entry.Node = intPtr(effect.Node)
-		entry.Op = intPtr(effect.Op)
+	case store.Reject:
+		return RejectEntry{At: at, Node: e.Node, Op: e.Op, Reason: e.Reason}, true
+	case *store.Reject:
+		if e == nil {
+			return nil, false
+		}
+		return effectToEntry(at, *e)
 
-	case "reject":
-		entry.Node = intPtr(effect.Node)
-		entry.Op = intPtr(effect.Op)
-		entry.Reason = effect.Reason
+	case store.Send:
+		return SendEntry{At: at, From: e.From, To: e.To, Msg: copyMsg(e.Msg)}, true
+	case *store.Send:
+		if e == nil {
+			return nil, false
+		}
+		return effectToEntry(at, *e)
 
-	case "read":
-		entry.Node = intPtr(effect.Node)
-		entry.Op = intPtr(effect.Op)
-		entry.Value = stringPtr(effect.Value)
-		entry.Found = boolPtr(effect.Found)
+	case store.Confirm:
+		return ConfirmEntry{At: at, From: e.From, To: e.To, Op: e.Op}, true
+	case *store.Confirm:
+		if e == nil {
+			return nil, false
+		}
+		return effectToEntry(at, *e)
 
-	case "send":
-		entry.From = intPtr(effect.From)
-		entry.To = intPtr(effect.To)
-		entry.Msg = copyMsg(effect.Msg)
+	case store.Ack:
+		return AckEntry{At: at, Node: e.Node, Op: e.Op}, true
+	case *store.Ack:
+		if e == nil {
+			return nil, false
+		}
+		return effectToEntry(at, *e)
 
-	case "confirm":
-		entry.From = intPtr(effect.From)
-		entry.To = intPtr(effect.To)
-		entry.Op = intPtr(effect.Op)
+	case store.Read:
+		return ReadEntry{At: at, Node: e.Node, Op: e.Op, Value: e.Value, Found: e.Found}, true
+	case *store.Read:
+		if e == nil {
+			return nil, false
+		}
+		return effectToEntry(at, *e)
 
-	case "claim-coordination":
-		entry.Node = intPtr(effect.Node)
-		entry.Epoch = intPtr(effect.Epoch)
+	case store.ClaimCoordination:
+		return ClaimCoordinationEntry{At: at, Node: e.Node, Epoch: e.Epoch}, true
+	case *store.ClaimCoordination:
+		if e == nil {
+			return nil, false
+		}
+		return effectToEntry(at, *e)
 
-	case "ballot":
-		entry.From = intPtr(effect.From)
-		entry.To = intPtr(effect.To)
-		entry.Epoch = intPtr(effect.Epoch)
-		entry.Granted = boolPtr(effect.Granted)
+	case store.Ballot:
+		return BallotEntry{At: at, From: e.From, To: e.To, Epoch: e.Epoch, Granted: e.Granted}, true
+	case *store.Ballot:
+		if e == nil {
+			return nil, false
+		}
+		return effectToEntry(at, *e)
 
-	case "durable-write":
-		entry.Node = intPtr(effect.Node)
-		entry.Sequence = intPtr(effect.Sequence)
-		entry.Epoch = intPtr(effect.Epoch)
+	case store.DurableWrite:
+		return DurableWriteEntry{At: at, Node: e.Node, Sequence: e.Sequence, Epoch: e.Epoch}, true
+	case *store.DurableWrite:
+		if e == nil {
+			return nil, false
+		}
+		return effectToEntry(at, *e)
 
-	case "recover":
-		entry.Node = intPtr(effect.Node)
-		entry.State = copyValue(effect.State)
+	case store.Recover:
+		return RecoverEntry{At: at, Node: e.Node, State: copyValue(e.State)}, true
+	case *store.Recover:
+		if e == nil {
+			return nil, false
+		}
+		return effectToEntry(at, *e)
 
 	default:
-		return Entry{}, false
+		return nil, false
 	}
+}
 
-	return entry, true
+// sendFields extracts delivery fields from a Send effect, if effect is one.
+func sendFields(effect store.Effect) (from, to int, msg map[string]any, ok bool) {
+	switch e := effect.(type) {
+	case store.Send:
+		return e.From, e.To, e.Msg, true
+	case *store.Send:
+		if e == nil {
+			return 0, 0, nil, false
+		}
+		return e.From, e.To, e.Msg, true
+	default:
+		return 0, 0, nil, false
+	}
 }
 
 // copyMsg freezes a message payload at emission/scheduling time so later

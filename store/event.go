@@ -1,36 +1,55 @@
 package store
 
 // Event is one input to the store state machine.
-type Event struct {
-	Kind   string // put, get, delete (later: deliver, crash, restart, ...)
-	Node   int    // node the event is addressed to
-	Op     int    // client operation id
-	Client int    // client session id
-	Key    string
-	Value  string
-	From   int
-	To     int
-	Msg    map[string]any
+type Event interface {
+	isEvent()
 }
 
-// Effect is one decision emitted by the store for the simulator to record.
-type Effect struct {
-	Kind   string
+// PutEvent is a client put addressed to Node.
+type PutEvent struct {
 	Node   int
 	Op     int
-	Reason string
-	From   int
-	To     int
-	Msg    map[string]any
+	Client int
+	Key    string
 	Value  string
-	Found  bool
-
-	// Epoch, Granted, and Sequence are optional protocol metadata used by
-	// some coordination or history designs. Leaderless or other designs
-	// need not populate them.
-	Epoch    int
-	Granted  bool
-	Sequence int
-
-	State any
 }
+
+func (PutEvent) isEvent() {}
+
+// GetEvent is a client get addressed to Node.
+type GetEvent struct {
+	Node   int
+	Op     int
+	Client int
+	Key    string
+}
+
+func (GetEvent) isEvent() {}
+
+// DeleteEvent is a client delete addressed to Node.
+type DeleteEvent struct {
+	Node   int
+	Op     int
+	Client int
+	Key    string
+}
+
+func (DeleteEvent) isEvent() {}
+
+// DeliverEvent is a message delivered to Node.
+type DeliverEvent struct {
+	Node int
+	From int
+	To   int
+	Op   int
+	Msg  map[string]any
+}
+
+func (DeliverEvent) isEvent() {}
+
+// RestartEvent is delivered when a crashed node boots again.
+type RestartEvent struct {
+	Node int
+}
+
+func (RestartEvent) isEvent() {}

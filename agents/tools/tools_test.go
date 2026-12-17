@@ -146,28 +146,28 @@ package store
 
 // Step advances the store by one event and returns the effects it emitted.
 func (c *Cluster) Step(event Event) []Effect {
-	switch event.Kind {
-	case "put":
+	switch event := event.(type) {
+	case PutEvent:
 		if c.Put(event.Key, event.Value) {
 			return []Effect{
-				{Kind: "accept", Node: event.Node, Op: event.Op},
-				{Kind: "ack", Node: event.Node, Op: event.Op},
+				Accept{Node: event.Node, Op: event.Op},
+				Ack{Node: event.Node, Op: event.Op},
 			}
 		}
-		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "refused"}}
-	case "get":
+		return []Effect{Reject{Node: event.Node, Op: event.Op, Reason: "refused"}}
+	case GetEvent:
 		value, found := c.Get(event.Key)
-		return []Effect{{Kind: "read", Node: event.Node, Op: event.Op, Value: value, Found: found}}
-	case "delete":
+		return []Effect{Read{Node: event.Node, Op: event.Op, Value: value, Found: found}}
+	case DeleteEvent:
 		if c.Delete(event.Key) {
 			return []Effect{
-				{Kind: "accept", Node: event.Node, Op: event.Op},
-				{Kind: "ack", Node: event.Node, Op: event.Op},
+				Accept{Node: event.Node, Op: event.Op},
+				Ack{Node: event.Node, Op: event.Op},
 			}
 		}
-		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "refused"}}
+		return []Effect{Reject{Node: event.Node, Op: event.Op, Reason: "refused"}}
 	default:
-		return []Effect{{Kind: "reject", Node: event.Node, Op: event.Op, Reason: "unknown op"}}
+		return nil
 	}
 }
 >>>>>>> END

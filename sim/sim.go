@@ -130,35 +130,64 @@ func (s *Sim) Run() Trace {
 // node never reaches the store; the simulator records a loud rejection.
 func (s *Sim) stepOp(at int64, op *Op) Trace {
 	if s.crashed[op.To] {
-		return s.appendEffects(at, []store.Effect{{
-			Kind:   "reject",
+		return s.appendEffects(at, []store.Effect{store.Reject{
 			Node:   op.To,
 			Op:     op.ID,
 			Reason: "node crashed",
 		}})
 	}
 
-	effects := s.stepper.Step(store.Event{
-		Kind:   op.Kind,
-		Node:   op.To,
-		Op:     op.ID,
-		Client: op.Client,
-		Key:    op.Key,
-		Value:  op.Value,
-	})
+	event, ok := eventFromOp(op)
+	if !ok {
+		return s.appendEffects(at, []store.Effect{store.Reject{
+			Node:   op.To,
+			Op:     op.ID,
+			Reason: "unknown op",
+		}})
+	}
+	effects := s.stepper.Step(event)
 	return s.appendEffects(at, effects)
+}
+
+// eventFromOp converts a scheduled client operation into its typed store event.
+func eventFromOp(op *Op) (store.Event, bool) {
+	switch op.Kind {
+	case "put":
+		return store.PutEvent{
+			Node:   op.To,
+			Op:     op.ID,
+			Client: op.Client,
+			Key:    op.Key,
+			Value:  op.Value,
+		}, true
+	case "get":
+		return store.GetEvent{
+			Node:   op.To,
+			Op:     op.ID,
+			Client: op.Client,
+			Key:    op.Key,
+		}, true
+	case "delete":
+		return store.DeleteEvent{
+			Node:   op.To,
+			Op:     op.ID,
+			Client: op.Client,
+			Key:    op.Key,
+		}, true
+	default:
+		return nil, false
+	}
 }
 
 // deliverMessage applies physics to one in-flight message and, if it is
 // deliverable, feeds the delivery event back into the store.
 func (s *Sim) deliverMessage(at int64, d *delivery) Trace {
 	if s.crashed[d.from] || s.crashed[d.to] || s.partitioned[makeLink(d.from, d.to)] {
-		return Trace{{At: at, Kind: "drop", From: intPtr(d.from), To: intPtr(d.to)}}
+		return Trace{DropEntry{At: at, From: d.from, To: d.to}}
 	}
 
-	trace := Trace{{At: at, Kind: "deliver", From: intPtr(d.from), To: intPtr(d.to)}}
-	effects := s.stepper.Step(store.Event{
-		Kind: "deliver",
+	trace := Trace{DeliverEntry{At: at, From: d.from, To: d.to}}
+	effects := s.stepper.Step(store.DeliverEvent{
 		Node: d.to,
 		From: d.from,
 		To:   d.to,
@@ -179,13 +208,13 @@ func (s *Sim) appendEffects(at int64, effects []store.Effect) Trace {
 		}
 		trace = append(trace, entry)
 
-		if effect.Kind == "send" {
+		if from, to, msg, ok := sendFields(effect); ok {
 			s.queue.push(queuedEvent{
-				at: at + s.Delay(effect.From, effect.To),
+				at: at + s.Delay(from, to),
 				delivery: &delivery{
-					from: effect.From,
-					to:   effect.To,
-					msg:  copyMsg(effect.Msg),
+					from: from,
+					to:   to,
+					msg:  copyMsg(msg),
 				},
 			})
 		}
