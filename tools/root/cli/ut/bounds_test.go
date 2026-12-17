@@ -75,9 +75,9 @@ func TestBoundsHuman(t *testing.T) {
 		t.Errorf("human output should not be JSON: %s", stdout)
 	}
 	for _, want := range []string{
-		"bounds-v1", "fp-v1",
+		"bounds-v2", "fp-v1",
 		"delete, get, put",
-		"crash, heal, partition, restart",
+		"crash, delay, drop, duplicate, heal, partition, reorder, restart",
 		"1..200", "0..10000",
 		"max suite size      100",
 	} {

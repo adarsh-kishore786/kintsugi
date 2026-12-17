@@ -19,7 +19,7 @@ import (
 )
 
 // Version identifies the bounds set itself. Bump on ANY value change.
-const Version = "bounds-v1"
+const Version = "bounds-v2"
 
 // FingerprintVersion identifies the feedback fingerprint alphabet
 // (research/loop.md R7). It versions independently of Version because
@@ -91,7 +91,7 @@ var current = Bounds{
 	Cluster: Cluster{
 		Nodes:      3,
 		OpKinds:    []string{"delete", "get", "put"},
-		FaultKinds: []string{"crash", "heal", "partition", "restart"},
+		FaultKinds: []string{"crash", "delay", "drop", "duplicate", "heal", "partition", "reorder", "restart"},
 		ClientID:   Range{Min: 1, Max: 100},
 		KeyLen:     Range{Min: 1, Max: 64},
 		ValueLen:   Range{Min: 0, Max: 256},

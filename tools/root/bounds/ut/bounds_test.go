@@ -19,8 +19,8 @@ func TestCurrentIsValid(t *testing.T) {
 // bounds.Version in the same commit and update the affected callers.
 func TestPinnedValues(t *testing.T) {
 	b := bounds.Current()
-	if b.Version != "bounds-v1" {
-		t.Errorf("Version = %q, want bounds-v1 (bump it if values changed)", b.Version)
+	if b.Version != "bounds-v2" {
+		t.Errorf("Version = %q, want bounds-v2 (bump it if values changed)", b.Version)
 	}
 	if b.FingerprintVersion != "fp-v1" {
 		t.Errorf("FingerprintVersion = %q, want fp-v1", b.FingerprintVersion)
@@ -189,12 +189,12 @@ func TestKindMembership(t *testing.T) {
 	if !b.HasOpKind("put") || !b.HasOpKind("get") || !b.HasOpKind("delete") {
 		t.Error("op kind membership missing a contract kind")
 	}
-	for _, k := range []string{"crash", "restart", "partition", "heal"} {
+	for _, k := range []string{"crash", "delay", "drop", "duplicate", "heal", "partition", "reorder", "restart"} {
 		if !b.HasFaultKind(k) {
 			t.Errorf("fault kind %q missing", k)
 		}
 	}
-	for _, k := range []string{"", "PUT", "crash ", "delay"} {
+	for _, k := range []string{"", "PUT", "crash ", "bogus"} {
 		if b.HasOpKind(k) {
 			t.Errorf("HasOpKind(%q) = true, want false", k)
 		}

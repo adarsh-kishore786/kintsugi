@@ -63,7 +63,7 @@ evaluator are dev-only placeholders; the real checker and CLI backends
 
 ```sh
 go test ./...                         # all Go tests
-go run . bounds --json   # limits (bounds-v1, fp-v1)
+go run . bounds --json   # limits (bounds-v2, fp-v1)
 go run ./agents                       # run the attack/heal harness (needs Nexus key)
 go run ./agents/eval -schedules agents/suite/train   # evaluate schedules directly
 ```
