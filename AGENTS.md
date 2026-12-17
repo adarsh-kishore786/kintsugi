@@ -21,6 +21,7 @@ store/      the store under test — the ONLY directory repair agents may edit
 sim/        deterministic simulator (physics, queue, delivery, traces)
 cmd/kintsugi/  CLI skeleton + bounds (kintsugi bounds --json works)
 agents/     attack/heal harness: loops, Nexus client, cascade, logs, placeholders
+demo/       demo runbook + simulator testbed demo
 web/        TypeScript dashboard
 ```
 

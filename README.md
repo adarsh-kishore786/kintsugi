@@ -45,6 +45,7 @@ agents/         attack/heal harness: loops, Nexus client, cascade, logs, placeho
 sim/            deterministic simulator, contracts, invariants
 research/       human-only: anchor, design docs, study questions, digests
 cmd/kintsugi/   CLI skeleton + bounds
+demo/           demo runbook + simulator testbed demo
 web/            TypeScript dashboard (reads results; never writes)
 ```
 
@@ -75,10 +76,13 @@ Delete(key string) bool       // acknowledged?
 
 ```sh
 make test                              # all Go tests
+make demo                              # dashboards + testbed verify + 2 live cycles + report
 go run ./cmd/kintsugi bounds --json    # limits (bounds-v1, fp-v1)
 go run ./agents                        # run the attack/heal harness (needs Nexus key)
 go run ./agents/eval -schedules agents/suite/train   # evaluate schedules directly
 ```
+
+See `demo/README.md` for the full demo runbook (testbed demo, live dashboard, presentation).
 
 The harness resolves the Nexus key from `FIREWORKS_API_KEY` /
 `NEXUS_API_KEY`, falling back to the local OpenCode Nexus provider

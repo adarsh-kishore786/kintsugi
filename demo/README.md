@@ -1,16 +1,20 @@
 # Showing the demo
 
-One command resets demo state, runs two live cycles with real Nexus
-`auto` calls, and builds the report:
+One command starts both dashboards, resets demo state, runs two live
+cycles with real Nexus `auto` calls, and builds the report:
 
 ```sh
 make demo
 ```
 
+It opens the live harness dashboard (`http://127.0.0.1:8787/`) and the
+testbed demo frontend (`http://127.0.0.1:8090/`) in your browser, then
+leaves both servers running until you press Ctrl-C.
+
 The Makefile resolves `go` from `PATH` and falls back to
 `$HOME/.local/toolchain/go/bin/go` automatically.
 
-`make demo` starts with the **testbed demo** (`go run ./cmd/kintsugi/demo
+`make demo` starts with the **testbed demo** (`go run ./demo/testbed
 -addr ""`): a hardcoded schedule runs through the simulator, and the trace
 is verified against the independent semantic model and the hardcoded
 expected trace (both must PASS) before the agent loop runs.
@@ -44,32 +48,20 @@ Runtime: ~1–2 minutes, ~10 model calls, roughly $0.10 per demo run.
 
 ## Visual demo (live dashboard)
 
-Terminal 1 (leave running) — the live harness dashboard:
+`make demo` starts both dashboards and drives the run in one terminal.
+If you prefer separate terminals, start them individually:
 
 ```sh
-go run ./agents serve        # or: make serve
+make serve          # harness dashboard → http://127.0.0.1:8787/
+make serve-testbed  # testbed frontend  → http://127.0.0.1:8090/
+make demo           # drive the run
 ```
 
 Open `http://127.0.0.1:8787/` — summary cards, growth curve, cycle
 table, routing table and a live attempt feed, refreshed every 2s from
-`agents/results/`.
-
-Terminal 2 (leave running) — the testbed demo frontend (simulator trace
-vs semantic model, served by `cmd/kintsugi/demo`):
-
-```sh
-go run ./cmd/kintsugi/demo   # or: make serve-testbed  → http://127.0.0.1:8090/
-```
-
-Terminal 3:
-
-```sh
-make demo
-```
-
-Watch the dashboard update live as attacks are admitted, the heal agent
-calls tools, patches get rejected/accepted, and branches appear. The
-harness dashboard links to the testbed demo page (and back).
+`agents/results/`. Watch it update live as attacks are admitted, the
+heal agent calls tools, patches get rejected/accepted, and branches
+appear. The harness dashboard links to the testbed demo page (and back).
 
 ## What to show on screen
 

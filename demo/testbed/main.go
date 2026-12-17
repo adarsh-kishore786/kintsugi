@@ -4,7 +4,7 @@
 //
 // Run with:
 //
-//	go run ./cmd/kintsugi/demo
+//	go run ./demo/testbed
 package main
 
 import (
