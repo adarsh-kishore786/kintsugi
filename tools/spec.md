@@ -33,22 +33,20 @@ Frozen means frozen to the agent. No edits allowed.
 
 | Command | Pipeline role | May write | Frozen side? |
 | --- | --- | --- | --- |
-| `generate` | seed → schedule | `suites/train/`, `suites/heldout/` (seeding only) | yes |
-| `run` | schedule → trace + verdict | `runs/…` | yes |
-| `check` | trace → verdict (re-check an existing trace) | nothing (or verdict file) | yes |
-| `replay` | determinism health check | nothing | yes |
-| `validate` | proposal → decision (dry-run door) | nothing | yes |
-| `admit` | proposal → suite (the door) | `suites/train/` + manifest | yes |
-| `bounds` | emit the limits | nothing | yes |
-| `feedback` | per-schedule feedback records (R7) | nothing | yes |
-| `patch` | diff → scored candidate | worktree, results store | loop side |
-| `loop` | generations: the product | results store, `store/` (merge), proposals queue | loop side |
-| `serve` | dashboard endpoint (read-only) | nothing | loop side |
-| `version` | code hash, contract/bounds versions | nothing | — |
+| `attack generate` | seed → schedule | `suites/train/`, `suites/heldout/` (seeding only) | yes |
+| `attack validate` | proposal → decision (dry-run door) | nothing | yes |
+| `verify run` | schedule → trace + verdict | `runs/…` | yes |
+| `verify check` | trace → verdict (re-check an existing trace) | nothing (or verdict file) | yes |
+| `verify replay` | determinism health check | nothing | yes |
+| `orchestrate admit` | proposal → suite (the door) | `suites/train/` + manifest | yes |
+| `orchestrate feedback` | per-schedule feedback records (R7) | nothing | yes |
+| `orchestrate patch` | diff → scored candidate | worktree, results store | loop side |
+| `orchestrate loop` | generations: the product | results store, `store/` (merge), proposals queue | loop side |
+| `orchestrate serve` | dashboard endpoint (read-only) | nothing | loop side |
 
-## Frozen-side commands
+## Action commands
 
-### `kintsugi generate --seed S --count N --profile P --out suites/train|suites/heldout`
+### `kintsugi attack generate --seed S --count N --profile P --out suites/train|suites/heldout`
 
 Seeded generator, profiles: `crash-only`, `partition-heavy`,
 `delay-reorder`, `mixed`. Same seed → byte-identical schedules.
@@ -56,20 +54,22 @@ Writes content-hash ids. Team-facing; used once to seed each suite.
 Refuses to add to an existing suite unless `--seed-suite` is passed
 explicitly (guarded, logged).
 
-### `kintsugi run --schedule <file|id> [--store <dir>] [--json]`
+### `kintsugi verify run --schedule <file|id> [--out <trace.jsonl>] [--json] [--fail-on-violation]`
 
-Schedule → simulator → `trace.jsonl` → checker → verdict. Emits the
-verdict object from `contract.md` §4. Trace written create-only. Exits
-`0` whether the store passes or fails; `--fail-on-violation` flips it
-for CI use.
+Schedule → simulator → trace → checker → verdict. Runs the
+compiled-in store. Emits the verdict object from `contract.md` §4.
+Trace is written create-only to `--out` when given. Exits `0` whether
+the store passes or fails; `--fail-on-violation` flips it for CI use.
 
-### `kintsugi check --trace <file>`
+### `kintsugi verify check --schedule <file> --trace <file> [--json]`
 
-Re-run the checker over an existing trace (no simulation). Same
-verdict, byte-identical decision. Exists for the demo, for auditing,
-and so the fingerprint pass can be recomputed without re-simulating.
+Re-run the checker over an existing trace (no simulation). Requires
+the schedule because trace entries carry operation ids, not keys,
+clients, or operation kinds. Same verdict, byte-identical decision.
+Exists for the demo, for auditing, and so the fingerprint pass can be
+recomputed without re-simulating.
 
-### `kintsugi replay --schedule <file> --times 100`
+### `kintsugi verify replay --schedule <file> --times 100 [--against <file>] [--json]`
 
 The determinism health check from `lessons.md`: same schedule + same
 code → byte-identical trace, N times in-process. Any mismatch exits
@@ -77,15 +77,15 @@ code → byte-identical trace, N times in-process. Any mismatch exits
 it is fixed. Also verifies a stored trace matches a fresh run
 (`--against <file>`).
 
-### `kintsugi validate --proposal <file|dir|stdin> [--json]`
+### `kintsugi attack validate --proposal <file|dir|stdin> [--json]`
 
-The dry-run door. Full validation pipeline (schema → bounds → ops →
+The dry-run door. Full validation pipeline (schema → limits → ops →
 physics legality → R3 non-degeneracy → dedup), quota check only if
 `--generation` is given. Emits the decision record with sorted
 machine-readable reason codes. Never writes. This is what the harness
 pre-checks with so it does not waste proposals.
 
-### `kintsugi admit --proposals <dir> --generation N`
+### `kintsugi orchestrate admit --proposals <dir> --generation N`
 
 The door. Batch-only by design: validate all → sort by content hash →
 dedup vs train + held-out + batch → apply per-generation quota and
@@ -96,23 +96,16 @@ is idempotent (`duplicate`s). Suite-at-generation-N is a pure function
 of the proposal set. Exit `1` only if nothing was admitted and at
 least one proposal was rejected outright.
 
-### `kintsugi bounds [--json]`
-
-Emits the single-source limits (counts, tick max, lengths, fault-kind
-set, `MinCleanWindowTicks`, quota, ceiling) plus a version number. The
-harness embeds this in prompts; drift is impossible because there is
-only one definition.
-
-### `kintsugi feedback --generation N [--schedule <id>] [--json]`
+### `kintsugi orchestrate feedback --generation N [--schedule <id>] [--json]`
 
 R7: per-schedule feedback records — verdict, invariant + trace line on
 failure, wall time (telemetry), fingerprint atoms, `new_atoms`
 (capped), atom count. Read-only query over runs + manifest. The attack
 loop's only steering signal.
 
-## Loop-side commands
+## Loop commands
 
-### `kintsugi patch --diff <file> [--suite train]`
+### `kintsugi orchestrate patch --diff <file> [--suite train]`
 
 One candidate, end to end: fresh worktree → apply diff (path
 allowlist: `store/` only; stub-rejection check) → build → full suite →
@@ -120,7 +113,7 @@ regression gate → results record (schedules survived, regressions,
 per-verdict breakdown). Never merges; selection is not this command's
 job.
 
-### `kintsugi loop [--heal-concurrency N] [--budget …] [--admission frozen|bank|live] [--attack-rate …]`
+### `kintsugi orchestrate loop [--heal-concurrency N] [--budget …] [--admission frozen|bank|live] [--attack-rate …]`
 
 The orchestrator from `cmd/kintsugi/main.go`, made real: run suite →
 cluster failures by (invariant, prefix shape) → dispatch heal agents →
@@ -130,15 +123,10 @@ writer) → consume proposals → `admit` → next generation.
 or consume a pre-harvested bank deterministically, while demo runs use
 `live`.
 
-### `kintsugi serve [--port …]`
+### `kintsugi orchestrate serve [--port …]`
 
 Read-only HTTP: results JSON + SSE counters for the dashboard. Never
 writes anything, anywhere.
-
-### `kintsugi version`
-
-Store code hash, contract version, bounds version, suite manifest
-head. What "seed + code hash" pinning actually refers to.
 
 ## Open items (decide before coding, do not silently pick)
 
@@ -154,6 +142,3 @@ head. What "seed + code hash" pinning actually refers to.
 3. **Quota semantics** — is the per-generation quota consumed by
    *submitted* proposals or *admitted* ones (affects how the harness
    batches).
-4. **Fingerprint alphabet versioning** — `bounds --json` should carry
-   its version so a mid-run change is at least detectable, even if
-   forbidden.
