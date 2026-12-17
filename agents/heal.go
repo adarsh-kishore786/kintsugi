@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
-	"github.com/adarsh-kishore786/kintsugi/tools/bounds"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 )
 
 // healConfig is everything one bounded-turn heal agent run needs.

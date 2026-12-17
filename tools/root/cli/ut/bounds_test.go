@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	_ "github.com/adarsh-kishore786/kintsugi/tools/attack"
-	"github.com/adarsh-kishore786/kintsugi/tools/bounds"
-	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 	_ "github.com/adarsh-kishore786/kintsugi/tools/orchestrate"
-	_ "github.com/adarsh-kishore786/kintsugi/tools/shared"
+	_ "github.com/adarsh-kishore786/kintsugi/tools/root"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
 	_ "github.com/adarsh-kishore786/kintsugi/tools/verify"
 )
 

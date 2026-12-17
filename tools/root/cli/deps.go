@@ -3,7 +3,7 @@ package cli
 import (
 	"context"
 
-	"github.com/adarsh-kishore786/kintsugi/tools/bounds"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 )
 
 // Options are the parsed flags for each subcommand. They are passed to the

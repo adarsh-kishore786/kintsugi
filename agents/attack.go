@@ -12,7 +12,7 @@ import (
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
 	"github.com/adarsh-kishore786/kintsugi/sim"
-	"github.com/adarsh-kishore786/kintsugi/tools/bounds"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 )
 
 type attackConfig struct {

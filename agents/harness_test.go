@@ -72,7 +72,7 @@ func setupTempRepo(t *testing.T) string {
 	srcRoot := repoRootFromAgents(t)
 	root := t.TempDir()
 	for _, rel := range []string{
-		"go.mod", "sim", "store", "tools/bounds",
+		"go.mod", "sim", "store", "tools/root/bounds",
 		"agents/devcheck", "agents/eval", "agents/suite/train",
 	} {
 		copyRec(t, filepath.Join(srcRoot, filepath.FromSlash(rel)), filepath.Join(root, filepath.FromSlash(rel)))

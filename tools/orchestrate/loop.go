@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/adarsh-kishore786/kintsugi/tools/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
 )
 
 // Failure is one invariant violation found by the checker, clustered by

@@ -1,6 +1,6 @@
 package attack
 
-import "github.com/adarsh-kishore786/kintsugi/tools/cli"
+import "github.com/adarsh-kishore786/kintsugi/tools/root/cli"
 
 func init() {
 	cli.RegisterGroup("attack", "schedule authoring (attack agents)",

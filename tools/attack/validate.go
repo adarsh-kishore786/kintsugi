@@ -3,7 +3,7 @@ package attack
 import (
 	"context"
 
-	"github.com/adarsh-kishore786/kintsugi/tools/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
 )
 
 func cmdValidate(ctx *cli.Context, args []string) int {

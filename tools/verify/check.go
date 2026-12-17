@@ -3,7 +3,7 @@ package verify
 import (
 	"context"
 
-	"github.com/adarsh-kishore786/kintsugi/tools/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
 )
 
 func cmdCheck(ctx *cli.Context, args []string) int {

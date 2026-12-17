@@ -80,7 +80,7 @@ Two adversarial loops around the frozen testbed:
    `mode`, `parent_hash`, `targeted_invariant`, `hypothesis`) and only
    `kintsugi admit` writes `suites/train/<hash>.json` + manifest.
 4. **Bounds** — placeholder constants in devcheck should read the
-   `bounds` package (`tools/bounds`) instead of
+   `bounds` package (`tools/root/bounds`) instead of
    duplicating numbers.
 
 ## 4. Layout (target v2)

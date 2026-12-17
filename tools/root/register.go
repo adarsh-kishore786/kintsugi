@@ -1,6 +1,6 @@
-package shared
+package root
 
-import "github.com/adarsh-kishore786/kintsugi/tools/cli"
+import "github.com/adarsh-kishore786/kintsugi/tools/root/cli"
 
 func init() {
 	cli.Register("bounds", "emit the limits", cmdBounds)

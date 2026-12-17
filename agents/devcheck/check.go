@@ -17,7 +17,7 @@ import (
 	"strings"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
-	"github.com/adarsh-kishore786/kintsugi/tools/bounds"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 )
 
 // Verdict is the placeholder verdict shape (mirrors the contract fields).
