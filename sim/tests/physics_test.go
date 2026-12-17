@@ -70,7 +70,7 @@ func TestPerLinkBaseLatency(t *testing.T) {
 		},
 	}
 
-	trace := sim.NewWithStepper(schedule, linkLatencyStepper{}).Run()
+	trace := sim.NewWithStepper(schedule, func() sim.Stepper { return linkLatencyStepper{} }).Run()
 	checkSemantics(t, schedule, func() sim.Stepper { return linkLatencyStepper{} }, trace)
 
 	want := strings.Join([]string{
@@ -83,8 +83,8 @@ func TestPerLinkBaseLatency(t *testing.T) {
 
 func TestNewDefaultsToAtLeastOneNode(t *testing.T) {
 	s := sim.New(sim.Schedule{Nodes: 0})
-	if len(s.Cluster.Nodes) != 1 {
-		t.Fatalf("got %d nodes, want 1", len(s.Cluster.Nodes))
+	if s.Schedule.Nodes != 1 {
+		t.Fatalf("got %d nodes, want 1", s.Schedule.Nodes)
 	}
 }
 
@@ -109,7 +109,7 @@ func TestStoreCannotEmitPhysicsEntries(t *testing.T) {
 		},
 	}
 
-	trace := sim.NewWithStepper(schedule, physicsForgingStepper{}).Run()
+	trace := sim.NewWithStepper(schedule, func() sim.Stepper { return physicsForgingStepper{} }).Run()
 	checkSemantics(t, schedule, func() sim.Stepper { return physicsForgingStepper{} }, trace)
 
 	want := strings.Join([]string{

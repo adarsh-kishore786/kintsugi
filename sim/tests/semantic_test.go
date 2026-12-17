@@ -479,8 +479,11 @@ func semanticTraceDiff(schedule sim.Schedule, newStepper func() sim.Stepper, got
 // can inspect store-side state if needed.
 func assertTraceSemantically(t *testing.T, schedule sim.Schedule, newStepper func() sim.Stepper, want string) sim.Stepper {
 	t.Helper()
-	stepper := newStepper()
-	trace := sim.NewWithStepper(schedule, stepper).Run()
+	var stepper sim.Stepper
+	trace := sim.NewWithStepper(schedule, func() sim.Stepper {
+		stepper = newStepper()
+		return stepper
+	}).Run()
 	checkSemantics(t, schedule, newStepper, trace)
 	assertTraceJSONL(t, trace, want)
 	return stepper

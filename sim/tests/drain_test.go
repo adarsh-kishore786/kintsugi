@@ -16,7 +16,7 @@ func TestRunDrainsInFlightMessagesAfterScheduleEnds(t *testing.T) {
 		},
 	}
 
-	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+	trace := sim.NewWithStepper(schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }).Run()
 	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, trace)
 
 	want := strings.Join([]string{

@@ -107,7 +107,7 @@ func runDemo() (demoResult, error) {
 		return demoResult{}, fmt.Errorf("parse schedule: %w", err)
 	}
 
-	simTrace := sim.NewWithStepper(schedule, newDemoStore(schedule.Nodes)).Run()
+	simTrace := sim.NewWithStepper(schedule, func() sim.Stepper { return newDemoStore(schedule.Nodes) }).Run()
 	semanticTrace := semanticTrace(schedule, func() sim.Stepper { return newDemoStore(schedule.Nodes) })
 
 	simJSON, err := simTrace.JSONL()

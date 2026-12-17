@@ -12,7 +12,7 @@ func TestDifferentialRandomSchedules(t *testing.T) {
 	rng := rand.New(rand.NewSource(12345))
 	for i := 0; i < 100; i++ {
 		schedule := randomSchedule(rng)
-		trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+		trace := sim.NewWithStepper(schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }).Run()
 		diff := semanticTraceDiff(schedule, func() sim.Stepper {
 			return newContractStore(schedule.Nodes)
 		}, trace, sim.MaxProcessedEvents)

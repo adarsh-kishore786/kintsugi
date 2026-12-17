@@ -16,7 +16,7 @@ func TestSemanticCheckerRejectsCorruptedTraces(t *testing.T) {
 	}
 	newStepper := func() sim.Stepper { return newContractStore(schedule.Nodes) }
 
-	correct := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+	correct := sim.NewWithStepper(schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }).Run()
 	if diff := semanticTraceDiff(schedule, newStepper, correct, sim.MaxProcessedEvents); diff != "" {
 		t.Fatalf("semantic checker rejected a correct trace: %s", diff)
 	}
@@ -88,7 +88,7 @@ func TestSemanticCheckerRejectsCorruptedTraces(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+			trace := sim.NewWithStepper(schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }).Run()
 			corrupted := tc.mutate(trace)
 			if diff := semanticTraceDiff(schedule, newStepper, corrupted, sim.MaxProcessedEvents); diff == "" {
 				t.Fatalf("semantic checker accepted corrupted trace (%s)", tc.name)

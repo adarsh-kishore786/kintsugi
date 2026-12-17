@@ -22,7 +22,7 @@ type Stepper interface {
 // Sim holds the deterministic testing environment for one run.
 type Sim struct {
 	Schedule    Schedule
-	Cluster     *store.Cluster
+	newStepper  func() Stepper
 	stepper     Stepper
 	crashed     map[int]bool
 	partitioned map[link]bool
@@ -45,23 +45,32 @@ func New(schedule Schedule) *Sim {
 	if n < 1 {
 		n = 1
 	}
+	schedule.Nodes = n
 
-	return NewWithStepper(schedule, store.New(n))
+	return NewWithStepper(schedule, func() Stepper {
+		return store.New(n)
+	})
 }
 
 // NewWithStepper creates a simulation environment driven by a custom
-// Stepper. The default New uses the real store cluster; this seam exists
-// so tests can verify that store-authored physics is impossible.
-func NewWithStepper(schedule Schedule, st Stepper) *Sim {
+// stepper factory. Each Run calls newStepper to obtain a fresh store, so
+// repeated runs start from a clean slate. The default New uses the real
+// store cluster; this seam exists so tests can substitute fake steppers.
+func NewWithStepper(schedule Schedule, newStepper func() Stepper) *Sim {
 	n := schedule.Nodes
 	if n < 1 {
 		n = 1
 	}
+	schedule.Nodes = n
+	if newStepper == nil {
+		newStepper = func() Stepper {
+			return store.New(n)
+		}
+	}
 
 	return &Sim{
 		Schedule:    schedule,
-		Cluster:     store.New(n),
-		stepper:     st,
+		newStepper:  newStepper,
 		crashed:     make(map[int]bool),
 		partitioned: make(map[link]bool),
 		queue:       &eventQueue{},
@@ -95,6 +104,7 @@ func (s *Sim) Run() Trace {
 	s.crashed = make(map[int]bool)
 	s.partitioned = make(map[link]bool)
 	s.rng = rand.New(rand.NewSource(s.Schedule.Seed))
+	s.stepper = s.newStepper()
 	for _, ev := range s.Schedule.Events {
 		s.queue.push(queuedEvent{at: ev.At, op: ev.Op, fault: ev.Fault})
 	}

@@ -21,7 +21,7 @@ func TestIntegrationPartitionDelayDropAndHeal(t *testing.T) {
 		},
 	}
 
-	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+	trace := sim.NewWithStepper(schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }).Run()
 	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, trace)
 
 	want := strings.Join([]string{
@@ -60,7 +60,7 @@ func TestIntegrationCrashRestartQueuedDeliveryAndReject(t *testing.T) {
 		},
 	}
 
-	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+	trace := sim.NewWithStepper(schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }).Run()
 	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, trace)
 
 	want := strings.Join([]string{
@@ -100,7 +100,7 @@ func TestIntegrationFaultStormIsDeterministic(t *testing.T) {
 		},
 	}
 
-	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+	trace := sim.NewWithStepper(schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }).Run()
 	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, trace)
 
 	want := strings.Join([]string{
@@ -142,7 +142,7 @@ func TestIntegrationFaultStormIsDeterministic(t *testing.T) {
 	}, "\n")
 
 	for i := 0; i < 5; i++ {
-		trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+		trace := sim.NewWithStepper(schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }).Run()
 		assertTraceJSONL(t, trace, want)
 	}
 }
@@ -194,8 +194,11 @@ func TestIntegrationMessagePayloadIsFrozenAfterStoreMutation(t *testing.T) {
 		},
 	}
 
-	stepper := &mutatingMsgStepper{}
-	trace := sim.NewWithStepper(schedule, stepper).Run()
+	var stepper *mutatingMsgStepper
+	trace := sim.NewWithStepper(schedule, func() sim.Stepper {
+		stepper = &mutatingMsgStepper{}
+		return stepper
+	}).Run()
 	checkSemantics(t, schedule, func() sim.Stepper { return &mutatingMsgStepper{} }, trace)
 
 	want := strings.Join([]string{

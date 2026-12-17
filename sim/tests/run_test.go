@@ -102,12 +102,44 @@ func TestRepeatedRunResetsJitterState(t *testing.T) {
 		"",
 	}, "\n")
 
-	s := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes))
+	s := sim.NewWithStepper(schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) })
 	first := s.Run()
 	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, first)
 	assertTraceJSONL(t, first, want)
 	second := s.Run()
 	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, second)
+	assertTraceJSONL(t, second, want)
+}
+
+type statefulStepper struct {
+	count int
+}
+
+func (s *statefulStepper) Step(store.Event) []store.Effect {
+	s.count++
+	return []store.Effect{store.Ack{Node: 0, Op: s.count}}
+}
+
+func TestRunStartsFromCleanStepperState(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  1,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+		},
+	}
+
+	s := sim.NewWithStepper(schedule, func() sim.Stepper {
+		return &statefulStepper{}
+	})
+	want := strings.Join([]string{
+		`{"at":0,"kind":"ack","node":0,"op":1}`,
+		"",
+	}, "\n")
+
+	first := s.Run()
+	assertTraceJSONL(t, first, want)
+	second := s.Run()
 	assertTraceJSONL(t, second, want)
 }
 

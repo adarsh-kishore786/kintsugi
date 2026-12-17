@@ -126,7 +126,7 @@ func TestContractPassingTrace(t *testing.T) {
 		t.Fatalf("ParseSchedule returned error: %v", err)
 	}
 
-	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+	trace := sim.NewWithStepper(schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }).Run()
 	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, trace)
 	got, err := trace.JSONL()
 	if err != nil {
@@ -171,7 +171,7 @@ func TestContractFailingTrace(t *testing.T) {
 		t.Fatalf("ParseSchedule returned error: %v", err)
 	}
 
-	trace := sim.NewWithStepper(schedule, newContractStore(schedule.Nodes)).Run()
+	trace := sim.NewWithStepper(schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }).Run()
 	checkSemantics(t, schedule, func() sim.Stepper { return newContractStore(schedule.Nodes) }, trace)
 	got, err := trace.JSONL()
 	if err != nil {

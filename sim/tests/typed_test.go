@@ -36,7 +36,7 @@ func TestAllStoreEffectsConvertToTypedEntries(t *testing.T) {
 			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "k", Value: "v", To: 0}},
 		},
 	}
-	trace := sim.NewWithStepper(schedule, allEffectsStepper{}).Run()
+	trace := sim.NewWithStepper(schedule, func() sim.Stepper { return allEffectsStepper{} }).Run()
 	data, err := trace.JSONL()
 	if err != nil {
 		t.Fatalf("JSONL: %v", err)

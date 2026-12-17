@@ -44,8 +44,11 @@ func TestRunTerminatesOnEndlessMessageLoop(t *testing.T) {
 		},
 	}
 
-	stepper := &infiniteStepper{}
-	s := sim.NewWithStepper(schedule, stepper)
+	var stepper *infiniteStepper
+	s := sim.NewWithStepper(schedule, func() sim.Stepper {
+		stepper = &infiniteStepper{}
+		return stepper
+	})
 	s.MaxEvents = 3
 	trace := s.Run()
 	checkSemanticsWithLimit(t, schedule, func() sim.Stepper { return &infiniteStepper{} }, trace, 3)
