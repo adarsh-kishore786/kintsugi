@@ -1,0 +1,634 @@
+package verify
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"sort"
+
+	"github.com/adarsh-kishore786/kintsugi/sim"
+)
+
+type violation struct {
+	invariant string
+	op        int
+	line      int
+	detail    string
+}
+
+// Check evaluates the frozen invariants against a trace for a schedule.
+// Schedule validity (including clean-window length) is the responsibility
+// of the attack commands; Check assumes the schedule already satisfies
+// the bounds.
+func Check(schedule sim.Schedule, trace Trace) Verdict {
+	ops := opMap(schedule)
+
+	var all []violation
+	all = append(all, checkNoLostAckedWrite(ops, trace)...)
+	all = append(all, checkMonotonicReads(ops, trace)...)
+	all = append(all, checkCoordinationUniqueness(trace)...)
+	all = append(all, checkHistoryPrefixAgreement(trace)...)
+	all = append(all, checkDurableWriteSurviveRestart(trace)...)
+	all = append(all, livenessViolations(schedule, ops, trace)...)
+
+	if len(all) == 0 {
+		return Verdict{Pass: true}
+	}
+
+	best := all[0]
+	for _, v := range all[1:] {
+		if violationBefore(v, best) {
+			best = v
+		}
+	}
+	return Verdict{
+		Pass:      false,
+		Invariant: best.invariant,
+		Op:        best.op,
+		TraceLine: best.line,
+		Detail:    best.detail,
+	}
+}
+
+func violationBefore(a, b violation) bool {
+	la, lb := a.line, b.line
+	if la == 0 {
+		la = math.MaxInt
+	}
+	if lb == 0 {
+		lb = math.MaxInt
+	}
+	if la != lb {
+		return la < lb
+	}
+	return violationPriority(a.invariant) < violationPriority(b.invariant)
+}
+
+func violationPriority(inv string) int {
+	if inv == "liveness-floor" {
+		return 0
+	}
+	return 1
+}
+
+func opMap(s sim.Schedule) map[int]*sim.Op {
+	ops := make(map[int]*sim.Op)
+	for i := range s.Events {
+		if op := s.Events[i].Op; op != nil {
+			ops[op.ID] = op
+		}
+	}
+	return ops
+}
+
+func entryOpID(e Entry) (int, bool) {
+	if e.Op == nil {
+		return 0, false
+	}
+	return *e.Op, true
+}
+
+func opFor(ops map[int]*sim.Op, e Entry) *sim.Op {
+	id, ok := entryOpID(e)
+	if !ok {
+		return nil
+	}
+	return ops[id]
+}
+
+type ackedWrite struct {
+	op      int
+	line    int
+	value   string
+	deleted bool
+}
+
+// checkNoLostAckedWrite implements invariant 1.
+func checkNoLostAckedWrite(ops map[int]*sim.Op, trace Trace) []violation {
+	acked := make(map[string]ackedWrite)
+	var out []violation
+
+	for i, e := range trace {
+		line := i + 1
+		switch e.Kind {
+		case "ack":
+			id, ok := entryOpID(e)
+			if !ok {
+				continue
+			}
+			op := ops[id]
+			if op == nil {
+				continue
+			}
+			switch op.Kind {
+			case "put":
+				acked[op.Key] = ackedWrite{op: id, line: line, value: op.Value}
+			case "delete":
+				acked[op.Key] = ackedWrite{op: id, line: line, deleted: true}
+			}
+
+		case "read":
+			id, ok := entryOpID(e)
+			if !ok {
+				continue
+			}
+			op := ops[id]
+			if op == nil {
+				continue
+			}
+			state, ok := acked[op.Key]
+			if !ok {
+				continue
+			}
+			found := e.Found != nil && *e.Found
+			value := ""
+			if e.Value != nil {
+				value = *e.Value
+			}
+			if state.deleted {
+				if found {
+					out = append(out, violation{
+						invariant: "no-lost-acknowledged-write",
+						op:        state.op,
+						line:      line,
+						detail:    fmt.Sprintf("delete %q acked at line %d; read at line %d returned %q", op.Key, state.line, line, value),
+					})
+				}
+				continue
+			}
+			if !found || value != state.value {
+				out = append(out, violation{
+					invariant: "no-lost-acknowledged-write",
+					op:        state.op,
+					line:      line,
+					detail:    fmt.Sprintf("put %q=%q acked at line %d; read at line %d returned (%q, %v)", op.Key, state.value, state.line, line, value, found),
+				})
+			}
+		}
+	}
+	return out
+}
+
+// checkMonotonicReads implements invariant 2.
+func checkMonotonicReads(ops map[int]*sim.Op, trace Trace) []violation {
+	versions := make(map[string]map[string]int)
+	deleteVersion := make(map[string]int)
+	type seenKey struct {
+		client int
+		key    string
+	}
+	seen := make(map[seenKey]int)
+	nextVersion := 0
+	var out []violation
+
+	for i, e := range trace {
+		line := i + 1
+		switch e.Kind {
+		case "ack":
+			id, ok := entryOpID(e)
+			if !ok {
+				continue
+			}
+			op := ops[id]
+			if op == nil {
+				continue
+			}
+			switch op.Kind {
+			case "put":
+				nextVersion++
+				if versions[op.Key] == nil {
+					versions[op.Key] = make(map[string]int)
+				}
+				versions[op.Key][op.Value] = nextVersion
+			case "delete":
+				nextVersion++
+				deleteVersion[op.Key] = nextVersion
+			}
+
+		case "read":
+			id, ok := entryOpID(e)
+			if !ok {
+				continue
+			}
+			op := ops[id]
+			if op == nil {
+				continue
+			}
+			sk := seenKey{client: op.Client, key: op.Key}
+			prev, hadPrev := seen[sk]
+			found := e.Found != nil && *e.Found
+			if !found {
+				if hadPrev && deleteVersion[op.Key] < prev {
+					out = append(out, violation{
+						invariant: "monotonic-reads",
+						op:        id,
+						line:      line,
+						detail:    fmt.Sprintf("client %d saw %q then later got a miss", op.Client, op.Key),
+					})
+				}
+				continue
+			}
+			value := ""
+			if e.Value != nil {
+				value = *e.Value
+			}
+			ver, ok := versions[op.Key][value]
+			if !ok {
+				continue
+			}
+			if hadPrev && ver < prev {
+				out = append(out, violation{
+					invariant: "monotonic-reads",
+					op:        id,
+					line:      line,
+					detail:    fmt.Sprintf("client %d read older value %q for %q", op.Client, value, op.Key),
+				})
+			}
+			if !hadPrev || ver > prev {
+				seen[sk] = ver
+			}
+		}
+	}
+	return out
+}
+
+// checkCoordinationUniqueness implements invariant 3.
+func checkCoordinationUniqueness(trace Trace) []violation {
+	owners := make(map[int]int)
+	var out []violation
+	for i, e := range trace {
+		if e.Kind != "claim-coordination" || e.Node == nil || e.Epoch == nil {
+			continue
+		}
+		node, epoch := *e.Node, *e.Epoch
+		if owner, ok := owners[epoch]; ok && owner != node {
+			out = append(out, violation{
+				invariant: "coordination-uniqueness",
+				line:      i + 1,
+				detail:    fmt.Sprintf("epoch %d claimed by node %d and node %d", epoch, owner, node),
+			})
+			continue
+		}
+		owners[epoch] = node
+	}
+	return out
+}
+
+// checkHistoryPrefixAgreement implements invariant 4.
+func checkHistoryPrefixAgreement(trace Trace) []violation {
+	histories := make(map[int]map[int]int)
+	lines := make(map[int]map[int]int)
+	for i, e := range trace {
+		if e.Kind != "durable-write" || e.Node == nil || e.Sequence == nil || e.Epoch == nil {
+			continue
+		}
+		node, seq, epoch := *e.Node, *e.Sequence, *e.Epoch
+		if histories[node] == nil {
+			histories[node] = make(map[int]int)
+			lines[node] = make(map[int]int)
+		}
+		histories[node][seq] = epoch
+		lines[node][seq] = i + 1
+	}
+
+	nodes := sortedIntKeys(histories)
+	var out []violation
+	for i := 0; i < len(nodes); i++ {
+		for j := i + 1; j < len(nodes); j++ {
+			a, b := nodes[i], nodes[j]
+			for _, sequence := range sortedIntKeys(histories[a]) {
+				epochA := histories[a][sequence]
+				epochB, ok := histories[b][sequence]
+				if !ok || epochA != epochB {
+					continue
+				}
+				for k := 0; k <= sequence; k++ {
+					ea, oka := histories[a][k]
+					eb, okb := histories[b][k]
+					if oka != okb || (oka && ea != eb) {
+						line := lines[a][sequence]
+						if lines[b][sequence] > line {
+							line = lines[b][sequence]
+						}
+						out = append(out, violation{
+							invariant: "history-prefix-agreement",
+							line:      line,
+							detail:    fmt.Sprintf("nodes %d and %d share sequence %d epoch %d but differ at sequence %d", a, b, sequence, epochA, k),
+						})
+						break
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// checkDurableWriteSurviveRestart implements invariant 5.
+func checkDurableWriteSurviveRestart(trace Trace) []violation {
+	durable := make(map[int]map[int]int)
+	pending := make(map[int]map[int]int)
+	var out []violation
+
+	for i, e := range trace {
+		line := i + 1
+		switch e.Kind {
+		case "durable-write":
+			if e.Node == nil || e.Sequence == nil || e.Epoch == nil {
+				continue
+			}
+			node, seq, epoch := *e.Node, *e.Sequence, *e.Epoch
+			if durable[node] == nil {
+				durable[node] = make(map[int]int)
+			}
+			durable[node][seq] = epoch
+
+		case "crash":
+			if e.Node == nil {
+				continue
+			}
+			node := *e.Node
+			snapshot := make(map[int]int)
+			for seq, epoch := range durable[node] {
+				snapshot[seq] = epoch
+			}
+			pending[node] = snapshot
+
+		case "recover":
+			if e.Node == nil {
+				continue
+			}
+			node := *e.Node
+			for _, seq := range sortedIntKeys(pending[node]) {
+				epoch := pending[node][seq]
+				if !stateContains(e.State, seq, epoch) {
+					out = append(out, violation{
+						invariant: "durable-write-survive-restart",
+						line:      line,
+						detail:    fmt.Sprintf("node %d recovered without durable write sequence=%d epoch=%d", node, seq, epoch),
+					})
+				}
+			}
+			delete(pending, node)
+		}
+	}
+	return out
+}
+
+func stateContains(state any, sequence, epoch int) bool {
+	switch v := state.(type) {
+	case map[string]any:
+		seq, okSeq := intValue(v["sequence"])
+		ep, okEpoch := intValue(v["epoch"])
+		if okSeq && okEpoch && seq == sequence && ep == epoch {
+			return true
+		}
+		for _, child := range v {
+			if stateContains(child, sequence, epoch) {
+				return true
+			}
+		}
+	case []any:
+		for _, child := range v {
+			if stateContains(child, sequence, epoch) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func intValue(v any) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int64:
+		return int(n), true
+	case float64:
+		if float64(int(n)) == n {
+			return int(n), true
+		}
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return int(i), true
+		}
+	}
+	return 0, false
+}
+
+func sortedIntKeys[V any](m map[int]V) []int {
+	keys := make([]int, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Ints(keys)
+	return keys
+}
+
+func isFaultKind(kind string) bool {
+	switch kind {
+	case "crash", "restart", "partition", "heal", "drop", "delay":
+		return true
+	}
+	return false
+}
+
+// livenessViolations implements invariant 6 over fault-free windows.
+func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace) []violation {
+	type writeState struct {
+		value   string
+		deleted bool
+	}
+	globalAcked := make(map[string]writeState)
+	pendingWrites := make(map[string]map[int]bool)
+	var out []violation
+
+	addPending := func(op *sim.Op) {
+		if op == nil || (op.Kind != "put" && op.Kind != "delete") {
+			return
+		}
+		if pendingWrites[op.Key] == nil {
+			pendingWrites[op.Key] = make(map[int]bool)
+		}
+		pendingWrites[op.Key][op.ID] = true
+	}
+	removePending := func(op *sim.Op) {
+		if op == nil {
+			return
+		}
+		delete(pendingWrites[op.Key], op.ID)
+		if len(pendingWrites[op.Key]) == 0 {
+			delete(pendingWrites, op.Key)
+		}
+	}
+
+	updateGlobal := func(e Entry) {
+		switch e.Kind {
+		case "accept":
+			addPending(opFor(ops, e))
+		case "ack":
+			op := opFor(ops, e)
+			if op == nil {
+				return
+			}
+			switch op.Kind {
+			case "put":
+				globalAcked[op.Key] = writeState{value: op.Value}
+			case "delete":
+				globalAcked[op.Key] = writeState{deleted: true}
+			}
+			removePending(op)
+		case "reject":
+			removePending(opFor(ops, e))
+		}
+	}
+
+	windowSeen := make(map[int]*sim.Op)
+	windowAcked := make(map[int]bool)
+
+	checkWindow := func(startTick, endTick int64, endLine int) {
+		// Include schedule puts/deletes in this clean window even if the
+		// store emitted no trace entry for them.
+		for i := range schedule.Events {
+			ev := schedule.Events[i]
+			op := ev.Op
+			if op == nil || (op.Kind != "put" && op.Kind != "delete") {
+				continue
+			}
+			if ev.At > startTick && ev.At < endTick {
+				if _, ok := windowSeen[op.ID]; !ok {
+					windowSeen[op.ID] = op
+				}
+			}
+		}
+
+		ids := make([]int, 0, len(windowSeen))
+		for id := range windowSeen {
+			ids = append(ids, id)
+		}
+		sort.Ints(ids)
+		for _, id := range ids {
+			if windowAcked[id] {
+				continue
+			}
+			op := windowSeen[id]
+			out = append(out, violation{
+				invariant: "liveness-floor",
+				op:        op.ID,
+				line:      endLine,
+				detail:    fmt.Sprintf("%s %q=%q was not acknowledged in a fault-free window", op.Kind, op.Key, op.Value),
+			})
+		}
+	}
+
+	crashed := make(map[int]bool)
+	partitioned := make(map[[2]int]bool)
+	faultActive := func() bool { return len(crashed) > 0 || len(partitioned) > 0 }
+
+	windowStart := int64(math.MinInt64)
+	for i, e := range trace {
+		line := i + 1
+
+		if isFaultKind(e.Kind) {
+			if !faultActive() {
+				checkWindow(windowStart, e.At, line)
+			}
+			windowSeen = make(map[int]*sim.Op)
+			windowAcked = make(map[int]bool)
+
+			switch e.Kind {
+			case "crash":
+				if e.Node != nil {
+					crashed[*e.Node] = true
+				}
+			case "restart":
+				if e.Node != nil {
+					delete(crashed, *e.Node)
+				}
+			case "partition":
+				if e.A != nil && e.B != nil {
+					partitioned[[2]int{min(*e.A, *e.B), max(*e.A, *e.B)}] = true
+				}
+			case "heal":
+				if e.A != nil && e.B != nil {
+					delete(partitioned, [2]int{min(*e.A, *e.B), max(*e.A, *e.B)})
+				}
+			}
+			if !faultActive() {
+				windowStart = e.At
+			}
+			continue
+		}
+
+		clean := !faultActive()
+
+		// Global ack/pending state is updated in every window: an ack is
+		// a promise regardless of faults, and later reads depend on it.
+		updateGlobal(e)
+
+		if !clean {
+			continue
+		}
+
+		if op := opFor(ops, e); op != nil {
+			if op.Kind == "put" || op.Kind == "delete" {
+				if _, ok := windowSeen[op.ID]; !ok {
+					windowSeen[op.ID] = op
+				}
+			}
+		}
+		if e.Kind == "ack" {
+			if id, ok := entryOpID(e); ok {
+				windowAcked[id] = true
+			}
+		}
+		if e.Kind == "read" {
+			id, ok := entryOpID(e)
+			if !ok {
+				continue
+			}
+			op := ops[id]
+			if op == nil {
+				continue
+			}
+			if len(pendingWrites[op.Key]) > 0 {
+				// Read concurrent with an in-flight write: two legal answers.
+				continue
+			}
+			state, ok := globalAcked[op.Key]
+			if !ok {
+				continue
+			}
+			found := e.Found != nil && *e.Found
+			value := ""
+			if e.Value != nil {
+				value = *e.Value
+			}
+			if state.deleted {
+				if found {
+					out = append(out, violation{
+						invariant: "liveness-floor",
+						op:        id,
+						line:      line,
+						detail:    fmt.Sprintf("get %q returned %q, want miss after acked delete", op.Key, value),
+					})
+				}
+				continue
+			}
+			if !found || value != state.value {
+				out = append(out, violation{
+					invariant: "liveness-floor",
+					op:        id,
+					line:      line,
+					detail:    fmt.Sprintf("get %q returned (%q, %v), want (%q, true)", op.Key, value, found, state.value),
+				})
+			}
+		}
+	}
+
+	if !faultActive() {
+		endLine := len(trace)
+		checkWindow(windowStart, math.MaxInt64, endLine)
+	}
+	return out
+}
