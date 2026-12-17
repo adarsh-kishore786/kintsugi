@@ -1,6 +1,24 @@
 package adapters
 
-import "github.com/adarsh-kishore786/kintsugi/tools/cli"
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/adarsh-kishore786/kintsugi/sim"
+	"github.com/adarsh-kishore786/kintsugi/tools/attack"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
+)
+
+type validateEntry struct {
+	attack.Decision
+	Proposal string `json:"proposal"`
+}
 
 func Validate(ctx *cli.Context, args []string) int {
 	fs := cli.NewFlagSet(ctx, "attack validate")
@@ -16,5 +34,180 @@ func Validate(ctx *cli.Context, args []string) int {
 	if err := cli.RequireFlag("proposal", proposal); err != nil {
 		return cli.WriteError(ctx, err)
 	}
-	return cli.WriteError(ctx, cli.NotImplemented("attack validate"))
+	if generation < 0 {
+		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "flag --generation must be >= 0"})
+	}
+
+	opts := attack.ValidateOptions{
+		ExistingHashes: existingScheduleHashes(),
+	}
+	if generation > 0 {
+		opts.Generation = generation
+		opts.SuiteSize = suiteSize("suites/train")
+	}
+
+	if proposal == "stdin" || proposal == "-" {
+		data, err := io.ReadAll(ctx.Stdin)
+		if err != nil {
+			return cli.WriteError(ctx, err)
+		}
+		s, err := parseProposal(data)
+		if err != nil {
+			return cli.WriteError(ctx, err)
+		}
+		decision := attack.ValidateWithOptions(s, opts)
+		return renderSingleDecision(ctx, jsonOut, decision)
+	}
+
+	info, err := os.Stat(proposal)
+	if err != nil {
+		return cli.WriteError(ctx, err)
+	}
+	if !info.IsDir() {
+		data, err := os.ReadFile(proposal)
+		if err != nil {
+			return cli.WriteError(ctx, err)
+		}
+		s, err := parseProposal(data)
+		if err != nil {
+			return cli.WriteError(ctx, err)
+		}
+		decision := attack.ValidateWithOptions(s, opts)
+		return renderSingleDecision(ctx, jsonOut, decision)
+	}
+
+	entries, err := os.ReadDir(proposal)
+	if err != nil {
+		return cli.WriteError(ctx, err)
+	}
+	var names []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		names = append(names, entry.Name())
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: fmt.Sprintf("no proposal files in %s", proposal)})
+	}
+
+	results := make([]validateEntry, 0, len(names))
+	anyInvalid := false
+	for _, name := range names {
+		path := filepath.Join(proposal, name)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return cli.WriteError(ctx, err)
+		}
+		s, err := parseProposal(data)
+		if err != nil {
+			return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: fmt.Sprintf("%s: %v", path, err)})
+		}
+		decision := attack.ValidateWithOptions(s, opts)
+		results = append(results, validateEntry{Decision: decision, Proposal: path})
+		if !decision.Valid {
+			anyInvalid = true
+		}
+	}
+	if jsonOut {
+		if err := cli.WriteJSON(ctx, results); err != nil {
+			return cli.WriteError(ctx, err)
+		}
+	} else {
+		for _, entry := range results {
+			fmt.Fprintf(ctx.Stdout, "%s: %s\n", entry.Proposal, formatDecision(entry.Decision))
+		}
+	}
+	if anyInvalid {
+		return 1
+	}
+	return 0
+}
+
+func parseProposal(data []byte) (sim.Schedule, error) {
+	var envelope struct {
+		Schedule json.RawMessage `json:"schedule"`
+	}
+	if err := json.Unmarshal(data, &envelope); err != nil {
+		return sim.Schedule{}, fmt.Errorf("parse proposal: %w", err)
+	}
+	raw := bytes.TrimSpace(envelope.Schedule)
+	if len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
+		data = raw
+	}
+	s, err := sim.ParseSchedule(data)
+	if err != nil {
+		return sim.Schedule{}, err
+	}
+	return s, nil
+}
+
+func existingScheduleHashes() map[string]bool {
+	out := make(map[string]bool)
+	for _, dir := range []string{"suites/train", "suites/heldout"} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+				continue
+			}
+			s, err := sim.LoadSchedule(filepath.Join(dir, entry.Name()))
+			if err != nil {
+				continue
+			}
+			h, err := attack.ContentHash(s)
+			if err != nil {
+				continue
+			}
+			out[h] = true
+		}
+	}
+	return out
+}
+
+func suiteSize(dir string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") {
+			n++
+		}
+	}
+	return n
+}
+
+func renderSingleDecision(ctx *cli.Context, jsonOut bool, decision attack.Decision) int {
+	if jsonOut {
+		if err := cli.WriteJSON(ctx, decision); err != nil {
+			return cli.WriteError(ctx, err)
+		}
+	} else {
+		fmt.Fprintln(ctx.Stdout, formatDecision(decision))
+	}
+	if !decision.Valid {
+		return 1
+	}
+	return 0
+}
+
+func formatDecision(decision attack.Decision) string {
+	if decision.Valid {
+		return "VALID"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "INVALID codes=%s", strings.Join(decision.Codes, ","))
+	for _, issue := range decision.Issues {
+		if issue.Event != nil {
+			fmt.Fprintf(&b, "\n  [%s] event=%d: %s", issue.Code, *issue.Event, issue.Detail)
+		} else {
+			fmt.Fprintf(&b, "\n  [%s]: %s", issue.Code, issue.Detail)
+		}
+	}
+	return b.String()
 }

@@ -3,7 +3,6 @@ package adapters
 import (
 	"fmt"
 
-	"github.com/adarsh-kishore786/kintsugi/sim"
 	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 	"github.com/adarsh-kishore786/kintsugi/tools/verify"
 )
@@ -25,7 +24,7 @@ func Check(ctx *cli.Context, args []string) int {
 		return cli.WriteError(ctx, err)
 	}
 
-	schedule, err := sim.LoadSchedule(schedulePath)
+	schedule, err := loadScheduleArg(schedulePath)
 	if err != nil {
 		return cli.WriteError(ctx, err)
 	}

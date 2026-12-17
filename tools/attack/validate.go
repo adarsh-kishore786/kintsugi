@@ -197,3 +197,8 @@ func ValidateWithOptions(s sim.Schedule, opts ValidateOptions) Decision {
 	sort.Strings(codes)
 	return Decision{Valid: false, Codes: codes, Issues: issues}
 }
+
+// ContentHash returns the canonical content hash used as a schedule id.
+func ContentHash(s sim.Schedule) (string, error) {
+	return internal.ContentHash(s)
+}

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/adarsh-kishore786/kintsugi/sim"
 	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 	"github.com/adarsh-kishore786/kintsugi/tools/verify"
 )
@@ -28,7 +27,7 @@ func Replay(ctx *cli.Context, args []string) int {
 		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "flag --times must be > 0"})
 	}
 
-	schedule, err := sim.LoadSchedule(schedulePath)
+	schedule, err := loadScheduleArg(schedulePath)
 	if err != nil {
 		return cli.WriteError(ctx, err)
 	}

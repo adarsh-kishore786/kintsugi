@@ -1,10 +1,10 @@
 package adapters
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
-	"github.com/adarsh-kishore786/kintsugi/sim"
 	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 	"github.com/adarsh-kishore786/kintsugi/tools/verify"
 )
@@ -29,7 +29,7 @@ func Run(ctx *cli.Context, args []string) int {
 		return cli.WriteError(ctx, err)
 	}
 
-	schedule, err := sim.LoadSchedule(schedulePath)
+	schedule, err := loadScheduleArg(schedulePath)
 	if err != nil {
 		return cli.WriteError(ctx, err)
 	}
@@ -42,7 +42,7 @@ func Run(ctx *cli.Context, args []string) int {
 		if err != nil {
 			return cli.WriteError(ctx, err)
 		}
-		if err := os.WriteFile(outPath, data, 0o644); err != nil {
+		if err := writeCreateOnly(outPath, data); err != nil {
 			return cli.WriteError(ctx, err)
 		}
 	}
@@ -60,6 +60,23 @@ func Run(ctx *cli.Context, args []string) int {
 		return 1
 	}
 	return 0
+}
+
+// writeCreateOnly writes data to path with O_EXCL. Existing files are
+// never overwritten (the spec treats traces as create-only artifacts).
+func writeCreateOnly(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return &cli.ExitError{Code: 2, Msg: fmt.Sprintf("refusing to overwrite existing file %s", path)}
+		}
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func formatVerdict(v verify.Verdict, truncated bool) string {

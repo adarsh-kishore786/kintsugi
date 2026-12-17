@@ -10,11 +10,11 @@ import (
 
 // ReplayResult reports the outcome of a deterministic replay check.
 type ReplayResult struct {
-	OK         bool
-	Runs       int
-	FailedRun  int // 1-based run index; 0 if the stored trace differed
-	FailedLine int // 1-based line number; 0 if not line-specific
-	Detail     string
+	OK         bool   `json:"ok"`
+	Runs       int    `json:"runs"`
+	FailedRun  int    `json:"failed_run"`  // 1-based run index; 0 if the stored trace differed
+	FailedLine int    `json:"failed_line"` // 1-based line number; 0 if not line-specific
+	Detail     string `json:"detail"`
 }
 
 // Replay runs schedule times times with fresh simulator/store instances
