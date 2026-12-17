@@ -70,6 +70,20 @@ func ParseTrace(r io.Reader) (Trace, error) {
 	return trace, nil
 }
 
+// JSONL encodes the trace as one JSON object per line.
+func (t Trace) JSONL() ([]byte, error) {
+	var out []byte
+	for _, entry := range t {
+		line, err := json.Marshal(entry)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, line...)
+		out = append(out, '\n')
+	}
+	return out, nil
+}
+
 // LoadTrace reads and decodes a JSONL trace file.
 func LoadTrace(path string) (Trace, error) {
 	f, err := os.Open(path)
