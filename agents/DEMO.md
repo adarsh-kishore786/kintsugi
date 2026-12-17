@@ -8,6 +8,11 @@ export PATH=$HOME/.local/toolchain/go/bin:$PATH   # if go is not on PATH
 make demo
 ```
 
+`make demo` starts with the **testbed demo** (`go run ./cmd/kintsugi/demo
+-addr ""`): a hardcoded schedule runs through the simulator, and the trace
+is verified against the independent semantic model and the hardcoded
+expected trace (both must PASS) before the agent loop runs.
+
 Needs the Nexus API key: the harness resolves `FIREWORKS_API_KEY` /
 `NEXUS_API_KEY`, falling back to the local OpenCode Nexus provider
 config for development.
@@ -35,6 +40,35 @@ Runtime: ~1–2 minutes, ~10 model calls, roughly $0.10 per demo run.
 4. `agents report` — routing table (served model per call) + growth curve
    into `agents/results/report.html` and `report.json`.
 
+## Visual demo (live dashboard)
+
+Terminal 1 (leave running) — the live harness dashboard:
+
+```sh
+go run ./agents serve        # or: make serve
+```
+
+Open `http://127.0.0.1:8787/` — summary cards, growth curve, cycle
+table, routing table and a live attempt feed, refreshed every 2s from
+`agents/results/`.
+
+Terminal 2 (leave running) — the testbed demo frontend (simulator trace
+vs semantic model, served by `cmd/kintsugi/demo`):
+
+```sh
+go run ./cmd/kintsugi/demo   # or: make serve-testbed  → http://127.0.0.1:8090/
+```
+
+Terminal 3:
+
+```sh
+make demo
+```
+
+Watch the dashboard update live as attacks are admitted, the heal agent
+calls tools, patches get rejected/accepted, and branches appear. The
+harness dashboard links to the testbed demo page (and back).
+
 ## What to show on screen
 
 - **Terminal** — `make demo` output (phases, models served, tool calls,
@@ -43,10 +77,8 @@ Runtime: ~1–2 minutes, ~10 model calls, roughly $0.10 per demo run.
   `git show kintsugi/gen-001` (the accepted store patch).
 - **Evidence** — `agents/results/attempts.jsonl` (one row per model/tool
   call) and `agents/results/cycles.jsonl` (growth data).
-- **Visual report** — open `agents/results/report.html` in a browser
-  (routing table + growth curve), or serve it:
-  `python3 -m http.server 8931 --directory agents` →
-  `http://127.0.0.1:8931/results/report.html`.
+- **Visual report** — the live dashboard (`go run ./agents serve` →
+  `http://127.0.0.1:8787/`), or the static `agents/results/report.html`.
 
 ## Reset only
 
@@ -58,5 +90,5 @@ go run ./agents reset      # or: make demo-reset
 
 - `go run ./agents -cycles 2 -attack-fanout 3` — cycles and attack fan-out
 - `-heal-patches 8 -heal-tools 16` — heal agent budgets
-- `-max-tokens 16384` — completion budget per call
+- `-max-tokens 32768` — completion budget per call (a call that burns the whole budget on reasoning is retried once, doubled)
 - `go run ./agents report` — rebuild report from the logs

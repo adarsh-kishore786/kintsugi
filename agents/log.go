@@ -47,6 +47,7 @@ type attemptRecord struct {
 	RegressionOK bool     `json:"regressionOk"`
 	Accepted     bool     `json:"accepted"`
 	Violation    bool     `json:"violation,omitempty"`
+	LengthRetry  bool     `json:"lengthRetry,omitempty"`
 	Rejection    string   `json:"rejectionReason,omitempty"`
 	Detail       string   `json:"detail,omitempty"`
 	Error        string   `json:"error,omitempty"`

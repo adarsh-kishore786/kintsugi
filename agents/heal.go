@@ -118,6 +118,7 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 		rec.CompTokens = res.CompletionTokens
 		rec.CostUSD = res.CostUSD
 		rec.LatencyMs = res.LatencyMs
+		rec.LengthRetry = res.LengthRetried
 
 		if len(res.ToolCalls) > 0 {
 			var names []string

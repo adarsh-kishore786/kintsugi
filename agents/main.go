@@ -68,7 +68,7 @@ func main() {
 	attackFanout := flag.Int("attack-fanout", 3, "attack attempts per cycle (parallel)")
 	maxPatches := flag.Int("heal-patches", 8, "max patch proposals per heal cycle")
 	maxToolCalls := flag.Int("heal-tools", 16, "max heal tool calls per cycle")
-	maxTokens := flag.Int("max-tokens", 16384, "max completion tokens per call")
+	maxTokens := flag.Int("max-tokens", 32768, "max completion tokens per call (auto-retried doubled once on finish_reason=length)")
 	temperature := flag.Float64("temperature", -1, "sampling temperature (-1 omits it)")
 	branchPrefix := flag.String("branch-prefix", "kintsugi/gen", "branch prefix for the evolution chain")
 	baseBranch := flag.String("base-branch", "main", "base branch for generation 1")

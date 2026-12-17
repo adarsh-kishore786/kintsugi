@@ -119,6 +119,7 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 		rec.CompTokens = chatRes.CompletionTokens
 		rec.CostUSD = chatRes.CostUSD
 		rec.LatencyMs = chatRes.LatencyMs
+		rec.LengthRetry = chatRes.LengthRetried
 		rec.Patch = chatRes.Content
 
 		p, s, perr := parseProposalAndValidate(chatRes.Content, cfg.Tools)

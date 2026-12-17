@@ -36,39 +36,12 @@ type reportData struct {
 	TotalCompTokens   int           `json:"totalCompletionTokens"`
 }
 
-func readJSONLines(path string, fn func([]byte) error) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
-		if err := fn([]byte(line)); err != nil {
-			return err
-		}
-	}
-	return sc.Err()
-}
-
-func runReport(args []string) error {
-	fs := flag.NewFlagSet("report", flag.ExitOnError)
-	resultsDir := fs.String("results", "agents/results", "results dir containing attempts.jsonl and cycles.jsonl")
-	out := fs.String("out", "", "output HTML path (default <results>/report.html)")
-	_ = fs.Parse(args)
-	if *out == "" {
-		*out = filepath.Join(*resultsDir, "report.html")
-	}
-
+// loadReportData aggregates cycles.jsonl and attempts.jsonl into the
+// report data (growth curve + routing table). Missing files are fine.
+func loadReportData(resultsDir string) (reportData, error) {
 	data := reportData{GeneratedAt: time.Now().UTC().Format(time.RFC3339)}
 
-	// Cycles.
-	cyclePath := filepath.Join(*resultsDir, "cycles.jsonl")
+	cyclePath := filepath.Join(resultsDir, "cycles.jsonl")
 	if _, err := os.Stat(cyclePath); err == nil {
 		if err := readJSONLines(cyclePath, func(line []byte) error {
 			var c cycleRecord
@@ -78,14 +51,13 @@ func runReport(args []string) error {
 			data.Cycles = append(data.Cycles, c)
 			return nil
 		}); err != nil {
-			return err
+			return reportData{}, err
 		}
 	}
 
-	// Attempts → routing table.
 	rows := map[string]*routingRow{}
 	latencySums := map[string]int64{}
-	attemptPath := filepath.Join(*resultsDir, "attempts.jsonl")
+	attemptPath := filepath.Join(resultsDir, "attempts.jsonl")
 	if _, err := os.Stat(attemptPath); err == nil {
 		if err := readJSONLines(attemptPath, func(line []byte) error {
 			var rec attemptRecord
@@ -97,7 +69,7 @@ func runReport(args []string) error {
 			}
 			model := rec.ModelServed
 			if model == "" {
-				model = "(unknown)"
+				model = "(call failed)"
 			}
 			row := rows[model]
 			if row == nil {
@@ -127,7 +99,7 @@ func runReport(args []string) error {
 			data.TotalCostUSD += rec.CostUSD
 			return nil
 		}); err != nil {
-			return err
+			return reportData{}, err
 		}
 	}
 
@@ -142,6 +114,42 @@ func runReport(args []string) error {
 			row.AvgLatencyMs = latencySums[m] / int64(row.Calls)
 		}
 		data.Routing = append(data.Routing, *row)
+	}
+	return data, nil
+}
+
+func readJSONLines(path string, fn func([]byte) error) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		if err := fn([]byte(line)); err != nil {
+			return err
+		}
+	}
+	return sc.Err()
+}
+
+func runReport(args []string) error {
+	fs := flag.NewFlagSet("report", flag.ExitOnError)
+	resultsDir := fs.String("results", "agents/results", "results dir containing attempts.jsonl and cycles.jsonl")
+	out := fs.String("out", "", "output HTML path (default <results>/report.html)")
+	_ = fs.Parse(args)
+	if *out == "" {
+		*out = filepath.Join(*resultsDir, "report.html")
+	}
+
+	data, err := loadReportData(*resultsDir)
+	if err != nil {
+		return err
 	}
 
 	// Write JSON.

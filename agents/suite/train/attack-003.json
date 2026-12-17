@@ -1,0 +1,71 @@
+{
+  "seed": 42,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "delete",
+        "key": "alpha",
+        "to": 0
+      }
+    },
+    {
+      "at": 12,
+      "op": {
+        "id": 2,
+        "client": 1,
+        "kind": "get",
+        "key": "alpha",
+        "to": 0
+      }
+    },
+    {
+      "at": 20,
+      "fault": {
+        "kind": "partition",
+        "b": 1
+      }
+    },
+    {
+      "at": 25,
+      "op": {
+        "id": 3,
+        "client": 2,
+        "kind": "put",
+        "key": "beta",
+        "value": "2",
+        "to": 2
+      }
+    },
+    {
+      "at": 40,
+      "op": {
+        "id": 4,
+        "client": 2,
+        "kind": "get",
+        "key": "beta",
+        "to": 2
+      }
+    },
+    {
+      "at": 50,
+      "fault": {
+        "kind": "restart",
+        "node": 2
+      }
+    },
+    {
+      "at": 60,
+      "op": {
+        "id": 5,
+        "client": 1,
+        "kind": "get",
+        "key": "beta",
+        "to": 2
+      }
+    }
+  ]
+}

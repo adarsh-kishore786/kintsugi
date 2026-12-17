@@ -58,6 +58,10 @@ type chatResult struct {
 	CostUSD          float64
 	LatencyMs        int64
 	FinishReason     string
+	// LengthRetried is true when the first attempt hit max_tokens with
+	// empty content (all budget spent on reasoning) and was retried once
+	// with a doubled budget.
+	LengthRetried bool
 }
 
 func newNexusClient() (*nexusClient, error) {
@@ -136,7 +140,42 @@ type chatResponse struct {
 // Chat sends one completion request (optionally with tool definitions)
 // and returns content and/or tool calls plus telemetry. modelRequested
 // is "auto"; temperature < 0 means omit.
+//
+// If the first attempt burns its whole token budget on reasoning
+// (finish_reason=length, empty content, no tool calls), it is retried
+// once with a doubled budget; usage and latency are combined.
 func (c *nexusClient) Chat(ctx context.Context, messages []chatMessage, toolDefs []toolDef, maxTokens int, temperature float64) (chatResult, error) {
+	res, err := c.chatOnce(ctx, messages, toolDefs, maxTokens, temperature)
+	if err != nil {
+		return chatResult{}, err
+	}
+	if res.Content != "" || len(res.ToolCalls) > 0 {
+		return res, nil
+	}
+	if res.FinishReason != "length" {
+		return chatResult{}, fmt.Errorf("nexus: empty content (finish_reason=%s)", res.FinishReason)
+	}
+	// All budget spent on reasoning: retry once, doubled.
+	retryTokens := maxTokens * 2
+	if retryTokens < 32768 {
+		retryTokens = 32768
+	}
+	retry, rerr := c.chatOnce(ctx, messages, toolDefs, retryTokens, temperature)
+	if rerr != nil {
+		return chatResult{}, rerr
+	}
+	if retry.Content == "" && len(retry.ToolCalls) == 0 {
+		return chatResult{}, fmt.Errorf("nexus: empty content after doubled retry (finish_reason=%s); raise -max-tokens", retry.FinishReason)
+	}
+	retry.PromptTokens += res.PromptTokens
+	retry.CompletionTokens += res.CompletionTokens
+	retry.CostUSD += res.CostUSD
+	retry.LatencyMs += res.LatencyMs
+	retry.LengthRetried = true
+	return retry, nil
+}
+
+func (c *nexusClient) chatOnce(ctx context.Context, messages []chatMessage, toolDefs []toolDef, maxTokens int, temperature float64) (chatResult, error) {
 	req := chatRequest{Model: "auto", Messages: messages, MaxTokens: maxTokens, Tools: toolDefs}
 	if temperature >= 0 {
 		t := temperature
@@ -183,12 +222,6 @@ func (c *nexusClient) Chat(ctx context.Context, messages []chatMessage, toolDefs
 	content := ""
 	if ch.Message.Content != nil {
 		content = *ch.Message.Content
-	}
-	if content == "" && len(ch.Message.ToolCalls) == 0 {
-		if ch.FinishReason == "length" {
-			return chatResult{}, fmt.Errorf("nexus: empty content (finish_reason=length); raise max_tokens")
-		}
-		return chatResult{}, fmt.Errorf("nexus: empty content (finish_reason=%s)", ch.FinishReason)
 	}
 	return chatResult{
 		Content:          content,
