@@ -34,6 +34,7 @@ type attemptRecord struct {
 	Patch        string   `json:"patch,omitempty"`
 	DiffHash     string   `json:"diffHash,omitempty"`
 	ChangedFiles []string `json:"changedFiles,omitempty"`
+	ToolNames    []string `json:"toolCallsRequested,omitempty"`
 	Hypothesis   string   `json:"hypothesis,omitempty"`
 	ScheduleFile string   `json:"scheduleFile,omitempty"`
 	ScheduleJSON string   `json:"scheduleJson,omitempty"`

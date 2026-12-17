@@ -8,7 +8,17 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
+
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/agent/llmagent"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/runner"
+	"google.golang.org/adk/v2/session"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/functiontool"
+	"google.golang.org/genai"
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
 )
@@ -47,9 +57,281 @@ type healOutcome struct {
 	LastDetail    string
 }
 
-// runHeal runs the single bounded-turn heal agent for one cycle: one
-// context with all failures, function-calling tools, one proposed patch
-// per patch attempt, cascade feedback as the next turn.
+// ---------------------------------------------------------------------
+// Function tool argument/result types
+// ---------------------------------------------------------------------
+
+type replayArgs struct {
+	Schedule string `json:"schedule"`
+}
+
+type replayResult struct {
+	Schedule  string   `json:"schedule"`
+	Pass      bool     `json:"pass"`
+	Invariant string   `json:"invariant,omitempty"`
+	Op        int      `json:"op,omitempty"`
+	TraceLine int      `json:"trace_line,omitempty"`
+	Detail    string   `json:"detail,omitempty"`
+	Prefix    []string `json:"prefix,omitempty"`
+}
+
+type listVerdictsArgs struct{}
+
+type verdictLine struct {
+	Schedule  string `json:"schedule"`
+	Pass      bool   `json:"pass"`
+	Invariant string `json:"invariant,omitempty"`
+	Op        int    `json:"op,omitempty"`
+	TraceLine int    `json:"trace_line,omitempty"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+type listVerdictsResult struct {
+	Verdicts []verdictLine `json:"verdicts"`
+}
+
+type readStoreFileArgs struct {
+	Path string `json:"path"`
+}
+
+type readStoreFileResult struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// healSession holds the deterministic state shared by the heal agent's
+// tools and telemetry callbacks for one cycle.
+type healSession struct {
+	cfg         healConfig
+	failingPath []string
+
+	mu           sync.Mutex
+	modelSeq     int
+	toolCalls    int
+	pending      *modelPending
+	pendingErr   error
+	patchAttempt int
+}
+
+type modelPending struct {
+	rec  attemptRecord
+	text string
+}
+
+func (s *healSession) nextModelSeq() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.modelSeq++
+	return s.modelSeq
+}
+
+func (s *healSession) currentTurn() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.modelSeq
+}
+
+func (s *healSession) log(rec attemptRecord) {
+	rec.Cycle = s.cfg.Cycle
+	rec.Branch = s.cfg.Branch
+	if err := appendAttempt(s.cfg.ResultsDir, rec); err != nil {
+		fmt.Printf("[heal] warning: log attempt: %v\n", err)
+	}
+}
+
+// afterModel is the ADK AfterModelCallback: logs intermediate tool-call
+// responses immediately and keeps the final text response pending until
+// its cascade outcome is known.
+func (s *healSession) afterModel(resp *model.LLMResponse, respErr error) {
+	seq := s.nextModelSeq()
+	base := attemptRecord{
+		AttemptID: fmt.Sprintf("heal-g%d-m%d", s.cfg.Cycle, seq),
+		Kind:      "heal",
+		Turn:      seq,
+		Model:     "auto",
+	}
+	if respErr != nil {
+		base.Error = respErr.Error()
+		s.log(base)
+		fmt.Printf("[heal] %s ERROR: %s\n", base.AttemptID, respErr.Error())
+		s.mu.Lock()
+		s.pendingErr = respErr
+		s.mu.Unlock()
+		return
+	}
+	rec := fillModelRecord(base, resp)
+
+	if len(rec.ToolNames) > 0 {
+		s.log(rec)
+		fmt.Printf("[heal] %s model=%s latency=%.1fs tokens=%d/%d -> tool calls: %s\n",
+			rec.AttemptID, rec.ModelServed, float64(rec.LatencyMs)/1000, rec.PromptTokens, rec.CompTokens, strings.Join(rec.ToolNames, ", "))
+		return
+	}
+
+	text := ""
+	if resp.Content != nil {
+		var parts []string
+		for _, p := range resp.Content.Parts {
+			if p != nil && p.Text != "" {
+				parts = append(parts, p.Text)
+			}
+		}
+		text = strings.Join(parts, "\n")
+	}
+	s.mu.Lock()
+	s.pending = &modelPending{rec: rec, text: text}
+	s.mu.Unlock()
+}
+
+func fillModelRecord(rec attemptRecord, resp *model.LLMResponse) attemptRecord {
+	rec.ModelServed = resp.ModelVersion
+	if u := resp.UsageMetadata; u != nil {
+		rec.PromptTokens = int(u.PromptTokenCount)
+		rec.CompTokens = int(u.CandidatesTokenCount)
+	}
+	if resp.CustomMetadata != nil {
+		if v, ok := resp.CustomMetadata["costUsd"].(float64); ok {
+			rec.CostUSD = v
+		}
+		if v, ok := resp.CustomMetadata["latencyMs"].(int64); ok {
+			rec.LatencyMs = v
+		}
+		if v, ok := resp.CustomMetadata["lengthRetry"].(bool); ok {
+			rec.LengthRetry = v
+		}
+	}
+	if resp.Content != nil {
+		for _, p := range resp.Content.Parts {
+			if p != nil && p.FunctionCall != nil {
+				rec.ToolNames = append(rec.ToolNames, p.FunctionCall.Name)
+			}
+		}
+	}
+	return rec
+}
+
+func (s *healSession) takePending() *modelPending {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.pending
+	s.pending = nil
+	return p
+}
+
+// --- tools ---
+
+func (s *healSession) replayTool(_ agent.Context, in replayArgs) (replayResult, error) {
+	start := time.Now()
+	argsJSON, _ := json.Marshal(in)
+	sched := filepath.Base(in.Schedule)
+	var path string
+	for _, p := range s.cfg.SuitePaths {
+		if filepath.Base(p) == sched {
+			path = p
+			break
+		}
+	}
+	if path == "" {
+		msg := fmt.Sprintf("error: unknown schedule %q (available: %s)", sched, strings.Join(baseNames(s.cfg.SuitePaths), ", "))
+		s.logTool("replay", string(argsJSON), msg, time.Since(start))
+		return replayResult{Detail: msg}, nil
+	}
+	results, err := s.cfg.Tools.RunSuite(s.cfg.StoreDir, []string{path})
+	if err != nil {
+		s.logTool("replay", string(argsJSON), "error: "+err.Error(), time.Since(start))
+		return replayResult{}, err
+	}
+	if len(results) == 0 {
+		return replayResult{}, fmt.Errorf("replay: no verdict returned")
+	}
+	r := results[0]
+	out := replayResult{
+		Schedule: r.Schedule, Pass: r.Pass, Invariant: r.Invariant,
+		Op: r.Op, TraceLine: r.TraceLine, Detail: r.Detail, Prefix: r.Prefix,
+	}
+	raw, _ := json.Marshal(out)
+	s.logTool("replay", string(argsJSON), string(raw), time.Since(start))
+	return out, nil
+}
+
+func (s *healSession) listVerdictsTool(_ agent.Context, _ listVerdictsArgs) (listVerdictsResult, error) {
+	start := time.Now()
+	results, err := s.cfg.Tools.RunSuite(s.cfg.StoreDir, s.cfg.SuitePaths)
+	if err != nil {
+		s.logTool("list_verdicts", "{}", "error: "+err.Error(), time.Since(start))
+		return listVerdictsResult{}, err
+	}
+	out := listVerdictsResult{}
+	for _, r := range results {
+		out.Verdicts = append(out.Verdicts, verdictLine{
+			Schedule: r.Schedule, Pass: r.Pass, Invariant: r.Invariant,
+			Op: r.Op, TraceLine: r.TraceLine, Detail: r.Detail,
+		})
+	}
+	raw, _ := json.Marshal(out)
+	s.logTool("list_verdicts", "{}", string(raw), time.Since(start))
+	return out, nil
+}
+
+func (s *healSession) readStoreFileTool(_ agent.Context, in readStoreFileArgs) (readStoreFileResult, error) {
+	start := time.Now()
+	argsJSON, _ := json.Marshal(in)
+	clean := filepath.Clean(strings.TrimPrefix(in.Path, "./"))
+	clean = strings.TrimPrefix(clean, "store/")
+	if clean == "" || strings.HasPrefix(clean, "..") || strings.Contains(clean, "/") {
+		msg := fmt.Sprintf("error: invalid store file path %q", in.Path)
+		s.logTool("read_store_file", string(argsJSON), msg, time.Since(start))
+		return readStoreFileResult{Path: in.Path, Content: msg}, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(s.cfg.StoreDir, clean))
+	if err != nil {
+		msg := "error: " + err.Error()
+		s.logTool("read_store_file", string(argsJSON), msg, time.Since(start))
+		return readStoreFileResult{Path: in.Path, Content: msg}, nil
+	}
+	content := truncate(string(raw), 12000)
+	s.logTool("read_store_file", string(argsJSON), content, time.Since(start))
+	return readStoreFileResult{Path: "store/" + clean, Content: content}, nil
+}
+
+func (s *healSession) logTool(name, args, result string, dur time.Duration) {
+	s.mu.Lock()
+	s.toolCalls++
+	n := s.toolCalls
+	s.mu.Unlock()
+	rec := attemptRecord{
+		AttemptID:  fmt.Sprintf("tool-g%d-%d", s.cfg.Cycle, n),
+		Kind:       "tool",
+		Cycle:      s.cfg.Cycle,
+		Branch:     s.cfg.Branch,
+		Turn:       s.currentTurn(),
+		ToolName:   name,
+		ToolArgs:   truncate(args, 200),
+		ToolResult: truncate(result, 1200),
+		ToolMs:     dur.Milliseconds(),
+	}
+	if err := appendAttempt(s.cfg.ResultsDir, rec); err != nil {
+		fmt.Printf("[heal] warning: log tool: %v\n", err)
+	}
+	fmt.Printf("[heal]   tool %s %s (%dms)\n", name, truncate(args, 80), dur.Milliseconds())
+}
+
+// budgetTool wraps a tool handler with the per-cycle tool-call cap.
+func budgetTool[TArgs, TRes any](s *healSession, cfg functiontool.Config, fn func(agent.Context, TArgs) (TRes, error)) (tool.Tool, error) {
+	return functiontool.New(cfg, func(ctx agent.Context, in TArgs) (TRes, error) {
+		s.mu.Lock()
+		used := s.toolCalls
+		s.mu.Unlock()
+		if used >= s.cfg.MaxToolCalls {
+			var zero TRes
+			return zero, fmt.Errorf("tool call budget exhausted (%d calls); propose a patch", s.cfg.MaxToolCalls)
+		}
+		return fn(ctx, in)
+	})
+}
+
+// runHeal runs the single bounded-turn heal agent for one cycle using an
+// ADK LlmAgent (framework-managed tool loop) inside an outer patch loop.
 func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 	outcome := healOutcome{Failed: append([]failedNote(nil), cfg.Failed...)}
 
@@ -65,7 +347,77 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 	}
 	sort.Strings(invList)
 
-	messages, err := buildHealInit(healInput{
+	hs := &healSession{cfg: cfg}
+	for _, f := range cfg.Failures {
+		hs.failingPath = append(hs.failingPath, filepath.Join(cfg.SuiteDir, f.Schedule))
+	}
+
+	m := newNexusModel("auto", cfg.Client)
+
+	replayTool, err := budgetTool(hs, functiontool.Config{
+		Name:        "replay",
+		Description: "Run one schedule against the current store and return its verdict (and the failing trace prefix if it fails).",
+	}, hs.replayTool)
+	if err != nil {
+		return outcome, err
+	}
+	listTool, err := budgetTool(hs, functiontool.Config{
+		Name:        "list_verdicts",
+		Description: "Return the verdicts of the whole current train suite for the current store.",
+	}, hs.listVerdictsTool)
+	if err != nil {
+		return outcome, err
+	}
+	readTool, err := budgetTool(hs, functiontool.Config{
+		Name:        "read_store_file",
+		Description: "Read one file under store/ (e.g. store/step.go).",
+	}, hs.readStoreFileTool)
+	if err != nil {
+		return outcome, err
+	}
+
+	genCfg := &genai.GenerateContentConfig{MaxOutputTokens: int32(cfg.MaxTokens)}
+	if cfg.Temperature >= 0 {
+		t := float32(cfg.Temperature)
+		genCfg.Temperature = &t
+	}
+
+	ag, err := llmagent.New(llmagent.Config{
+		Name:        "heal_agent",
+		Description: "Repairs the replicated key-value store so all invariants and the liveness floor hold.",
+		Model:       m,
+		InstructionProvider: func(agent.ReadonlyContext) (string, error) {
+			return healSystemPrompt(), nil
+		},
+		Tools:                 []tool.Tool{replayTool, listTool, readTool},
+		GenerateContentConfig: genCfg,
+		AfterModelCallbacks: []llmagent.AfterModelCallback{
+			func(_ agent.Context, resp *model.LLMResponse, respErr error) (*model.LLMResponse, error) {
+				hs.afterModel(resp, respErr)
+				if respErr != nil {
+					return nil, respErr
+				}
+				return resp, nil
+			},
+		},
+	})
+	if err != nil {
+		return outcome, err
+	}
+
+	r, err := runner.New(runner.Config{
+		AppName:           "kintsugi",
+		Agent:             ag,
+		SessionService:    session.InMemoryService(),
+		AutoCreateSession: true,
+	})
+	if err != nil {
+		return outcome, err
+	}
+	userID := "kintsugi"
+	sessionID := fmt.Sprintf("heal-g%d", cfg.Cycle)
+
+	initial, err := healUserPrompt(healInput{
 		StoreDir:   cfg.StoreDir,
 		Branch:     cfg.Branch,
 		Cycle:      cfg.Cycle,
@@ -79,119 +431,60 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 		return outcome, err
 	}
 
-	failingPaths := make([]string, 0, len(cfg.Failures))
-	for _, f := range cfg.Failures {
-		failingPaths = append(failingPaths, filepath.Join(cfg.SuiteDir, f.Schedule))
-	}
-
-	modelCalls := 0
+	feedback := initial
 	patchAttempts := 0
-	toolCalls := 0
-	maxModelCalls := cfg.MaxPatches + cfg.MaxToolCalls + 6
-
 	for patchAttempts < cfg.MaxPatches {
-		if modelCalls >= maxModelCalls {
-			break
-		}
-		modelCalls++
-
-		res, err := cfg.Client.Chat(ctx, messages, healToolDefs(), cfg.MaxTokens, cfg.Temperature)
-		rec := attemptRecord{
-			AttemptID: fmt.Sprintf("heal-g%d-m%d", cfg.Cycle, modelCalls),
-			Kind:      "heal",
-			Cycle:     cfg.Cycle,
-			Branch:    cfg.Branch,
-			Turn:      modelCalls,
-			Model:     "auto",
-			ClassIDs:  invList,
-		}
-		if err != nil {
-			rec.Error = err.Error()
-			_ = appendAttempt(cfg.ResultsDir, rec)
-			return outcome, fmt.Errorf("heal model call: %w", err)
-		}
-		rec.ModelServed = res.Model
-		rec.PromptTokens = res.PromptTokens
-		rec.CompTokens = res.CompletionTokens
-		rec.CostUSD = res.CostUSD
-		rec.LatencyMs = res.LatencyMs
-		rec.LengthRetry = res.LengthRetried
-
-		if len(res.ToolCalls) > 0 {
-			var names []string
-			for _, tc := range res.ToolCalls {
-				names = append(names, tc.Function.Name)
-			}
-			fmt.Printf("[heal] %s model=%s latency=%.1fs tokens=%d/%d -> tool calls: %s\n",
-				rec.AttemptID, rec.ModelServed, float64(rec.LatencyMs)/1000, rec.PromptTokens, rec.CompTokens, strings.Join(names, ", "))
-			messages = append(messages, chatMessage{
-				Role: "assistant", Content: res.Content, ToolCalls: res.ToolCalls,
-			})
-			for _, tc := range res.ToolCalls {
-				if toolCalls >= cfg.MaxToolCalls {
-					messages = append(messages, chatMessage{
-						Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name,
-						Content: "tool call budget exhausted; propose a patch",
-					})
-					continue
-				}
-				toolCalls++
-				start := time.Now()
-				result, argsSummary := executeHealTool(cfg.Tools, cfg.StoreDir, cfg.SuitePaths, tc.Function.Name, tc.Function.Arguments)
-				ms := time.Since(start).Milliseconds()
-				fmt.Printf("[heal]   tool %s %s (%dms)\n", tc.Function.Name, truncate(argsSummary, 80), ms)
-				messages = append(messages, chatMessage{
-					Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: result,
-				})
-				_ = appendAttempt(cfg.ResultsDir, attemptRecord{
-					AttemptID:  fmt.Sprintf("tool-g%d-%d", cfg.Cycle, toolCalls),
-					Kind:       "tool",
-					Cycle:      cfg.Cycle,
-					Branch:     cfg.Branch,
-					Turn:       modelCalls,
-					ToolName:   tc.Function.Name,
-					ToolArgs:   argsSummary,
-					ToolResult: truncate(result, 1200),
-					ToolMs:     ms,
-				})
-			}
-			_ = appendAttempt(cfg.ResultsDir, rec)
-			continue
-		}
-
-		// Patch proposal.
 		patchAttempts++
-		messages = append(messages, chatMessage{Role: "assistant", Content: res.Content})
-		patch, perr := tools.ParsePatch(res.Content)
+		hs.mu.Lock()
+		hs.pending = nil
+		hs.pendingErr = nil
+		hs.mu.Unlock()
+
+		var runErr error
+		runCfg := agent.RunConfig{MaxLLMCalls: cfg.MaxToolCalls + 4}
+		for _, err := range r.Run(ctx, userID, sessionID, genai.NewContentFromText(feedback, "user"), runCfg) {
+			if err != nil {
+				runErr = err
+				break
+			}
+		}
+		if runErr != nil {
+			return outcome, fmt.Errorf("heal agent run: %w", runErr)
+		}
+		pending := hs.takePending()
+		if pending == nil {
+			return outcome, fmt.Errorf("heal agent produced no text response")
+		}
+		rec := pending.rec
+		rec.ClassIDs = invList
+		rec.SuitePassed = cfg.PrevPassed
+		rec.SuiteTotal = cfg.Total
+
+		patch, perr := tools.ParsePatch(pending.text)
 		if perr != nil {
-			rec.Patch = res.Content
+			rec.Patch = pending.text
 			rec.Rejection = "patch_parse"
 			rec.Detail = perr.Error()
-			rec.SuitePassed = cfg.PrevPassed
-			rec.SuiteTotal = cfg.Total
-			_ = appendAttempt(cfg.ResultsDir, rec)
+			hs.log(rec)
 			fmt.Printf("[heal] %s model=%s patch parse error: %s\n", rec.AttemptID, rec.ModelServed, perr.Error())
 			outcome.LastRejection = rec.Rejection
 			outcome.LastDetail = rec.Detail
 			outcome.Failed = append(outcome.Failed, failedNote{
-				Summary: fmt.Sprintf("unparseable patch (turn %d)", modelCalls),
+				Summary: fmt.Sprintf("unparseable patch (turn %d)", rec.Turn),
 				Reason:  "patch_parse: " + perr.Error(),
 			})
-			messages = append(messages, chatMessage{
-				Role:    "user",
-				Content: fmt.Sprintf("PATCH PARSE ERROR: %s\nReply with edit blocks only (FILE: store/... followed by SEARCH/REPLACE or FULL blocks).", perr.Error()),
-			})
+			feedback = fmt.Sprintf("PATCH PARSE ERROR: %s\nReply with edit blocks only (FILE: store/... followed by SEARCH/REPLACE or FULL blocks).", perr.Error())
 			continue
 		}
 
-		rec.Patch = res.Content
+		rec.Patch = pending.text
 		rec.DiffHash = patch.Hash()
 		rec.ChangedFiles = patch.ChangedFiles()
 
-		out, err := cfg.Tools.Cascade(cfg.StoreDir, cfg.SuitePaths, failingPaths, patch)
+		out, err := cfg.Tools.Cascade(cfg.StoreDir, cfg.SuitePaths, hs.failingPath, patch)
 		if err != nil {
 			rec.Error = err.Error()
-			_ = appendAttempt(cfg.ResultsDir, rec)
+			hs.log(rec)
 			return outcome, fmt.Errorf("cascade: %w", err)
 		}
 		rec.ApplyOK = out.ApplyOK
@@ -229,16 +522,10 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 		rec.Rejection = rejection
 		rec.Detail = detail
 		rec.Accepted = accepted
-		_ = appendAttempt(cfg.ResultsDir, rec)
+		hs.log(rec)
 		if accepted {
 			fmt.Printf("[heal] %s model=%s latency=%.1fs patch=%s apply=ok build=ok suite=%d/%d regression=ok -> ACCEPTED\n",
 				rec.AttemptID, rec.ModelServed, float64(rec.LatencyMs)/1000, patch.Hash(), out.SuitePassed, out.SuiteTotal)
-		} else {
-			fmt.Printf("[heal] %s model=%s latency=%.1fs patch=%s apply=%v build=%v suite=%d/%d regression=%v -> REJECTED (%s: %s)\n",
-				rec.AttemptID, rec.ModelServed, float64(rec.LatencyMs)/1000, patch.Hash(), out.ApplyOK, out.CompileOK, out.SuitePassed, out.SuiteTotal, regressionOK, rejection, truncateDetail(detail))
-		}
-
-		if accepted {
 			outcome.Accepted = true
 			outcome.Patch = patch
 			outcome.Outcome = out
@@ -248,92 +535,24 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 				Summary:   fmt.Sprintf("changed %s (patch %s)", strings.Join(patch.ChangedFiles(), ", "), patch.Hash()),
 			}
 			outcome.PatchAttempts = patchAttempts
-			outcome.ToolCalls = toolCalls
+			outcome.ToolCalls = hs.toolCalls
 			return outcome, nil
 		}
 
+		fmt.Printf("[heal] %s model=%s latency=%.1fs patch=%s apply=%v build=%v suite=%d/%d regression=%v -> REJECTED (%s: %s)\n",
+			rec.AttemptID, rec.ModelServed, float64(rec.LatencyMs)/1000, patch.Hash(), out.ApplyOK, out.CompileOK, out.SuitePassed, out.SuiteTotal, regressionOK, rejection, truncateDetail(detail))
 		outcome.LastRejection = rejection
 		outcome.LastDetail = detail
 		outcome.Failed = append(outcome.Failed, failedNote{
 			Summary: fmt.Sprintf("patch %s changing %s", patch.Hash(), strings.Join(patch.ChangedFiles(), ",")),
 			Reason:  rejection + ": " + detail,
 		})
-		messages = append(messages, chatMessage{
-			Role:    "user",
-			Content: formatOutcomeFeedback(out, accepted, rejection, detail, cfg.PrevPassed, cfg.Total),
-		})
+		feedback = formatOutcomeFeedback(out, accepted, rejection, detail, cfg.PrevPassed, cfg.Total)
 	}
 
 	outcome.PatchAttempts = patchAttempts
-	outcome.ToolCalls = toolCalls
+	outcome.ToolCalls = hs.toolCalls
 	return outcome, nil
-}
-
-// executeHealTool runs one read-only deterministic tool and returns the
-// text result plus a compact args summary for the log.
-func executeHealTool(tr tools.Tools, storeDir string, suitePaths []string, name, rawArgs string) (result, argsSummary string) {
-	argsSummary = truncate(rawArgs, 200)
-	var args map[string]any
-	_ = json.Unmarshal([]byte(rawArgs), &args)
-	if args == nil {
-		args = map[string]any{}
-	}
-
-	switch name {
-	case "replay":
-		sched, _ := args["schedule"].(string)
-		sched = filepath.Base(sched)
-		var path string
-		for _, p := range suitePaths {
-			if filepath.Base(p) == sched {
-				path = p
-				break
-			}
-		}
-		if path == "" {
-			return fmt.Sprintf("error: unknown schedule %q (available: %s)", sched, strings.Join(baseNames(suitePaths), ", ")), argsSummary
-		}
-		results, err := tr.RunSuite(storeDir, []string{path})
-		if err != nil {
-			return "error: " + err.Error(), argsSummary
-		}
-		if len(results) == 0 {
-			return "error: no verdict returned", argsSummary
-		}
-		raw, _ := json.Marshal(results[0])
-		return string(raw), argsSummary
-
-	case "list_verdicts":
-		results, err := tr.RunSuite(storeDir, suitePaths)
-		if err != nil {
-			return "error: " + err.Error(), argsSummary
-		}
-		var b strings.Builder
-		for _, r := range results {
-			if r.Pass {
-				fmt.Fprintf(&b, "%s: PASS\n", r.Schedule)
-			} else {
-				fmt.Fprintf(&b, "%s: FAIL %s op=%d trace_line=%d — %s\n", r.Schedule, r.Invariant, r.Op, r.TraceLine, r.Detail)
-			}
-		}
-		return b.String(), argsSummary
-
-	case "read_store_file":
-		p, _ := args["path"].(string)
-		clean := filepath.Clean(strings.TrimPrefix(p, "./"))
-		clean = strings.TrimPrefix(clean, "store/")
-		if clean == "" || strings.HasPrefix(clean, "..") || strings.Contains(clean, "/") {
-			return fmt.Sprintf("error: invalid store file path %q", p), argsSummary
-		}
-		raw, err := os.ReadFile(filepath.Join(storeDir, clean))
-		if err != nil {
-			return "error: " + err.Error(), argsSummary
-		}
-		return truncate(string(raw), 12000), argsSummary
-
-	default:
-		return fmt.Sprintf("error: unknown tool %q (available: replay, list_verdicts, read_store_file)", name), argsSummary
-	}
 }
 
 func truncateDetail(s string) string {

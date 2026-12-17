@@ -1,20 +1,16 @@
-// Command agents is the Kintsugi attack/heal harness (v2).
+// Command agents is the Kintsugi attack/heal harness (v3, built on
+// Google ADK Go v2).
 //
-// One cycle:
+// One cycle is an ADK workflow graph (cycle.go):
 //
-//	phase 0  run the train suite against the current branch's store
-//	phase 1  attack fan-out (hypothesis / mutation / swarm) -> validate
-//	         -> run -> violating schedules admitted to the train suite
-//	phase 2  ONE heal agent, bounded turns: all failures in one context,
-//	         read-only deterministic tools + one patch per patch attempt,
-//	         cascade feedback as the next turn
-//	phase 3  accept iff zero regressions + strict improvement (partial
-//	         fixes count); turn budget exhausted -> no branch
-//	phase 4  commit the accepted patch on kintsugi/gen-NNN, branched
-//	         from the previous cycle's branch
+//	suite -> attack fan-out -> heal agent -> route -> commit | cleanup
 //
-// Subcommand: `agents report` builds routing/growth insights from
-// agents/results/*.jsonl.
+// The heal agent is an ADK LlmAgent with typed function tools and a
+// framework-managed tool loop; attack agents are ADK LlmAgents run in
+// parallel. The model is a custom ADK model.LLM over Fireworks Nexus
+// (model "auto") with retries and full telemetry.
+//
+// Subcommands: report, reset, serve.
 package main
 
 import (
@@ -120,13 +116,12 @@ func runCycles(cfg runConfig) error {
 	}
 	ctx := context.Background()
 	tr := &tools.Placeholder{Root: cfg.root}
-	nearMissDir := filepath.Join(filepath.Dir(cfg.suiteDir), "nearmiss")
 
 	accepted := []acceptedNote{}
 	failed := []failedNote{}
 	attackSeq := 0
 
-	fmt.Printf("== Kintsugi harness v2 ==\nroot: %s\nsuite: %s\n\n", cfg.root, cfg.suiteDir)
+	fmt.Printf("== Kintsugi harness v3 (Google ADK Go v2) ==\nroot: %s\nsuite: %s\n", cfg.root, cfg.suiteDir)
 
 	for cycle := 1; cycle <= cfg.cycles; cycle++ {
 		latest, latestGen, err := latestGenBranch(cfg.root, cfg.branchPrefix)
@@ -144,166 +139,18 @@ func runCycles(cfg runConfig) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("\n=== cycle %d: branch %s (from %s) ===\n", gen, bi.Branch, base)
-		fmt.Printf("-- phase 0: run suite on %s --\n", bi.storeDir())
 
-		suitePaths, err := suiteFiles(cfg.suiteDir)
+		st, err := runCycleWorkflow(ctx, cfg, client, tr, bi, gen, accepted, failed, attackSeq)
 		if err != nil {
 			_ = cleanupFailedCycle(bi)
 			return err
 		}
-		if len(suitePaths) == 0 {
-			_ = cleanupFailedCycle(bi)
-			return fmt.Errorf("no schedules in %s", cfg.suiteDir)
-		}
-
-		// Phase 0: suite on the base branch's store.
-		results, err := tr.RunSuite(bi.storeDir(), suitePaths)
-		if err != nil {
-			_ = cleanupFailedCycle(bi)
-			return err
-		}
-		passedBefore := countPassed(results)
-		total := len(results)
-		fmt.Printf("[suite] base store: %d/%d pass\n", passedBefore, total)
-
-		// Phase 1: attack fan-out.
-		admittedCount := 0
-		if cfg.attack && cfg.attackFanout > 0 {
-			fmt.Printf("-- phase 1: attack fan-out (%d parallel attempts, modes hypothesis/mutation/swarm) --\n", cfg.attackFanout)
-			suiteEntries, err := loadSuiteEntries(cfg.suiteDir)
-			if err != nil {
-				_ = cleanupFailedCycle(bi)
-				return err
-			}
-			nearMissEntries, _ := loadSuiteEntries(nearMissDir)
-			seqBase := attackSeq + 1
-			attackSeq += cfg.attackFanout
-			aout := runAttackFanout(ctx, attackConfig{
-				Tools:           tr,
-				Client:          client,
-				ResultsDir:      cfg.resultsDir,
-				SuiteDir:        cfg.suiteDir,
-				NearMissDir:     nearMissDir,
-				StoreDir:        bi.storeDir(),
-				Branch:          bi.Branch,
-				Cycle:           gen,
-				Fanout:          cfg.attackFanout,
-				MaxTokens:       cfg.maxTokens,
-				Temperature:     cfg.temperature,
-				SuiteEntries:    suiteEntries,
-				NearMissEntries: nearMissEntries,
-				NextSeq:         seqBase,
-			})
-			for _, rec := range aout.Records {
-				if err := appendAttempt(cfg.resultsDir, rec); err != nil {
-					return err
-				}
-				fmt.Printf("[attack] %s\n", attackSummary(rec))
-			}
-			admittedCount = len(aout.Admitted)
-			for i := range aout.Admitted {
-				r := aout.Admitted[i]
-				results = append(results, r)
-				suitePaths = append(suitePaths, filepath.Join(cfg.suiteDir, r.Schedule))
-			}
-			sort.Strings(suitePaths)
-			total = len(results)
-			if admittedCount > 0 {
-				fmt.Printf("[attack] %d new violating schedule(s) admitted to the train suite\n", admittedCount)
-			}
-		}
-
-		failures := failingResults(results)
-		if len(failures) == 0 {
-			fmt.Printf("[cycle %d] suite passes (%d/%d); no heal needed — no new branch\n", gen, total, total)
-			_ = cleanupFailedCycle(bi)
-			_ = appendCycle(cfg.resultsDir, cycleRecord{
-				Cycle: gen, Branch: bi.Branch, Base: base,
-				PassedBefore: passedBefore, Total: total, Failures: 0,
-				AttackAdmitted: admittedCount, HealAccepted: false, PassedAfter: total,
-			})
+		accepted = st.Accepted
+		failed = st.Failed
+		attackSeq = st.AttackSeq
+		if !st.Heal.Accepted {
 			break
 		}
-
-		byInv := map[string]int{}
-		for _, f := range failures {
-			byInv[f.Invariant]++
-		}
-		fmt.Printf("[cycle %d] %d failure(s) to heal: %v\n", gen, len(failures), byInv)
-		fmt.Printf("-- phase 2: ONE heal agent, all failures in one context (budget: %d patches, %d tool calls) --\n", cfg.maxPatches, cfg.maxToolCalls)
-
-		// Phase 2 + 3: one bounded-turn heal agent; cascade per patch.
-		healRes, err := runHeal(ctx, healConfig{
-			Tools:        tr,
-			Client:       client,
-			ResultsDir:   cfg.resultsDir,
-			SuiteDir:     cfg.suiteDir,
-			SuitePaths:   suitePaths,
-			StoreDir:     bi.storeDir(),
-			Branch:       bi.Branch,
-			Cycle:        gen,
-			Failures:     failures,
-			PrevPassing:  passingSet(results),
-			PrevPassed:   countPassed(results),
-			Total:        total,
-			Accepted:     accepted,
-			Failed:       failed,
-			MaxPatches:   cfg.maxPatches,
-			MaxToolCalls: cfg.maxToolCalls,
-			MaxTokens:    cfg.maxTokens,
-			Temperature:  cfg.temperature,
-		})
-		if err != nil {
-			_ = cleanupFailedCycle(bi)
-			_ = appendCycle(cfg.resultsDir, cycleRecord{
-				Cycle: gen, Branch: bi.Branch, Base: base,
-				PassedBefore: passedBefore, Total: total, Failures: len(failures),
-				AttackAdmitted: admittedCount, HealAccepted: false, PassedAfter: passedBefore,
-				Detail: "error: " + err.Error(),
-			})
-			return err
-		}
-		failed = healRes.Failed
-
-		if !healRes.Accepted {
-			fmt.Printf("[heal] no acceptable patch after %d patch attempt(s), %d tool call(s) (last: %s: %s)\n",
-				healRes.PatchAttempts, healRes.ToolCalls, healRes.LastRejection, truncate(healRes.LastDetail, 200))
-			fmt.Printf("[cycle %d] no new branch — cleaning up %s\n", gen, bi.Branch)
-			_ = cleanupFailedCycle(bi)
-			_ = appendCycle(cfg.resultsDir, cycleRecord{
-				Cycle: gen, Branch: bi.Branch, Base: base,
-				PassedBefore: passedBefore, Total: total, Failures: len(failures),
-				AttackAdmitted: admittedCount, HealAccepted: false, PassedAfter: passedBefore,
-				PatchAttempts: healRes.PatchAttempts, ToolCalls: healRes.ToolCalls,
-				Detail: healRes.LastRejection + ": " + healRes.LastDetail,
-			})
-			break
-		}
-
-		// Phase 4: apply accepted patch to the worktree and commit it.
-		fmt.Printf("-- phase 4: commit accepted patch on %s --\n", bi.Branch)
-		if _, err := healRes.Patch.ApplyToDir(bi.Worktree); err != nil {
-			_ = cleanupFailedCycle(bi)
-			return fmt.Errorf("apply accepted patch to worktree: %w", err)
-		}
-		commit, cerr := commitStore(bi, healRes.AcceptedNote.AttemptID, healRes.AcceptedNote.Invariant,
-			healRes.Outcome.SuitePassed, healRes.Outcome.SuiteTotal)
-		if cerr != nil {
-			fmt.Printf("[heal] warning: git commit failed: %v\n", cerr)
-		}
-		accepted = append(accepted, *healRes.AcceptedNote)
-		fmt.Printf("[heal] ACCEPTED %s patch=%s changed=%v\n",
-			healRes.AcceptedNote.AttemptID, healRes.Patch.Hash(), healRes.Patch.ChangedFiles())
-		fmt.Printf("[heal] suite %d/%d pass; committed %s on %s\n", healRes.Outcome.SuitePassed, healRes.Outcome.SuiteTotal, commit, bi.Branch)
-		_ = appendCycle(cfg.resultsDir, cycleRecord{
-			Cycle: gen, Branch: bi.Branch, Base: base,
-			PassedBefore: passedBefore, Total: total, Failures: len(failures),
-			AttackAdmitted: admittedCount, HealAccepted: true,
-			PassedAfter:   healRes.Outcome.SuitePassed,
-			PatchAttempts: healRes.PatchAttempts, ToolCalls: healRes.ToolCalls,
-			DiffHash: healRes.Patch.Hash(), Commit: commit,
-		})
 	}
 
 	if out, err := runGit(cfg.root, "for-each-ref", "--format=%(refname:short)", "refs/heads/"+cfg.branchPrefix+"-*"); err == nil && out != "" {
@@ -320,17 +167,13 @@ func suiteFiles(dir string) ([]string, error) {
 	}
 	var out []string
 	for _, e := range entries {
-		if e.IsDir() || !hasSuffix(e.Name(), ".json") {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
 		out = append(out, filepath.Join(dir, e.Name()))
 	}
 	sort.Strings(out)
 	return out, nil
-}
-
-func hasSuffix(s, suffix string) bool {
-	return len(s) >= len(suffix) && s[len(s)-len(suffix):] == suffix
 }
 
 func loadSuiteEntries(dir string) ([]suiteEntry, error) {
@@ -344,19 +187,9 @@ func loadSuiteEntries(dir string) ([]suiteEntry, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, suiteEntry{Name: filepath.Base(p), Raw: trimSpace(string(raw))})
+		out = append(out, suiteEntry{Name: filepath.Base(p), Raw: strings.TrimSpace(string(raw))})
 	}
 	return out, nil
-}
-
-func trimSpace(s string) string {
-	for len(s) > 0 && (s[0] == ' ' || s[0] == '\n' || s[0] == '\t' || s[0] == '\r') {
-		s = s[1:]
-	}
-	for len(s) > 0 && (s[len(s)-1] == ' ' || s[len(s)-1] == '\n' || s[len(s)-1] == '\t' || s[len(s)-1] == '\r') {
-		s = s[:len(s)-1]
-	}
-	return s
 }
 
 func failingResults(results []tools.ScheduleResult) []tools.ScheduleResult {

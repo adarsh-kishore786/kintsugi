@@ -101,45 +101,31 @@ type healInput struct {
 	Total      int
 }
 
-func healToolDefs() []toolDef {
-	return []toolDef{
-		{
-			Type: "function",
-			Function: toolFunctionDef{
-				Name:        "replay",
-				Description: "Run one schedule against the current store and return its verdict (and the failing trace prefix if it fails).",
-				Parameters: map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"schedule": map[string]any{"type": "string", "description": "schedule filename, e.g. seed-001.json"},
-					},
-					"required": []string{"schedule"},
-				},
-			},
-		},
-		{
-			Type: "function",
-			Function: toolFunctionDef{
-				Name:        "list_verdicts",
-				Description: "Return the verdicts of the whole current train suite for the current store.",
-				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
-			},
-		},
-		{
-			Type: "function",
-			Function: toolFunctionDef{
-				Name:        "read_store_file",
-				Description: "Read one file under store/ (e.g. store/step.go).",
-				Parameters: map[string]any{
-					"type": "object",
-					"properties": map[string]any{
-						"path": map[string]any{"type": "string", "description": "path like store/step.go"},
-					},
-					"required": []string{"path"},
-				},
-			},
-		},
-	}
+func healSystemPrompt() string {
+	return `You are the heal agent for a 3-node replicated key-value store in Go inside a deterministic fault simulator.
+
+Rules:
+- You may ONLY edit files under store/.
+- The client API signatures (Put/Get/Delete) and existing store.Event / store.Effect field names are frozen contracts. You may add fields, methods and files under store/, but do not rename or remove existing ones.
+- The simulator owns physical facts (message delivery, faults, timing); the store owns every decision. Emit effects through Cluster.Step (see store/contract.md).
+- You have read-only tools (replay, list_verdicts, read_store_file) to inspect the current store and test schedules. Use them when you need evidence; they cost no extra tokens.
+- When you propose a patch, reply with edit blocks ONLY (no prose):
+
+FILE: store/<name>.go
+<<<<<<< SEARCH
+<exact old lines copied from the file>
+=======
+<replacement lines>
+>>>>>>> REPLACE
+
+or, for a whole-file rewrite:
+
+FILE: store/<name>.go
+<<<<<<< FULL
+<complete new file content>
+>>>>>>> END
+
+After each patch the deterministic cascade evaluates it and you receive the result; you may revise and propose again.`
 }
 
 func formatFailure(f tools.ScheduleResult, maxPrefix int) string {
@@ -169,37 +155,13 @@ func formatFailure(f tools.ScheduleResult, maxPrefix int) string {
 	return b.String()
 }
 
-func buildHealInit(in healInput) ([]chatMessage, error) {
+// healUserPrompt renders the initial user message for the heal agent.
+func healUserPrompt(in healInput) (string, error) {
 	files, err := storeFiles(in.StoreDir)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	stub := isStubStore(files)
-
-	system := `You are the heal agent for a 3-node replicated key-value store in Go inside a deterministic fault simulator.
-
-Rules:
-- You may ONLY edit files under store/.
-- The client API signatures (Put/Get/Delete) and the typed store.Event / store.Effect variants and their field names are frozen contracts. You may add methods and files under store/, but do not rename or remove existing variants or fields.
-- The simulator owns physical facts (message delivery, faults, timing); the store owns every decision. Emit effects through Cluster.Step (see store/contract.md).
-- You can call the provided read-only tools (replay, list_verdicts, read_store_file) to inspect the current store and test schedules.
-- When you propose a patch, reply with edit blocks ONLY (no prose, no tool calls in that message):
-
-FILE: store/<name>.go
-<<<<<<< SEARCH
-<exact old lines copied from the file>
-=======
-<replacement lines>
->>>>>>> REPLACE
-
-or, for a whole-file rewrite:
-
-FILE: store/<name>.go
-<<<<<<< FULL
-<complete new file content>
->>>>>>> END
-
-After each patch the deterministic cascade evaluates it and you receive the result; you may revise and propose again.`
 
 	var user strings.Builder
 	user.WriteString("# FAILURES TO FIX\n\n")
@@ -235,15 +197,10 @@ After each patch the deterministic cascade evaluates it and you receive the resu
 	}
 	user.WriteString("\n\nAcceptance rule: a patch is accepted iff it causes zero regressions (every previously passing schedule still passes) and a strict improvement (at least one previously failing schedule now passes). You do not need to fix every failure at once; partial fixes are accepted and remaining failures roll into the next cycle.\n")
 	user.WriteString("\nStart by inspecting the failures; call a tool if you need evidence, or reply with your patch edit blocks.\n")
-
-	return []chatMessage{
-		{Role: "system", Content: system},
-		{Role: "user", Content: user.String()},
-	}, nil
+	return user.String(), nil
 }
 
-// formatOutcomeFeedback renders the cascade result as the next turn's
-// user message.
+// formatOutcomeFeedback renders the cascade result as the next user message.
 func formatOutcomeFeedback(out tools.Outcome, accepted bool, rejection, detail string, prevPassed, total int) string {
 	var b strings.Builder
 	if accepted {
@@ -296,18 +253,20 @@ type attackInput struct {
 	AllowedFaults []string
 }
 
-func buildAttackMessages(in attackInput) ([]chatMessage, error) {
-	files, err := storeFiles(in.StoreDir)
-	if err != nil {
-		return nil, err
-	}
-
-	system := `You are an adversarial distributed-systems researcher attacking a 3-node replicated key-value store in Go inside a deterministic fault simulator.
+func attackSystemPrompt() string {
+	return `You are an adversarial distributed-systems researcher attacking a 3-node replicated key-value store in Go inside a deterministic fault simulator.
 
 You propose ONE new fault schedule that makes the current store violate one of the invariants or the liveness floor. State the mechanism in the code first, then the schedule.
 
 Return ONLY a JSON object, no prose and no markdown fences:
 {"hypothesis": "<mechanism in the current store code that should fail>", "targeted_invariant": "<invariant slug>", "schedule": {"seed": <int>, "nodes": 3, "events": [...]}}`
+}
+
+func attackUserPrompt(in attackInput) (string, error) {
+	files, err := storeFiles(in.StoreDir)
+	if err != nil {
+		return "", err
+	}
 
 	var user strings.Builder
 	user.WriteString("## INVARIANTS\n")
@@ -326,8 +285,13 @@ Each event has "at" (integer tick) and either "op" or "fault":
 - fault: {"at": <tick>, "fault": {"kind": "restart", "node": <node 0..2>}}
 - fault: {"at": <tick>, "fault": {"kind": "partition", "a": <node>, "b": <node>}}
 - fault: {"at": <tick>, "fault": {"kind": "heal", "a": <node>, "b": <node>}}
+- fault: {"at": <tick>, "fault": {"kind": "delay", "a": <node>, "b": <node>, "ticks": <int>}}
+- fault: {"at": <tick>, "fault": {"kind": "drop", "a": <node>, "b": <node>}}
+- fault: {"at": <tick>, "fault": {"kind": "duplicate", "a": <node>, "b": <node>}}
+- fault: {"at": <tick>, "fault": {"kind": "reorder", "a": <node>, "b": <node>}}
 
 Constraints: nodes = 3; 1..200 events; ticks 0..10000; op ids unique and > 0; keys <= 64 chars; values <= 256 chars.
+Validator rules: crash only a running node, restart only a crashed node, heal only a partitioned link.
 IMPORTANT validator rule (non-degeneracy floor): the schedule must contain at least one fault-free window of length >= 10 ticks with a put (or delete) of a key followed by a LATER get of the SAME key, and NO fault event between them. Example: put k at t=0, then get k at t=20 with no faults between.
 The client operation ` + "`to`" + ` is the node the client contacts (it may be any node).
 `)
@@ -360,9 +324,5 @@ The client operation ` + "`to`" + ` is the node the client contacts (it may be a
 	}
 
 	fmt.Fprintf(&user, "\n## TASK\nGeneration %d. Mode: %s. Propose a schedule that the existing suite misses and that breaks the current store. Prefer a concrete mechanism visible in the code. Return ONLY the JSON object.\n", in.Generation, in.Mode)
-
-	return []chatMessage{
-		{Role: "system", Content: system},
-		{Role: "user", Content: user.String()},
-	}, nil
+	return user.String(), nil
 }
