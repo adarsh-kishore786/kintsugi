@@ -4,9 +4,6 @@
 //
 // The generator, validator, admission door, checker and prompt harness
 // all read these values from here. No package may hardcode a limit.
-// Any change to any value below MUST bump Version (and
-// FingerprintVersion if the fingerprint alphabet changed) so a mid-run
-// change is detectable through `kintsugi bounds --json`.
 //
 // Frozen side: bounds is read-only data. Nothing here depends on wall
 // clock, randomness, or map iteration order; kind sets are stored as
@@ -17,14 +14,6 @@ import (
 	"fmt"
 	"strings"
 )
-
-// Version identifies the bounds set itself. Bump on ANY value change.
-const Version = "bounds-v2"
-
-// FingerprintVersion identifies the feedback fingerprint alphabet
-// (research/loop.md R7). It versions independently of Version because
-// changing the alphabet resets attack-loop steering.
-const FingerprintVersion = "fp-v1"
 
 // Quota semantics for Admission.QuotaCounts: which proposals consume
 // the per-generation quota.
@@ -74,20 +63,16 @@ type Feedback struct {
 // Bounds is the full limits set. Field order is the --json output
 // order; it is part of the contract and must not be reshuffled.
 type Bounds struct {
-	Version            string    `json:"version"`
-	FingerprintVersion string    `json:"fingerprint_version"`
-	Cluster            Cluster   `json:"cluster"`
-	Schedule           Schedule  `json:"schedule"`
-	Admission          Admission `json:"admission"`
-	Feedback           Feedback  `json:"feedback"`
+	Cluster   Cluster   `json:"cluster"`
+	Schedule  Schedule  `json:"schedule"`
+	Admission Admission `json:"admission"`
+	Feedback  Feedback  `json:"feedback"`
 }
 
 // current is the bounds set this binary was built with. Unexported so
 // it cannot be mutated; read it through Current(), which returns a
 // deep copy.
 var current = Bounds{
-	Version:            Version,
-	FingerprintVersion: FingerprintVersion,
 	Cluster: Cluster{
 		Nodes:      3,
 		OpKinds:    []string{"delete", "get", "put"},
@@ -131,13 +116,6 @@ func (b Bounds) Validate() error {
 	var errs []string
 	add := func(format string, args ...any) {
 		errs = append(errs, fmt.Sprintf(format, args...))
-	}
-
-	if b.Version == "" {
-		add("version is empty")
-	}
-	if b.FingerprintVersion == "" {
-		add("fingerprint_version is empty")
 	}
 
 	c := b.Cluster

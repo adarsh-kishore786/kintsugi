@@ -36,10 +36,6 @@ func TestBoundsJSON(t *testing.T) {
 		t.Fatalf("stdout is not valid JSON: %v\n%s", err, stdout)
 	}
 	want := bounds.Current()
-	if got.Version != want.Version || got.FingerprintVersion != want.FingerprintVersion {
-		t.Errorf("versions drifted: got %s/%s, want %s/%s",
-			got.Version, got.FingerprintVersion, want.Version, want.FingerprintVersion)
-	}
 	if got.Cluster.Nodes != want.Cluster.Nodes {
 		t.Errorf("nodes = %d, want %d", got.Cluster.Nodes, want.Cluster.Nodes)
 	}
@@ -75,7 +71,7 @@ func TestBoundsHuman(t *testing.T) {
 		t.Errorf("human output should not be JSON: %s", stdout)
 	}
 	for _, want := range []string{
-		"bounds-v2", "fp-v1",
+		"kintsugi bounds",
 		"delete, get, put",
 		"crash, delay, drop, duplicate, heal, partition, reorder, restart",
 		"1..200", "0..10000",

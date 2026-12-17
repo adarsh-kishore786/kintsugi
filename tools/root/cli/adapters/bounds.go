@@ -36,7 +36,7 @@ func Bounds(ctx *core.Context, args []string) int {
 // Deterministic by construction: no maps, no timestamps.
 func renderBounds(w io.Writer, b bounds.Bounds) error {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "kintsugi bounds %s (fingerprint %s)\n", b.Version, b.FingerprintVersion)
+	fmt.Fprintf(&sb, "kintsugi bounds\n")
 	fmt.Fprintf(&sb, "\ncluster:\n")
 	fmt.Fprintf(&sb, "  nodes               %d\n", b.Cluster.Nodes)
 	fmt.Fprintf(&sb, "  op kinds            %s\n", strings.Join(b.Cluster.OpKinds, ", "))

@@ -14,17 +14,9 @@ func TestCurrentIsValid(t *testing.T) {
 	}
 }
 
-// TestPinnedValues guards the values other packages and the research
-// docs reason about. Changing one of these is a contract change: bump
-// bounds.Version in the same commit and update the affected callers.
+// TestPinnedValues guards the values other packages reason about.
 func TestPinnedValues(t *testing.T) {
 	b := bounds.Current()
-	if b.Version != "bounds-v2" {
-		t.Errorf("Version = %q, want bounds-v2 (bump it if values changed)", b.Version)
-	}
-	if b.FingerprintVersion != "fp-v1" {
-		t.Errorf("FingerprintVersion = %q, want fp-v1", b.FingerprintVersion)
-	}
 	if b.Cluster.Nodes != 3 {
 		t.Errorf("Cluster.Nodes = %d, want 3", b.Cluster.Nodes)
 	}
@@ -72,8 +64,8 @@ func TestJSONDeterministic(t *testing.T) {
 			t.Fatalf("marshal is not deterministic:\n%s\n%s", first, next)
 		}
 	}
-	// Field order is contract: version first, then fingerprint version.
-	if !strings.HasPrefix(string(first), `{"version":`) {
+	// Field order is contract: cluster first, then schedule, admission, feedback.
+	if !strings.HasPrefix(string(first), `{"cluster":`) {
 		t.Errorf("unexpected JSON field order: %s", first)
 	}
 }
@@ -84,11 +76,6 @@ func TestValidateRejectsInvalidSets(t *testing.T) {
 		mutate func(*bounds.Bounds)
 		want   string // substring of the error message
 	}{
-		{
-			name:   "empty version",
-			mutate: func(b *bounds.Bounds) { b.Version = "" },
-			want:   "version is empty",
-		},
 		{
 			name:   "zero nodes",
 			mutate: func(b *bounds.Bounds) { b.Cluster.Nodes = 0 },

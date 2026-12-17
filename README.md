@@ -27,8 +27,8 @@ knowledge), `research/questions.md` (open study questions).
   package is pending — prototype checks live in
   `store/tests/invariants_test.go`.
 - **CLI (`tools/`):** command skeleton wired; `kintsugi bounds
-  --json` works (single source of limits, `bounds-v2` / `fp-v1`); other
-  commands return "not implemented" until their backends are injected.
+  --json` works (single source of limits); other commands return
+  "not implemented" until their backends are injected.
 - **Harness (`agents/`):** v0 code (heal/attack round-trip, cascade,
   attempts log) predates the locked v2 design in `agents/DESIGN.md`:
   cycle = suite → attack fan-out → one bounded-turn heal agent → accept
@@ -77,7 +77,7 @@ Delete(key string) bool       // acknowledged?
 ```sh
 make test                              # all Go tests
 make demo                              # dashboards + testbed verify + 2 live cycles + report
-go run . bounds --json    # limits (bounds-v2, fp-v1)
+go run . bounds --json    # limits
 go run ./agents                        # run the attack/heal harness (needs Nexus key)
 go run ./agents/eval -schedules agents/suite/train   # evaluate schedules directly
 ```

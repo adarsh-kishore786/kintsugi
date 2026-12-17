@@ -9,7 +9,6 @@ import (
 
 var commands = []core.Command{
 	{Name: "bounds", Summary: "emit the limits", Run: adapters.Bounds},
-	{Name: "version", Summary: "code hash, contract/bounds versions", Run: adapters.Version},
 	{
 		Name: "attack", Summary: "schedule authoring (attack agents)",
 		Children: []core.Command{
