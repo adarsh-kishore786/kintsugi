@@ -1,17 +1,22 @@
 # Resolve go from PATH, falling back to the local toolchain install.
 GO ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/toolchain/go/bin/go)
 
-.PHONY: build test run demo demo-reset serve serve-testbed
+ARGS ?=
+
+.PHONY: build test run clean demo demo-reset serve serve-testbed
 all: build run
 
 build:
-	$(GO) build ./...
+	$(GO) build -o kintsugi .
 
 test:
 	$(GO) test ./...
 
-run:
-	$(GO) run .
+run: build
+	./kintsugi $(ARGS)
+
+clean:
+	rm -f kintsugi
 
 demo-reset:
 	$(GO) run ./agents reset
