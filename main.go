@@ -7,7 +7,6 @@ import (
 	"os"
 
 	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
-	_ "github.com/adarsh-kishore786/kintsugi/tools/root/cli/adapters"
 )
 
 func main() {

@@ -1,9 +1,9 @@
 package adapters
 
-import "github.com/adarsh-kishore786/kintsugi/tools/root/cli"
+import "github.com/adarsh-kishore786/kintsugi/tools/root/cli/core"
 
-func cmdGenerate(ctx *cli.Context, args []string) int {
-	fs := cli.NewFlagSet(ctx, "attack generate")
+func Generate(ctx *core.Context, args []string) int {
+	fs := core.NewFlagSet(ctx, "attack generate")
 	var seed int64
 	var count int
 	var profile, out string
@@ -14,17 +14,17 @@ func cmdGenerate(ctx *cli.Context, args []string) int {
 	fs.StringVar(&out, "out", "", "output suite (suites/train|suites/heldout)")
 	fs.BoolVar(&seedSuite, "seed-suite", false, "explicitly allow seeding an existing suite")
 	fs.BoolVar(&jsonOut, "json", false, "machine-readable output")
-	if err := cli.ParseFlags(ctx, fs, args); err != nil {
-		return cli.WriteError(ctx, err)
+	if err := core.ParseFlags(ctx, fs, args); err != nil {
+		return core.WriteError(ctx, err)
 	}
 	if count <= 0 {
-		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "missing required flag --count (must be > 0)"})
+		return core.WriteError(ctx, &core.ExitError{Code: 2, Msg: "missing required flag --count (must be > 0)"})
 	}
-	if err := cli.RequireFlag("profile", profile); err != nil {
-		return cli.WriteError(ctx, err)
+	if err := core.RequireFlag("profile", profile); err != nil {
+		return core.WriteError(ctx, err)
 	}
-	if err := cli.RequireFlag("out", out); err != nil {
-		return cli.WriteError(ctx, err)
+	if err := core.RequireFlag("out", out); err != nil {
+		return core.WriteError(ctx, err)
 	}
-	return cli.WriteError(ctx, cli.NotImplemented("attack generate"))
+	return core.WriteError(ctx, core.NotImplemented("attack generate"))
 }

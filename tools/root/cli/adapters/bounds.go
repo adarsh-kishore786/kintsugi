@@ -6,28 +6,28 @@ import (
 	"strings"
 
 	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
-	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/cli/core"
 )
 
-func cmdBounds(ctx *cli.Context, args []string) int {
-	fs := cli.NewFlagSet(ctx, "bounds")
+func Bounds(ctx *core.Context, args []string) int {
+	fs := core.NewFlagSet(ctx, "bounds")
 	var jsonOut bool
 	fs.BoolVar(&jsonOut, "json", false, "machine-readable output")
-	if err := cli.ParseFlags(ctx, fs, args); err != nil {
-		return cli.WriteError(ctx, err)
+	if err := core.ParseFlags(ctx, fs, args); err != nil {
+		return core.WriteError(ctx, err)
 	}
 	b := bounds.Current()
 	if err := b.Validate(); err != nil {
-		return cli.WriteError(ctx, err)
+		return core.WriteError(ctx, err)
 	}
 	if jsonOut {
-		if err := cli.WriteJSON(ctx, b); err != nil {
-			return cli.WriteError(ctx, err)
+		if err := core.WriteJSON(ctx, b); err != nil {
+			return core.WriteError(ctx, err)
 		}
 		return 0
 	}
 	if err := renderBounds(ctx.Stdout, b); err != nil {
-		return cli.WriteError(ctx, err)
+		return core.WriteError(ctx, err)
 	}
 	return 0
 }

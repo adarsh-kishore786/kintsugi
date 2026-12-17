@@ -10,14 +10,14 @@ import (
 
 	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
-	_ "github.com/adarsh-kishore786/kintsugi/tools/root/cli/adapters"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/cli/core"
 )
 
 // runCommand executes the CLI against in-memory streams.
 func runCommand(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	ctx := &cli.Context{
+	ctx := &core.Context{
 		Stdin:  strings.NewReader(""),
 		Stdout: &stdout,
 		Stderr: &stderr,
@@ -123,7 +123,7 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken p
 func TestBoundsWriteFailureExitsTwo(t *testing.T) {
 	for _, args := range [][]string{{"bounds"}, {"bounds", "--json"}} {
 		var stderr bytes.Buffer
-		ctx := &cli.Context{
+		ctx := &core.Context{
 			Stdin:  strings.NewReader(""),
 			Stdout: failingWriter{},
 			Stderr: &stderr,
