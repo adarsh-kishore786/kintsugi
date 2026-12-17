@@ -1,17 +1,13 @@
 // kintsugi is the thin entry point for the kintsugi CLI.
 //
-// All command wiring lives under tools/root/cli and the role handler
-// packages under tools/ so external modules cannot import the CLI.
+// All command wiring lives under tools/root/cli and its adapters.
 package main
 
 import (
 	"os"
 
-	_ "github.com/adarsh-kishore786/kintsugi/tools/attack"
-	_ "github.com/adarsh-kishore786/kintsugi/tools/orchestrate"
-	_ "github.com/adarsh-kishore786/kintsugi/tools/root"
 	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
-	_ "github.com/adarsh-kishore786/kintsugi/tools/verify"
+	_ "github.com/adarsh-kishore786/kintsugi/tools/root/cli/adapters"
 )
 
 func main() {

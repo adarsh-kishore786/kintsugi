@@ -1,0 +1,30 @@
+package adapters
+
+import "github.com/adarsh-kishore786/kintsugi/tools/root/cli"
+
+func cmdGenerate(ctx *cli.Context, args []string) int {
+	fs := cli.NewFlagSet(ctx, "attack generate")
+	var seed int64
+	var count int
+	var profile, out string
+	var seedSuite, jsonOut bool
+	fs.Int64Var(&seed, "seed", 0, "generator RNG seed")
+	fs.IntVar(&count, "count", 0, "number of schedules to generate")
+	fs.StringVar(&profile, "profile", "", "fault profile (crash-only|partition-heavy|delay-reorder|mixed)")
+	fs.StringVar(&out, "out", "", "output suite (suites/train|suites/heldout)")
+	fs.BoolVar(&seedSuite, "seed-suite", false, "explicitly allow seeding an existing suite")
+	fs.BoolVar(&jsonOut, "json", false, "machine-readable output")
+	if err := cli.ParseFlags(ctx, fs, args); err != nil {
+		return cli.WriteError(ctx, err)
+	}
+	if count <= 0 {
+		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "missing required flag --count (must be > 0)"})
+	}
+	if err := cli.RequireFlag("profile", profile); err != nil {
+		return cli.WriteError(ctx, err)
+	}
+	if err := cli.RequireFlag("out", out); err != nil {
+		return cli.WriteError(ctx, err)
+	}
+	return cli.WriteError(ctx, cli.NotImplemented("attack generate"))
+}

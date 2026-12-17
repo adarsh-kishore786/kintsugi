@@ -1,7 +1,6 @@
-package orchestrate
+package adapters
 
 import (
-	"context"
 	"fmt"
 
 	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
@@ -65,27 +64,25 @@ func loopStub(ctx *cli.Context) int {
 
 func cmdLoop(ctx *cli.Context, args []string) int {
 	fs := cli.NewFlagSet(ctx, "orchestrate loop")
-	var opts cli.LoopOptions
+	var healConcurrency int
+	var budget, admission string
+	var attackRate float64
 	var jsonOut bool
-	fs.IntVar(&opts.HealConcurrency, "heal-concurrency", 1, "heal fan-out concurrency")
-	fs.StringVar(&opts.Budget, "budget", "", "budget")
-	fs.StringVar(&opts.Admission, "admission", "live", "admission mode (frozen|bank|live)")
-	fs.Float64Var(&opts.AttackRate, "attack-rate", 0, "attack proposal rate")
+	fs.IntVar(&healConcurrency, "heal-concurrency", 1, "heal fan-out concurrency")
+	fs.StringVar(&budget, "budget", "", "budget")
+	fs.StringVar(&admission, "admission", "live", "admission mode (frozen|bank|live)")
+	fs.Float64Var(&attackRate, "attack-rate", 0, "attack proposal rate")
 	fs.BoolVar(&jsonOut, "json", false, "machine-readable output")
 	if err := cli.ParseFlags(ctx, fs, args); err != nil {
 		return cli.WriteError(ctx, err)
 	}
-	if opts.HealConcurrency <= 0 {
+	if healConcurrency <= 0 {
 		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "flag --heal-concurrency must be > 0"})
 	}
-	switch opts.Admission {
+	switch admission {
 	case "frozen", "bank", "live":
 	default:
 		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "flag --admission must be frozen|bank|live"})
 	}
-	if ctx.Deps.Loop == nil {
-		return loopStub(ctx)
-	}
-	result, err := ctx.Deps.Loop(context.Background(), opts)
-	return cli.Finish(ctx, jsonOut, result, err)
+	return loopStub(ctx)
 }

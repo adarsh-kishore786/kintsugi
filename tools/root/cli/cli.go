@@ -9,12 +9,11 @@ import (
 	"sort"
 )
 
-// Context carries the streams and backend dependencies for one CLI run.
+// Context carries the streams for one CLI run.
 type Context struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
-	Deps   Deps
 }
 
 // ExitError carries an explicit process exit code and message.
@@ -85,13 +84,12 @@ func RegisterGroup(name, summary string, subs ...Subcommand) {
 	registry[name] = g
 }
 
-// Main runs the CLI with the default dependency set.
+// Main runs the CLI with the given streams.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	ctx := &Context{
 		Stdin:  stdin,
 		Stdout: stdout,
 		Stderr: stderr,
-		Deps:   DefaultDeps(),
 	}
 	return Run(ctx, args)
 }

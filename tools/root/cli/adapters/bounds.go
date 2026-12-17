@@ -1,7 +1,6 @@
-package root
+package adapters
 
 import (
-	"context"
 	"fmt"
 	"io"
 	"strings"
@@ -17,11 +16,8 @@ func cmdBounds(ctx *cli.Context, args []string) int {
 	if err := cli.ParseFlags(ctx, fs, args); err != nil {
 		return cli.WriteError(ctx, err)
 	}
-	if ctx.Deps.Bounds == nil {
-		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "kintsugi bounds: not implemented"})
-	}
-	b, err := ctx.Deps.Bounds(context.Background())
-	if err != nil {
+	b := bounds.Current()
+	if err := b.Validate(); err != nil {
 		return cli.WriteError(ctx, err)
 	}
 	if jsonOut {

@@ -8,12 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/adarsh-kishore786/kintsugi/tools/attack"
-	_ "github.com/adarsh-kishore786/kintsugi/tools/orchestrate"
-	_ "github.com/adarsh-kishore786/kintsugi/tools/root"
 	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
-	_ "github.com/adarsh-kishore786/kintsugi/tools/verify"
+	_ "github.com/adarsh-kishore786/kintsugi/tools/root/cli/adapters"
 )
 
 // runCommand executes the CLI against in-memory streams.
@@ -24,7 +21,6 @@ func runCommand(t *testing.T, args ...string) (int, string, string) {
 		Stdin:  strings.NewReader(""),
 		Stdout: &stdout,
 		Stderr: &stderr,
-		Deps:   cli.DefaultDeps(),
 	}
 	code := cli.Run(ctx, args)
 	return code, stdout.String(), stderr.String()
@@ -120,19 +116,6 @@ func TestBoundsHelpExitsZero(t *testing.T) {
 	}
 }
 
-func TestBoundsUnwiredBackend(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	ctx := &cli.Context{
-		Stdin:  strings.NewReader(""),
-		Stdout: &stdout,
-		Stderr: &stderr,
-		Deps:   cli.Deps{}, // zero value: bounds backend nil
-	}
-	if code := cli.Run(ctx, []string{"bounds"}); code != 2 {
-		t.Errorf("exit = %d, want 2", code)
-	}
-}
-
 type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
@@ -144,7 +127,6 @@ func TestBoundsWriteFailureExitsTwo(t *testing.T) {
 			Stdin:  strings.NewReader(""),
 			Stdout: failingWriter{},
 			Stderr: &stderr,
-			Deps:   cli.DefaultDeps(),
 		}
 		if code := cli.Run(ctx, args); code != 2 {
 			t.Errorf("args %v: exit = %d, want 2 (stderr: %s)", args, code, stderr.String())
