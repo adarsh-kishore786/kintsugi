@@ -18,3 +18,4 @@ runs/
 agents/results/
 agents/suite/nearmiss/
 agents/workspaces/
+agents/suite/train/attack-*.json
