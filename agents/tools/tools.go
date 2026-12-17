@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/adarsh-kishore786/kintsugi/agents/devcheck"
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/commands/bounds"
 	"github.com/adarsh-kishore786/kintsugi/sim"
+	"github.com/adarsh-kishore786/kintsugi/tools/bounds"
 )
 
 // ScheduleResult is one verdict from the evaluator (agents/eval).
@@ -201,7 +201,7 @@ func (p *Placeholder) prepareTempCopy(storeDir string, patch *Patch) (string, er
 	if err := copyFile(filepath.Join(p.Root, "go.mod"), filepath.Join(tmp, "go.mod")); err != nil {
 		return cleanup(err)
 	}
-	for _, dir := range []string{"sim", "agents/devcheck", "agents/eval", "cmd/kintsugi/commands/bounds"} {
+	for _, dir := range []string{"sim", "agents/devcheck", "agents/eval", "tools/bounds"} {
 		if err := copyTree(filepath.Join(p.Root, filepath.FromSlash(dir)), filepath.Join(tmp, filepath.FromSlash(dir))); err != nil {
 			return cleanup(err)
 		}

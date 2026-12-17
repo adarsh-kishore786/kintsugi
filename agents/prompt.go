@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/commands/bounds"
+	"github.com/adarsh-kishore786/kintsugi/tools/bounds"
 )
 
 var invariantDefs = map[string]string{

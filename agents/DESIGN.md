@@ -60,7 +60,7 @@ Two adversarial loops around the frozen testbed:
 | `sim/` | Discrete-event queue, seeded RNG, crash/restart/partition/heal physics, **message delivery** (`send` effects scheduled with Delay and fed back as `deliver` store events; drops emitted on crash/partition). Crash/restart events are NOT yet delivered to the store. | `sim.LoadSchedule`, `sim.Run` |
 | `store/` | Stub floor (`Put/Get/Delete` return false; `Step` handles put/get/delete only). Neutral `Event`/`Effect` fields (`Epoch`, `Granted`, `Sequence`). | read code into prompts; patch via harness |
 | Checker / verdict | **Not built yet** (prototype checks in `store/tests/invariants_test.go`). | `agents/devcheck` **PLACEHOLDER** |
-| `cmd/kintsugi` | CLI skeleton wired: `bounds` works (`kintsugi bounds --json`); `validate/admit/feedback/run/check/replay/generate/patch/loop/serve/version` exist but return "not implemented" until their backends are injected (`Deps`). | `bounds` values can be imported/read; other commands placeholder |
+| `tools/` | CLI skeleton wired: `bounds` works (`kintsugi bounds --json`); `validate/admit/feedback/run/check/replay/generate/patch/loop/serve/version` exist but return "not implemented" until their backends are injected (`Deps`). | `bounds` values can be imported/read; other commands placeholder |
 | Admission door | Policies `research/loop.md`, mechanics `research/spec-cli.md`; implementation pending. | `agents/devcheck.Validate` + `agents/suite/` **PLACEHOLDER** |
 | Nexus client | `agents/nexus.go` (`auto` only, logs served model, tokens, cost, latency) | every call |
 
@@ -80,7 +80,7 @@ Two adversarial loops around the frozen testbed:
    `mode`, `parent_hash`, `targeted_invariant`, `hypothesis`) and only
    `kintsugi admit` writes `suites/train/<hash>.json` + manifest.
 4. **Bounds** — placeholder constants in devcheck should read the
-   `bounds` package (`cmd/kintsugi/commands/bounds`) instead of
+   `bounds` package (`tools/bounds`) instead of
    duplicating numbers.
 
 ## 4. Layout (target v2)

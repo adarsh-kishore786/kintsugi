@@ -1,13 +1,13 @@
-package cmd
+package attack
 
 import (
 	"context"
 
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 )
 
 func cmdGenerate(ctx *cli.Context, args []string) int {
-	fs := cli.NewFlagSet(ctx, "generate")
+	fs := cli.NewFlagSet(ctx, "attack generate")
 	var opts cli.GenerateOptions
 	var jsonOut bool
 	fs.Int64Var(&opts.Seed, "seed", 0, "generator RNG seed")
@@ -29,7 +29,7 @@ func cmdGenerate(ctx *cli.Context, args []string) int {
 		return cli.WriteError(ctx, err)
 	}
 	if ctx.Deps.Generate == nil {
-		return cli.WriteError(ctx, cli.NotImplemented("generate"))
+		return cli.WriteError(ctx, cli.NotImplemented("attack generate"))
 	}
 	result, err := ctx.Deps.Generate(context.Background(), opts)
 	return cli.Finish(ctx, jsonOut, result, err)

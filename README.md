@@ -26,7 +26,7 @@ knowledge), `research/questions.md` (open study questions).
   invariants + the liveness floor, neutral slugs); the real checker
   package is pending — prototype checks live in
   `store/tests/invariants_test.go`.
-- **CLI (`cmd/kintsugi/`):** command skeleton wired; `kintsugi bounds
+- **CLI (`tools/`):** command skeleton wired; `kintsugi bounds
   --json` works (single source of limits, `bounds-v1` / `fp-v1`); other
   commands return "not implemented" until their backends are injected.
 - **Harness (`agents/`):** v0 code (heal/attack round-trip, cascade,
@@ -44,7 +44,7 @@ store/          the store under test — the ONLY directory agents may edit
 agents/         attack/heal harness: loops, Nexus client, cascade, logs, placeholders
 sim/            deterministic simulator, contracts, invariants
 research/       human-only: anchor, design docs, study questions, digests
-cmd/kintsugi/   CLI skeleton + bounds
+tools/          CLI skeleton + bounds
 demo/           demo runbook + simulator testbed demo
 web/            TypeScript dashboard (reads results; never writes)
 ```
@@ -77,7 +77,7 @@ Delete(key string) bool       // acknowledged?
 ```sh
 make test                              # all Go tests
 make demo                              # dashboards + testbed verify + 2 live cycles + report
-go run ./cmd/kintsugi bounds --json    # limits (bounds-v1, fp-v1)
+go run . bounds --json    # limits (bounds-v1, fp-v1)
 go run ./agents                        # run the attack/heal harness (needs Nexus key)
 go run ./agents/eval -schedules agents/suite/train   # evaluate schedules directly
 ```

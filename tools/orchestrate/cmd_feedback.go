@@ -1,13 +1,13 @@
-package cmd
+package orchestrate
 
 import (
 	"context"
 
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 )
 
 func cmdFeedback(ctx *cli.Context, args []string) int {
-	fs := cli.NewFlagSet(ctx, "feedback")
+	fs := cli.NewFlagSet(ctx, "orchestrate feedback")
 	var opts cli.FeedbackOptions
 	var jsonOut bool
 	fs.IntVar(&opts.Generation, "generation", 0, "generation number")
@@ -20,7 +20,7 @@ func cmdFeedback(ctx *cli.Context, args []string) int {
 		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "missing required flag --generation (must be > 0)"})
 	}
 	if ctx.Deps.Feedback == nil {
-		return cli.WriteError(ctx, cli.NotImplemented("feedback"))
+		return cli.WriteError(ctx, cli.NotImplemented("orchestrate feedback"))
 	}
 	result, err := ctx.Deps.Feedback(context.Background(), opts)
 	return cli.Finish(ctx, jsonOut, result, err)

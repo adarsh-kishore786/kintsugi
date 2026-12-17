@@ -1,9 +1,9 @@
-package cmd
+package shared
 
 import (
 	"context"
 
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 )
 
 func cmdVersion(ctx *cli.Context, args []string) int {

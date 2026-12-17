@@ -1,13 +1,13 @@
-package cmd
+package orchestrate
 
 import (
 	"context"
 
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 )
 
 func cmdAdmit(ctx *cli.Context, args []string) int {
-	fs := cli.NewFlagSet(ctx, "admit")
+	fs := cli.NewFlagSet(ctx, "orchestrate admit")
 	var opts cli.AdmitOptions
 	var jsonOut bool
 	fs.StringVar(&opts.Proposals, "proposals", "", "proposals directory")
@@ -23,7 +23,7 @@ func cmdAdmit(ctx *cli.Context, args []string) int {
 		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "missing required flag --generation (must be > 0)"})
 	}
 	if ctx.Deps.Admit == nil {
-		return cli.WriteError(ctx, cli.NotImplemented("admit"))
+		return cli.WriteError(ctx, cli.NotImplemented("orchestrate admit"))
 	}
 	result, err := ctx.Deps.Admit(context.Background(), opts)
 	return cli.Finish(ctx, jsonOut, result, err)

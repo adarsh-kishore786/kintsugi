@@ -11,7 +11,7 @@ test:
 	$(GO) test ./...
 
 run:
-	$(GO) run ./cmd/kintsugi
+	$(GO) run .
 
 demo-reset:
 	$(GO) run ./agents reset

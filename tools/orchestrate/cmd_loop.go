@@ -1,9 +1,10 @@
-package cmd
+package orchestrate
 
 import (
 	"context"
 	"fmt"
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli"
+
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 )
 
 // Failure is one invariant violation found by the checker, clustered by
@@ -63,7 +64,7 @@ func loopStub(ctx *cli.Context) int {
 }
 
 func cmdLoop(ctx *cli.Context, args []string) int {
-	fs := cli.NewFlagSet(ctx, "loop")
+	fs := cli.NewFlagSet(ctx, "orchestrate loop")
 	var opts cli.LoopOptions
 	var jsonOut bool
 	fs.IntVar(&opts.HealConcurrency, "heal-concurrency", 1, "heal fan-out concurrency")

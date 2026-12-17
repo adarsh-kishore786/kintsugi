@@ -1,13 +1,13 @@
-package cmd
+package orchestrate
 
 import (
 	"context"
 
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 )
 
 func cmdServe(ctx *cli.Context, args []string) int {
-	fs := cli.NewFlagSet(ctx, "serve")
+	fs := cli.NewFlagSet(ctx, "orchestrate serve")
 	var opts cli.ServeOptions
 	var jsonOut bool
 	fs.IntVar(&opts.Port, "port", 8080, "listen port")
@@ -19,7 +19,7 @@ func cmdServe(ctx *cli.Context, args []string) int {
 		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "flag --port must be in 1..65535"})
 	}
 	if ctx.Deps.Serve == nil {
-		return cli.WriteError(ctx, cli.NotImplemented("serve"))
+		return cli.WriteError(ctx, cli.NotImplemented("orchestrate serve"))
 	}
 	if err := ctx.Deps.Serve(context.Background(), opts); err != nil {
 		return cli.WriteError(ctx, err)

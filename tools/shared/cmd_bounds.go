@@ -1,13 +1,13 @@
-package cmd
+package shared
 
 import (
 	"context"
 	"fmt"
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli"
 	"io"
 	"strings"
 
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/commands/bounds"
+	"github.com/adarsh-kishore786/kintsugi/tools/bounds"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 )
 
 func cmdBounds(ctx *cli.Context, args []string) int {

@@ -19,7 +19,7 @@ anything under `research/`.** Agent-facing truth lives in code and in:
 ```
 store/      the store under test — the ONLY directory repair agents may edit
 sim/        deterministic simulator (physics, queue, delivery, traces)
-cmd/kintsugi/  CLI skeleton + bounds (kintsugi bounds --json works)
+tools/          CLI skeleton + bounds (kintsugi bounds --json works)
 agents/     attack/heal harness: loops, Nexus client, cascade, logs, placeholders
 demo/       demo runbook + simulator testbed demo
 web/        TypeScript dashboard
@@ -63,7 +63,7 @@ evaluator are dev-only placeholders; the real checker and CLI backends
 
 ```sh
 go test ./...                         # all Go tests
-go run ./cmd/kintsugi bounds --json   # limits (bounds-v1, fp-v1)
+go run . bounds --json   # limits (bounds-v1, fp-v1)
 go run ./agents                       # run the attack/heal harness (needs Nexus key)
 go run ./agents/eval -schedules agents/suite/train   # evaluate schedules directly
 ```

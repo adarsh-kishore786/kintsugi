@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/commands/bounds"
+	"github.com/adarsh-kishore786/kintsugi/tools/bounds"
 )
 
 func TestCurrentIsValid(t *testing.T) {

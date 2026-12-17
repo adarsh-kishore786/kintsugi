@@ -1,13 +1,13 @@
-package cmd
+package verify
 
 import (
 	"context"
 
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 )
 
 func cmdReplay(ctx *cli.Context, args []string) int {
-	fs := cli.NewFlagSet(ctx, "replay")
+	fs := cli.NewFlagSet(ctx, "verify replay")
 	var opts cli.ReplayOptions
 	var jsonOut bool
 	fs.StringVar(&opts.Schedule, "schedule", "", "schedule file")
@@ -24,7 +24,7 @@ func cmdReplay(ctx *cli.Context, args []string) int {
 		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "flag --times must be > 0"})
 	}
 	if ctx.Deps.Replay == nil {
-		return cli.WriteError(ctx, cli.NotImplemented("replay"))
+		return cli.WriteError(ctx, cli.NotImplemented("verify replay"))
 	}
 	result, err := ctx.Deps.Replay(context.Background(), opts)
 	return cli.Finish(ctx, jsonOut, result, err)

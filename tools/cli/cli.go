@@ -28,16 +28,25 @@ func (e *ExitError) Error() string { return e.Msg }
 // Handler executes one subcommand against the shared CLI context.
 type Handler func(*Context, []string) int
 
+// Subcommand is one child of a top-level command group.
+type Subcommand struct {
+	Name    string
+	Summary string
+	Run     Handler
+}
+
 type command struct {
-	name    string
-	summary string
-	run     Handler
+	name     string
+	summary  string
+	run      Handler
+	children map[string]command
+	order    []string
 }
 
 var registry = map[string]command{}
 
-// Register adds a subcommand to the dispatch table. Command packages
-// call this from init(); duplicate names are a programming error.
+// Register adds a top-level leaf command to the dispatch table. Command
+// packages call this from init(); duplicate names are a programming error.
 func Register(name, summary string, run Handler) {
 	if name == "" || summary == "" || run == nil {
 		panic(fmt.Sprintf("cli.Register(%q): name, summary and handler are required", name))
@@ -46,6 +55,34 @@ func Register(name, summary string, run Handler) {
 		panic(fmt.Sprintf("cli.Register(%q): duplicate command", name))
 	}
 	registry[name] = command{name: name, summary: summary, run: run}
+}
+
+// RegisterGroup adds a top-level command group with named subcommands.
+// Duplicate group names or duplicate child names are programming errors.
+func RegisterGroup(name, summary string, subs ...Subcommand) {
+	if name == "" || summary == "" || len(subs) == 0 {
+		panic(fmt.Sprintf("cli.RegisterGroup(%q): name, summary and at least one subcommand are required", name))
+	}
+	if _, dup := registry[name]; dup {
+		panic(fmt.Sprintf("cli.RegisterGroup(%q): duplicate command", name))
+	}
+	g := command{
+		name:     name,
+		summary:  summary,
+		children: make(map[string]command, len(subs)),
+		order:    make([]string, 0, len(subs)),
+	}
+	for _, sub := range subs {
+		if sub.Name == "" || sub.Summary == "" || sub.Run == nil {
+			panic(fmt.Sprintf("cli.RegisterGroup(%q): subcommand name, summary and handler are required", name))
+		}
+		if _, dup := g.children[sub.Name]; dup {
+			panic(fmt.Sprintf("cli.RegisterGroup(%q): duplicate subcommand %q", name, sub.Name))
+		}
+		g.children[sub.Name] = command{name: sub.Name, summary: sub.Summary, run: sub.Run}
+		g.order = append(g.order, sub.Name)
+	}
+	registry[name] = g
 }
 
 // Main runs the CLI with the default dependency set.
@@ -77,11 +114,34 @@ func Run(ctx *Context, args []string) int {
 		printUsage(ctx.Stderr)
 		return 2
 	}
-	return cmd.run(ctx, args[1:])
+	if cmd.run != nil {
+		return cmd.run(ctx, args[1:])
+	}
+	return runGroup(ctx, cmd, args[1:])
+}
+
+func runGroup(ctx *Context, g command, args []string) int {
+	if len(args) == 0 {
+		printGroupUsage(ctx.Stderr, g)
+		return 2
+	}
+	switch args[0] {
+	case "-h", "--help", "help":
+		printGroupUsage(ctx.Stdout, g)
+		return 0
+	}
+	sub, ok := g.children[args[0]]
+	if !ok {
+		fmt.Fprintf(ctx.Stderr, "kintsugi %s: unknown subcommand %q\n", g.name, args[0])
+		printGroupUsage(ctx.Stderr, g)
+		return 2
+	}
+	return sub.run(ctx, args[1:])
 }
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "usage: kintsugi <command> [flags]")
+	fmt.Fprintln(w, "       kintsugi <group> <command> [flags]")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "commands:")
 	names := make([]string, 0, len(registry))
@@ -90,7 +150,18 @@ func printUsage(w io.Writer) {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		fmt.Fprintf(w, "  %-9s %s\n", name, registry[name].summary)
+		fmt.Fprintf(w, "  %-11s %s\n", name, registry[name].summary)
+	}
+}
+
+func printGroupUsage(w io.Writer, g command) {
+	fmt.Fprintf(w, "usage: kintsugi %s <command> [flags]\n", g.name)
+	fmt.Fprintln(w)
+	fmt.Fprintf(w, "%s commands:\n", g.name)
+	names := append([]string(nil), g.order...)
+	sort.Strings(names)
+	for _, name := range names {
+		fmt.Fprintf(w, "  %-11s %s\n", name, g.children[name].summary)
 	}
 }
 

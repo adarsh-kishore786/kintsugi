@@ -16,7 +16,7 @@ command: `go run ./agents`.
    - Cascade: apply+build → failing schedules (at least one must now pass
      — partial fixes allowed) → full suite. Timings logged per stage.
    - `devcheck.Validate` now reads limits from the **real** `bounds`
-     package (`cmd/kintsugi/commands/bounds`) and enforces the R3
+     package (`tools/bounds`) and enforces the R3
      non-degeneracy floor (a clean window ≥ `MinCleanWindowTicks`
      containing a put/delete and a later get of the same key).
    - Seed schedules spread ticks so they pass the clean-window floor.
@@ -111,7 +111,7 @@ command: `go run ./agents`.
    cycles; verification is by fake-Nexus end-to-end tests. No branches or
    worktrees were created in this repo.
 9. **`kintsugi bounds` values** are read directly from the Go package
-   (`cmd/kintsugi/commands/bounds`) rather than shelling out.
+   (`tools/bounds`) rather than shelling out.
 
 ## Verification
 

@@ -1,13 +1,13 @@
-package cmd
+package orchestrate
 
 import (
 	"context"
 
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 )
 
 func cmdPatch(ctx *cli.Context, args []string) int {
-	fs := cli.NewFlagSet(ctx, "patch")
+	fs := cli.NewFlagSet(ctx, "orchestrate patch")
 	var opts cli.PatchOptions
 	var jsonOut bool
 	fs.StringVar(&opts.Diff, "diff", "", "candidate diff file")
@@ -20,7 +20,7 @@ func cmdPatch(ctx *cli.Context, args []string) int {
 		return cli.WriteError(ctx, err)
 	}
 	if ctx.Deps.Patch == nil {
-		return cli.WriteError(ctx, cli.NotImplemented("patch"))
+		return cli.WriteError(ctx, cli.NotImplemented("orchestrate patch"))
 	}
 	result, err := ctx.Deps.Patch(context.Background(), opts)
 	return cli.Finish(ctx, jsonOut, result, err)

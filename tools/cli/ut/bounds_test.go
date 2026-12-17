@@ -8,9 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/commands/bounds"
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli"
-	_ "github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli/cmd"
+	_ "github.com/adarsh-kishore786/kintsugi/tools/attack"
+	"github.com/adarsh-kishore786/kintsugi/tools/bounds"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
+	_ "github.com/adarsh-kishore786/kintsugi/tools/orchestrate"
+	_ "github.com/adarsh-kishore786/kintsugi/tools/shared"
+	_ "github.com/adarsh-kishore786/kintsugi/tools/verify"
 )
 
 // runCommand executes the CLI against in-memory streams.

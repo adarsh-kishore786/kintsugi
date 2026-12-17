@@ -1,13 +1,13 @@
-package cmd
+package verify
 
 import (
 	"context"
 
-	"github.com/adarsh-kishore786/kintsugi/cmd/kintsugi/internal/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 )
 
 func cmdCheck(ctx *cli.Context, args []string) int {
-	fs := cli.NewFlagSet(ctx, "check")
+	fs := cli.NewFlagSet(ctx, "verify check")
 	var opts cli.CheckOptions
 	var jsonOut bool
 	fs.StringVar(&opts.Trace, "trace", "", "trace file")
@@ -19,7 +19,7 @@ func cmdCheck(ctx *cli.Context, args []string) int {
 		return cli.WriteError(ctx, err)
 	}
 	if ctx.Deps.Check == nil {
-		return cli.WriteError(ctx, cli.NotImplemented("check"))
+		return cli.WriteError(ctx, cli.NotImplemented("verify check"))
 	}
 	result, err := ctx.Deps.Check(context.Background(), opts)
 	return cli.Finish(ctx, jsonOut, result, err)
