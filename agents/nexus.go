@@ -4,21 +4,32 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 // nexusClient is a minimal OpenAI-compatible client for Fireworks Nexus.
-// Every call uses model id "auto"; the response's "model" field names
-// the model that actually served it, and we log it.
+// Every call uses model id "auto"; the response's "model" field names the
+// model that actually served it, and we log it.
+//
+// Reliability: a long HTTP timeout, retry with backoff on transient
+// failures (timeouts, 429, 5xx), and one retry with a doubled token
+// budget when a call burns its whole budget on reasoning.
 type nexusClient struct {
 	baseURL string
 	apiKey  string
 	http    *http.Client
+
+	// Tunables (zero values pick defaults).
+	maxAttempts int
+	retryBase   time.Duration
 }
 
 type chatMessage struct {
@@ -29,13 +40,15 @@ type chatMessage struct {
 	Name       string     `json:"name,omitempty"`
 }
 
+type toolCallFunction struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
 type toolCall struct {
-	ID       string `json:"id"`
-	Type     string `json:"type"`
-	Function struct {
-		Name      string `json:"name"`
-		Arguments string `json:"arguments"`
-	} `json:"function"`
+	ID       string           `json:"id"`
+	Type     string           `json:"type"`
+	Function toolCallFunction `json:"function"`
 }
 
 type toolDef struct {
@@ -62,6 +75,9 @@ type chatResult struct {
 	// empty content (all budget spent on reasoning) and was retried once
 	// with a doubled budget.
 	LengthRetried bool
+	// Attempts is the number of HTTP attempts made (including retries on
+	// transient failures).
+	Attempts int
 }
 
 func newNexusClient() (*nexusClient, error) {
@@ -76,7 +92,7 @@ func newNexusClient() (*nexusClient, error) {
 	return &nexusClient{
 		baseURL: base,
 		apiKey:  key,
-		http:    &http.Client{Timeout: 240 * time.Second},
+		http:    &http.Client{Timeout: 10 * time.Minute},
 	}, nil
 }
 
@@ -137,14 +153,99 @@ type chatResponse struct {
 	} `json:"error"`
 }
 
+type httpStatusError struct {
+	status int
+	body   string
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("nexus: HTTP %d: %s", e.status, e.body)
+}
+
+func (c *nexusClient) attempts() int {
+	if c.maxAttempts <= 0 {
+		return 3
+	}
+	return c.maxAttempts
+}
+
+func (c *nexusClient) backoffBase() time.Duration {
+	if c.retryBase <= 0 {
+		return 2 * time.Second
+	}
+	return c.retryBase
+}
+
+// isRetryable reports whether a failed call is worth retrying.
+func isRetryable(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var he *httpStatusError
+	if errors.As(err, &he) {
+		return he.status == http.StatusTooManyRequests || he.status >= 500
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	var ue *urlError
+	if errors.As(err, &ue) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, frag := range []string{"timeout", "connection reset", "connection refused", "unexpected eof", "broken pipe", "tls handshake"} {
+		if strings.Contains(msg, frag) {
+			return true
+		}
+	}
+	return false
+}
+
+// urlError marks transport-level failures (wrapped from http.Client.Do).
+type urlError struct{ err error }
+
+func (e *urlError) Error() string { return e.err.Error() }
+func (e *urlError) Unwrap() error { return e.err }
+
 // Chat sends one completion request (optionally with tool definitions)
 // and returns content and/or tool calls plus telemetry. modelRequested
 // is "auto"; temperature < 0 means omit.
 //
-// If the first attempt burns its whole token budget on reasoning
-// (finish_reason=length, empty content, no tool calls), it is retried
-// once with a doubled budget; usage and latency are combined.
+// Transient failures are retried with exponential backoff. A call that
+// burns its whole token budget on reasoning (finish_reason=length, empty
+// content, no tool calls) is retried once with a doubled budget; usage
+// and latency are combined.
 func (c *nexusClient) Chat(ctx context.Context, messages []chatMessage, toolDefs []toolDef, maxTokens int, temperature float64) (chatResult, error) {
+	var lastErr error
+	attempts := c.attempts()
+	for attempt := 1; attempt <= attempts; attempt++ {
+		res, err := c.chatWithLengthRetry(ctx, messages, toolDefs, maxTokens, temperature)
+		if err == nil {
+			res.Attempts = attempt
+			return res, nil
+		}
+		lastErr = err
+		if !isRetryable(err) || attempt == attempts {
+			break
+		}
+		wait := c.backoffBase() * time.Duration(1<<(attempt-1))
+		select {
+		case <-ctx.Done():
+			return chatResult{}, ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+	return chatResult{}, fmt.Errorf("nexus: %d attempt(s) failed: %w", attempts, lastErr)
+}
+
+func (c *nexusClient) chatWithLengthRetry(ctx context.Context, messages []chatMessage, toolDefs []toolDef, maxTokens int, temperature float64) (chatResult, error) {
 	res, err := c.chatOnce(ctx, messages, toolDefs, maxTokens, temperature)
 	if err != nil {
 		return chatResult{}, err
@@ -196,17 +297,17 @@ func (c *nexusClient) chatOnce(ctx context.Context, messages []chatMessage, tool
 	start := time.Now()
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
-		return chatResult{}, err
+		return chatResult{}, &urlError{err: err}
 	}
 	defer resp.Body.Close()
 	latency := time.Since(start).Milliseconds()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return chatResult{}, err
+		return chatResult{}, &urlError{err: err}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return chatResult{}, fmt.Errorf("nexus: HTTP %d: %s", resp.StatusCode, truncate(string(raw), 500))
+		return chatResult{}, &httpStatusError{status: resp.StatusCode, body: truncate(string(raw), 500)}
 	}
 	var parsed chatResponse
 	if err := json.Unmarshal(raw, &parsed); err != nil {
