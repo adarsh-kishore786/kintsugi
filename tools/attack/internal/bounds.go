@@ -1,10 +1,4 @@
-// Package bounds is the internal source of truth for every numeric and
-// enumerated limit in the schedule language. It is available only to
-// packages under tools/attack (generate, validate, etc.).
-//
-// Nothing here depends on wall clock, randomness, or map iteration order;
-// kind sets are stored as pre-sorted slices so output is deterministic.
-package bounds
+package internal
 
 import (
 	"fmt"
@@ -44,14 +38,14 @@ type Schedule struct {
 	MinCleanWindowTicks int `json:"min_clean_window_ticks"`
 }
 
-// Admission bounds suite growth through the door (research/loop.md R6).
+// Admission bounds suite growth through the door.
 type Admission struct {
 	MaxAdmissionsPerGeneration int    `json:"max_admissions_per_generation"`
 	MaxSuiteSize               int    `json:"max_suite_size"`
 	QuotaCounts                string `json:"quota_counts"`
 }
 
-// Feedback bounds the per-schedule feedback record (research/loop.md R7).
+// Feedback bounds the per-schedule feedback record.
 type Feedback struct {
 	MaxNewAtoms int `json:"max_new_atoms"`
 }

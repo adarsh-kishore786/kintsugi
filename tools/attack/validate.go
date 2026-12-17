@@ -5,8 +5,7 @@ import (
 	"sort"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
-	"github.com/adarsh-kishore786/kintsugi/tools/attack/internal/bounds"
-	"github.com/adarsh-kishore786/kintsugi/tools/attack/internal/faults"
+	"github.com/adarsh-kishore786/kintsugi/tools/attack/internal"
 )
 
 // Issue is one machine-readable validation failure.
@@ -39,10 +38,25 @@ func sortedEvents(events []sim.Event) []indexedEvent {
 	return out
 }
 
+// ValidateOptions carries optional suite/context checks for validation.
+type ValidateOptions struct {
+	ExistingHashes map[string]bool
+	Generation     int
+	Submitted      int
+	Admitted       int
+	SuiteSize      int
+}
+
 // Validate checks a schedule against the bounds, schema, fault-state
 // legality, and the non-degeneracy floor. It does not write anything.
 func Validate(s sim.Schedule) Decision {
-	b := bounds.Current()
+	return ValidateWithOptions(s, ValidateOptions{})
+}
+
+// ValidateWithOptions validates a schedule plus optional dedup and quota
+// checks.
+func ValidateWithOptions(s sim.Schedule, opts ValidateOptions) Decision {
+	b := internal.Current()
 	var issues []Issue
 	add := func(code string, event *int, detail string) {
 		issues = append(issues, Issue{Code: code, Event: event, Detail: detail})
@@ -134,7 +148,7 @@ func Validate(s sim.Schedule) Decision {
 
 	// Fault-state legality in simulator order (at, file order).
 	events := sortedEvents(s.Events)
-	tracker := faults.NewTracker(s.Nodes)
+	tracker := internal.NewFaultTracker(s.Nodes)
 	for _, ie := range events {
 		if ie.event.Fault == nil || faultSchemaBad[ie.index] {
 			continue
@@ -145,10 +159,28 @@ func Validate(s sim.Schedule) Decision {
 	}
 
 	// R3 non-degeneracy floor.
-	if !hasQualifyingCleanWindow(s, b.Schedule.MinCleanWindowTicks) {
+	if !internal.HasQualifyingCleanWindow(s, b.Schedule.MinCleanWindowTicks) {
 		add("schedule_no_clean_window", nil, fmt.Sprintf(
 			"no clean window of length >= %d containing a put/delete and a subsequent get of the same key",
 			b.Schedule.MinCleanWindowTicks))
+	}
+
+	// Dedup against already-known content hashes.
+	if res, err := internal.Dedup([]sim.Schedule{s}, opts.ExistingHashes); err != nil {
+		add("schedule_hash_error", nil, err.Error())
+	} else if len(res.Duplicates) > 0 {
+		add("schedule_duplicate", nil, fmt.Sprintf("schedule content hash %s already exists", res.Duplicates[0]))
+	}
+
+	// Per-generation quota and suite ceiling when generation context is given.
+	if opts.Generation > 0 {
+		if fail := internal.CheckQuota(b.Admission, internal.QuotaUsage{
+			Submitted: opts.Submitted,
+			Admitted:  opts.Admitted,
+			SuiteSize: opts.SuiteSize,
+		}); fail != nil {
+			add(fail.Code, nil, fail.Detail)
+		}
 	}
 
 	if len(issues) == 0 {
@@ -164,63 +196,4 @@ func Validate(s sim.Schedule) Decision {
 	}
 	sort.Strings(codes)
 	return Decision{Valid: false, Codes: codes, Issues: issues}
-}
-
-// hasQualifyingCleanWindow reports whether there is a fault-free window
-// of at least minLen ticks containing a put/delete followed by a later
-// get of the same key.
-func hasQualifyingCleanWindow(s sim.Schedule, minLen int) bool {
-	events := sortedEvents(s.Events)
-	tracker := faults.NewTracker(s.Nodes)
-
-	type segment struct {
-		events []sim.Event
-		start  int64
-		end    int64
-		hasOps bool
-	}
-	var cur segment
-	clean := !tracker.FaultActive()
-
-	flush := func() bool {
-		defer func() {
-			cur = segment{}
-		}()
-		if !clean || !cur.hasOps || len(cur.events) == 0 {
-			return false
-		}
-		if cur.end-cur.start < int64(minLen) {
-			return false
-		}
-		for i, e := range cur.events {
-			if e.Op == nil || (e.Op.Kind != "put" && e.Op.Kind != "delete") {
-				continue
-			}
-			for _, e2 := range cur.events[i+1:] {
-				if e2.Op != nil && e2.Op.Kind == "get" && e2.Op.Key == e.Op.Key && e2.At > e.At {
-					return true
-				}
-			}
-		}
-		return false
-	}
-
-	for _, ie := range events {
-		ev := ie.event
-		if ev.Fault != nil {
-			if flush() {
-				return true
-			}
-			tracker.Apply(*ev.Fault)
-			clean = !tracker.FaultActive()
-			continue
-		}
-		if !cur.hasOps {
-			cur.start = ev.At
-			cur.hasOps = true
-		}
-		cur.end = ev.At
-		cur.events = append(cur.events, ev)
-	}
-	return flush()
 }
