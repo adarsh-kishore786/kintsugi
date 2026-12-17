@@ -8,6 +8,7 @@ dist/
 web/dist/
 web/node_modules/
 node_modules/
+kintsugi
 
 # Runtime artifacts
 runs/
