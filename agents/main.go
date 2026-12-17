@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
 )
@@ -44,11 +45,19 @@ type runConfig struct {
 }
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "report" {
-		if err := runReport(os.Args[2:]); err != nil {
-			fatal(err)
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "report":
+			if err := runReport(os.Args[2:]); err != nil {
+				fatal(err)
+			}
+			return
+		case "reset":
+			if err := runReset(os.Args[2:]); err != nil {
+				fatal(err)
+			}
+			return
 		}
-		return
 	}
 
 	root := flag.String("root", ".", "repo root")
@@ -59,7 +68,7 @@ func main() {
 	attackFanout := flag.Int("attack-fanout", 3, "attack attempts per cycle (parallel)")
 	maxPatches := flag.Int("heal-patches", 8, "max patch proposals per heal cycle")
 	maxToolCalls := flag.Int("heal-tools", 16, "max heal tool calls per cycle")
-	maxTokens := flag.Int("max-tokens", 8192, "max completion tokens per call")
+	maxTokens := flag.Int("max-tokens", 16384, "max completion tokens per call")
 	temperature := flag.Float64("temperature", -1, "sampling temperature (-1 omits it)")
 	branchPrefix := flag.String("branch-prefix", "kintsugi/gen", "branch prefix for the evolution chain")
 	baseBranch := flag.String("base-branch", "main", "base branch for generation 1")
@@ -131,6 +140,7 @@ func runCycles(cfg runConfig) error {
 			return err
 		}
 		fmt.Printf("\n=== cycle %d: branch %s (from %s) ===\n", gen, bi.Branch, base)
+		fmt.Printf("-- phase 0: run suite on %s --\n", bi.storeDir())
 
 		suitePaths, err := suiteFiles(cfg.suiteDir)
 		if err != nil {
@@ -155,6 +165,7 @@ func runCycles(cfg runConfig) error {
 		// Phase 1: attack fan-out.
 		admittedCount := 0
 		if cfg.attack && cfg.attackFanout > 0 {
+			fmt.Printf("-- phase 1: attack fan-out (%d parallel attempts, modes hypothesis/mutation/swarm) --\n", cfg.attackFanout)
 			suiteEntries, err := loadSuiteEntries(cfg.suiteDir)
 			if err != nil {
 				_ = cleanupFailedCycle(bi)
@@ -216,6 +227,7 @@ func runCycles(cfg runConfig) error {
 			byInv[f.Invariant]++
 		}
 		fmt.Printf("[cycle %d] %d failure(s) to heal: %v\n", gen, len(failures), byInv)
+		fmt.Printf("-- phase 2: ONE heal agent, all failures in one context (budget: %d patches, %d tool calls) --\n", cfg.maxPatches, cfg.maxToolCalls)
 
 		// Phase 2 + 3: one bounded-turn heal agent; cascade per patch.
 		healRes, err := runHeal(ctx, healConfig{
@@ -267,6 +279,7 @@ func runCycles(cfg runConfig) error {
 		}
 
 		// Phase 4: apply accepted patch to the worktree and commit it.
+		fmt.Printf("-- phase 4: commit accepted patch on %s --\n", bi.Branch)
 		if _, err := healRes.Patch.ApplyToDir(bi.Worktree); err != nil {
 			_ = cleanupFailedCycle(bi)
 			return fmt.Errorf("apply accepted patch to worktree: %w", err)
@@ -290,7 +303,10 @@ func runCycles(cfg runConfig) error {
 		})
 	}
 
-	fmt.Printf("\n[final] attempts: %s\n[final] cycles:   %s\n", filepath.Join(cfg.resultsDir, "attempts.jsonl"), filepath.Join(cfg.resultsDir, "cycles.jsonl"))
+	if out, err := runGit(cfg.root, "for-each-ref", "--format=%(refname:short)", "refs/heads/"+cfg.branchPrefix+"-*"); err == nil && out != "" {
+		fmt.Printf("\n[final] evolution branches: %s\n", strings.Join(strings.Fields(out), ", "))
+	}
+	fmt.Printf("[final] attempts: %s\n[final] cycles:   %s\n", filepath.Join(cfg.resultsDir, "attempts.jsonl"), filepath.Join(cfg.resultsDir, "cycles.jsonl"))
 	return nil
 }
 

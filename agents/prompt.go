@@ -335,7 +335,8 @@ Each event has "at" (integer tick) and either "op" or "fault":
 - fault: {"at": <tick>, "fault": {"kind": "partition", "a": <node>, "b": <node>}}
 - fault: {"at": <tick>, "fault": {"kind": "heal", "a": <node>, "b": <node>}}
 
-Constraints: nodes = 3; 1..200 events; ticks 0..10000; op ids unique and > 0; keys <= 64 chars; values <= 256 chars; include at least one fault-free window (>= 10 ticks) containing a put/delete and a later get of the same key.
+Constraints: nodes = 3; 1..200 events; ticks 0..10000; op ids unique and > 0; keys <= 64 chars; values <= 256 chars.
+IMPORTANT validator rule (non-degeneracy floor): the schedule must contain at least one fault-free window of length >= 10 ticks with a put (or delete) of a key followed by a LATER get of the SAME key, and NO fault event between them. Example: put k at t=0, then get k at t=20 with no faults between.
 The client operation ` + "`to`" + ` is the node the client contacts (it may be any node).
 `)
 

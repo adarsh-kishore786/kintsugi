@@ -74,8 +74,9 @@ func TestRunSuiteStubFailsLiveness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunSuite: %v", err)
 	}
-	if len(results) != 3 {
-		t.Fatalf("got %d results, want 3", len(results))
+	paths := schedulePaths(t, root)
+	if len(results) != len(paths) {
+		t.Fatalf("got %d results for %d schedules", len(results), len(paths))
 	}
 	for _, r := range results {
 		if r.Pass {

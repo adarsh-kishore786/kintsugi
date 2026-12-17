@@ -120,6 +120,12 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 		rec.LatencyMs = res.LatencyMs
 
 		if len(res.ToolCalls) > 0 {
+			var names []string
+			for _, tc := range res.ToolCalls {
+				names = append(names, tc.Function.Name)
+			}
+			fmt.Printf("[heal] %s model=%s latency=%.1fs tokens=%d/%d -> tool calls: %s\n",
+				rec.AttemptID, rec.ModelServed, float64(rec.LatencyMs)/1000, rec.PromptTokens, rec.CompTokens, strings.Join(names, ", "))
 			messages = append(messages, chatMessage{
 				Role: "assistant", Content: res.Content, ToolCalls: res.ToolCalls,
 			})
@@ -135,6 +141,7 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 				start := time.Now()
 				result, argsSummary := executeHealTool(cfg.Tools, cfg.StoreDir, cfg.SuitePaths, tc.Function.Name, tc.Function.Arguments)
 				ms := time.Since(start).Milliseconds()
+				fmt.Printf("[heal]   tool %s %s (%dms)\n", tc.Function.Name, truncate(argsSummary, 80), ms)
 				messages = append(messages, chatMessage{
 					Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: result,
 				})
@@ -165,6 +172,7 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 			rec.SuitePassed = cfg.PrevPassed
 			rec.SuiteTotal = cfg.Total
 			_ = appendAttempt(cfg.ResultsDir, rec)
+			fmt.Printf("[heal] %s model=%s patch parse error: %s\n", rec.AttemptID, rec.ModelServed, perr.Error())
 			outcome.LastRejection = rec.Rejection
 			outcome.LastDetail = rec.Detail
 			outcome.Failed = append(outcome.Failed, failedNote{
@@ -224,6 +232,13 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 		rec.Detail = detail
 		rec.Accepted = accepted
 		_ = appendAttempt(cfg.ResultsDir, rec)
+		if accepted {
+			fmt.Printf("[heal] %s model=%s latency=%.1fs patch=%s apply=ok build=ok suite=%d/%d regression=ok -> ACCEPTED\n",
+				rec.AttemptID, rec.ModelServed, float64(rec.LatencyMs)/1000, patch.Hash(), out.SuitePassed, out.SuiteTotal)
+		} else {
+			fmt.Printf("[heal] %s model=%s latency=%.1fs patch=%s apply=%v build=%v suite=%d/%d regression=%v -> REJECTED (%s: %s)\n",
+				rec.AttemptID, rec.ModelServed, float64(rec.LatencyMs)/1000, patch.Hash(), out.ApplyOK, out.CompileOK, out.SuitePassed, out.SuiteTotal, regressionOK, rejection, truncateDetail(detail))
+		}
 
 		if accepted {
 			outcome.Accepted = true
@@ -321,6 +336,13 @@ func executeHealTool(tr tools.Tools, storeDir string, suitePaths []string, name,
 	default:
 		return fmt.Sprintf("error: unknown tool %q (available: replay, list_verdicts, read_store_file)", name), argsSummary
 	}
+}
+
+func truncateDetail(s string) string {
+	if len(s) > 200 {
+		return s[:200] + "..."
+	}
+	return s
 }
 
 func baseNames(paths []string) []string {

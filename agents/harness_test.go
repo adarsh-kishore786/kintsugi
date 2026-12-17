@@ -77,6 +77,12 @@ func setupTempRepo(t *testing.T) string {
 	} {
 		copyRec(t, filepath.Join(srcRoot, filepath.FromSlash(rel)), filepath.Join(root, filepath.FromSlash(rel)))
 	}
+	// Temp repos always start with the seed suite only.
+	if matches, _ := filepath.Glob(filepath.Join(root, "agents", "suite", "train", "attack-*.json")); len(matches) > 0 {
+		for _, m := range matches {
+			_ = os.Remove(m)
+		}
+	}
 	runGitT(t, root, "init", "-b", "main")
 	runGitT(t, root, "config", "user.email", "test@example.com")
 	runGitT(t, root, "config", "user.name", "Test")
@@ -235,6 +241,12 @@ func TestBranchWorktreeFlow(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "f.txt"), []byte("main\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	// Temp repos always start with the seed suite only.
+	if matches, _ := filepath.Glob(filepath.Join(root, "agents", "suite", "train", "attack-*.json")); len(matches) > 0 {
+		for _, m := range matches {
+			_ = os.Remove(m)
+		}
 	}
 	runGitT(t, root, "init", "-b", "main")
 	runGitT(t, root, "config", "user.email", "test@example.com")
@@ -412,5 +424,51 @@ func TestAttackFanoutWithFakeNexus(t *testing.T) {
 		if rec.Invariant != "liveness-floor" {
 			t.Fatalf("invariant = %q", rec.Invariant)
 		}
+	}
+}
+
+func TestResetDemoState(t *testing.T) {
+	root := setupTempRepo(t)
+	suiteDir := filepath.Join(root, "agents", "suite", "train")
+	resultsDir := filepath.Join(root, "agents", "results")
+	nearDir := filepath.Join(root, "agents", "suite", "nearmiss")
+
+	bi, err := createCycleWorktree(root, "kintsugi/gen", "main", 1)
+	if err != nil {
+		t.Fatalf("create worktree: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(suiteDir, "attack-001.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(resultsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(resultsDir, "attempts.jsonl"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(nearDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nearDir, "attack-002.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := resetDemoState(root, suiteDir, resultsDir, "kintsugi/gen"); err != nil {
+		t.Fatalf("resetDemoState: %v", err)
+	}
+	if b, g, _ := latestGenBranch(root, "kintsugi/gen"); b != "" || g != 0 {
+		t.Fatalf("branch survived reset: %q %d", b, g)
+	}
+	if _, err := os.Stat(bi.Worktree); !os.IsNotExist(err) {
+		t.Fatalf("worktree survived reset")
+	}
+	if _, err := os.Stat(filepath.Join(suiteDir, "attack-001.json")); !os.IsNotExist(err) {
+		t.Fatalf("attack schedule survived reset")
+	}
+	if entries, _ := os.ReadDir(resultsDir); len(entries) != 0 {
+		t.Fatalf("results not cleaned: %v", entries)
+	}
+	if _, err := os.Stat(nearDir); !os.IsNotExist(err) {
+		t.Fatalf("nearmiss dir survived reset")
 	}
 }
