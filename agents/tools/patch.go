@@ -2,10 +2,8 @@
 //
 // One interface (Tools) wraps every testbed operation the loops need:
 // run the suite, validate/admit schedules, evaluate a candidate patch
-// through the cascade, and read the bounds. The placeholder
-// implementation below uses the dev-only devcheck package and temp-copy
-// evaluation until infra's `kintsugi` command backends land; swapping it
-// is a manual change behind this seam (no auto-detection).
+// through the cascade. The implementation uses infra's real verifier
+// (tools/verify) and validator (tools/attack) with temp-copy evaluation.
 package tools
 
 import (

@@ -66,14 +66,14 @@ func runGitT(t *testing.T, dir string, args ...string) string {
 }
 
 // setupTempRepo creates a throwaway git repo containing the pieces the
-// harness needs (go.mod, sim, store, devcheck, eval, bounds, seed suite).
+// harness needs (go.mod, sim, store, tools/verify, tools/attack, agents/eval, seed suite).
 func setupTempRepo(t *testing.T) string {
 	t.Helper()
 	srcRoot := repoRootFromAgents(t)
 	root := t.TempDir()
 	for _, rel := range []string{
-		"go.mod", "sim", "store",
-		"agents/devcheck", "agents/eval", "agents/suite/train",
+		"go.mod", "sim", "store", "tools/verify", "tools/attack",
+		"agents/eval", "agents/suite/train",
 	} {
 		copyRec(t, filepath.Join(srcRoot, filepath.FromSlash(rel)), filepath.Join(root, filepath.FromSlash(rel)))
 	}

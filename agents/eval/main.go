@@ -1,10 +1,9 @@
 // Command eval is the harness's evaluator: it runs a set of schedules
 // against the store in this module and prints one JSON verdict per line.
 //
-// The harness copies this program (plus sim/, store/ and devcheck/) into
-// a temp directory, applies a candidate patch there, and runs it. The
-// real verdict comes from infra's checker; this uses the devcheck
-// placeholder until that lands.
+// The harness copies this program (plus sim/, store/, tools/verify and
+// tools/attack) into a temp directory, applies a candidate patch there,
+// and runs it. Verdicts come from the real infra checker (tools/verify).
 package main
 
 import (
@@ -16,8 +15,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/adarsh-kishore786/kintsugi/agents/devcheck"
 	"github.com/adarsh-kishore786/kintsugi/sim"
+	"github.com/adarsh-kishore786/kintsugi/tools/verify"
 )
 
 type result struct {
@@ -53,8 +52,12 @@ func main() {
 			fmt.Fprintf(os.Stderr, "eval: %s: %v\n", path, err)
 			os.Exit(2)
 		}
-		trace := sim.Run(sched)
-		v := devcheck.Check(sched, trace)
+		res, err := verify.Run(sched)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "eval: %s: %v\n", path, err)
+			os.Exit(2)
+		}
+		v := res.Verdict
 		r := result{
 			Schedule:  filepath.Base(path),
 			Seed:      sched.Seed,
@@ -66,14 +69,14 @@ func main() {
 		}
 		if !v.Pass {
 			end := v.TraceLine
-			if end <= 0 || end > len(trace) {
-				end = len(trace)
+			if end <= 0 || end > len(res.Trace) {
+				end = len(res.Trace)
 			}
 			if end > *maxPrefix {
 				end = *maxPrefix
 			}
 			for i := 0; i < end; i++ {
-				b, err := json.Marshal(trace[i])
+				b, err := json.Marshal(res.Trace[i])
 				if err != nil {
 					fmt.Fprintln(os.Stderr, "eval:", err)
 					os.Exit(2)

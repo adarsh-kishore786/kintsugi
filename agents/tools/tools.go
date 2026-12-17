@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/adarsh-kishore786/kintsugi/agents/devcheck"
 	"github.com/adarsh-kishore786/kintsugi/sim"
+	"github.com/adarsh-kishore786/kintsugi/tools/attack"
 )
 
 // ScheduleResult is one verdict from the evaluator (agents/eval).
@@ -63,12 +63,12 @@ type Tools interface {
 	Admit(suiteDir string, s sim.Schedule, name string) (string, error)
 }
 
-// Placeholder is the dev-only Tools implementation: devcheck for
-// validation/checking and temp-copy evaluation using agents/eval.
+// Placeholder is the Tools implementation: real infra validator and
+// verifier, with temp-copy evaluation using agents/eval.
 type Placeholder struct {
 	// Root is the harness repo root (source of go.mod, sim/,
-	// agents/devcheck, agents/eval). The store under test is copied from
-	// the caller-supplied storeDir (a cycle worktree's store/).
+	// tools/verify, tools/attack, agents/eval). The store under test is
+	// copied from the caller-supplied storeDir (a cycle worktree's store/).
 	Root string
 }
 
@@ -152,15 +152,30 @@ func (p *Placeholder) Cascade(storeDir string, suitePaths []string, failingPaths
 	return out, nil
 }
 
-// Validate checks a proposed schedule against the placeholder devcheck
-// validator (bounds-driven).
+// Validate checks a proposed schedule with infra's real validator
+// (tools/attack, bounds-driven).
 func (p *Placeholder) Validate(s sim.Schedule) error {
-	return devcheck.Validate(s)
+	d := attack.Validate(s)
+	if d.Valid {
+		return nil
+	}
+	var parts []string
+	for _, issue := range d.Issues {
+		if issue.Event != nil {
+			parts = append(parts, fmt.Sprintf("event %d: %s: %s", *issue.Event, issue.Code, issue.Detail))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s: %s", issue.Code, issue.Detail))
+		}
+	}
+	if len(parts) == 0 {
+		return fmt.Errorf("invalid schedule: %v", d.Codes)
+	}
+	return fmt.Errorf("invalid schedule: %s", strings.Join(parts, "; "))
 }
 
 // Admit writes a validated schedule into the train suite directory.
 func (p *Placeholder) Admit(suiteDir string, s sim.Schedule, name string) (string, error) {
-	if err := devcheck.Validate(s); err != nil {
+	if err := p.Validate(s); err != nil {
 		return "", err
 	}
 	raw, err := json.MarshalIndent(s, "", "  ")
@@ -178,9 +193,9 @@ func (p *Placeholder) Admit(suiteDir string, s sim.Schedule, name string) (strin
 	return path, nil
 }
 
-// prepareTempCopy copies the harness's sim/devcheck/eval/go.mod plus the
-// given store directory into a temp module and optionally applies a patch
-// to store/.
+// prepareTempCopy copies the harness's sim/tools/verify/tools/attack/
+// agents/eval/go.mod plus the given store directory into a temp module
+// and optionally applies a patch to store/.
 func (p *Placeholder) prepareTempCopy(storeDir string, patch *Patch) (string, error) {
 	tmp, err := os.MkdirTemp("", "kintsugi-eval-")
 	if err != nil {
@@ -194,7 +209,7 @@ func (p *Placeholder) prepareTempCopy(storeDir string, patch *Patch) (string, er
 	if err := copyFile(filepath.Join(p.Root, "go.mod"), filepath.Join(tmp, "go.mod")); err != nil {
 		return cleanup(err)
 	}
-	for _, dir := range []string{"sim", "agents/devcheck", "agents/eval"} {
+	for _, dir := range []string{"sim", "tools/verify", "tools/attack", "agents/eval"} {
 		if err := copyTree(filepath.Join(p.Root, filepath.FromSlash(dir)), filepath.Join(tmp, filepath.FromSlash(dir))); err != nil {
 			return cleanup(err)
 		}
