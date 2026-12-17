@@ -1,5 +1,7 @@
 # Harness build report — Dec 17
 
+> Demo/human artifact. Agent-facing design lives in `agents/DESIGN.md`.
+
 Status: **v2 harness core built and tested (fake-Nexus end-to-end), nothing
 pushed** (local commits only, as requested). No live Nexus cycle was run —
 you said we are not running the loop now. Everything is ready for one
@@ -64,7 +66,7 @@ command: `go run ./agents`.
      store untouched, logs written); attack fan-out admission.
 
 3. This commit: `report_test.go`, docs sync (`agents/DESIGN.md`,
-   `agents/plan.html`), this report.
+   `demo/plan.html`), this report.
 
 ## Decisions you gave before going AFK (implemented as stated)
 
@@ -72,7 +74,7 @@ command: `go run ./agents`.
 - Turn budget: **8 patch proposals + separate tool-call cap** (I set 16
   tool calls; assumption below).
 - Demo attack fan-out: **3 per cycle** (scaling runs will override).
-- Report location: `agents/REPORT.md`.
+- Report location: `demo/REPORT.md`.
 - Branch cleanup: keep worktrees too; failed cycles delete worktree +
   branch.
 - One heal agent per cycle, all failures in one context, no sampling;

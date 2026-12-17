@@ -88,7 +88,6 @@ Two adversarial loops around the frozen testbed:
 ```
 agents/
   DESIGN.md          this file
-  plan.html          visual plan (human reading)
   main.go            CLI + orchestrator: cycle loop (suite → attack → heal → branch)
   nexus.go           Fireworks Nexus client (model "auto"; served model + usage logged)
   branch.go          branch chain + per-cycle worktrees under agents/workspaces/

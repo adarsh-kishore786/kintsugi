@@ -4,10 +4,12 @@ Kintsugi evolves a replicated key-value store under adversarial schedules
 inside a deterministic fault simulator. Read the contracts before editing
 code; they are the frozen interfaces.
 
-## Ignore `research/`
+## Ignore `research/` and `demo/`
 
-`research/` is for human reading only. **Do not read, edit, or rely on
-anything under `research/`.** Agent-facing truth lives in code and in:
+`research/` and `demo/` are for human reading only. **Do not read, edit,
+or rely on anything under `research/` or `demo/`** (anchor docs, study
+questions, presentations, demo runbook, testbed demo frontend).
+Agent-facing truth lives in code and in:
 
 - `sim/contract.md` — schedule JSON, trace JSONL, verdict
 - `store/contract.md` — client API + store effect vocabulary
@@ -21,7 +23,7 @@ store/      the store under test — the ONLY directory repair agents may edit
 sim/        deterministic simulator (physics, queue, delivery, traces)
 tools/          CLI skeleton + command backends (attack, verify, orchestrate)
 agents/     attack/heal harness: loops, Nexus client, cascade, logs, placeholders
-demo/       demo runbook + simulator testbed demo
+demo/       human/demo only: presentation, plan, report, runbook, testbed demo, pptx
 web/        TypeScript dashboard
 ```
 

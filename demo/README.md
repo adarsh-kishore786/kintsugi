@@ -1,5 +1,10 @@
 # Showing the demo
 
+Demo folder contents: `presentation.html` (showcase deck), `plan.html`
+(visual plan), `REPORT.md` (harness build report), `testbed/` (simulator
+testbed demo frontend), `kintsugi-overview.pptx`. Harness code lives in
+`agents/`; agents ignore this folder (see `AGENTS.md`).
+
 One command starts both dashboards, resets demo state, runs two live
 cycles with real Nexus `auto` calls, and builds the report:
 
