@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
-	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 )
 
 // healConfig is everything one bounded-turn heal agent run needs.
@@ -30,7 +29,6 @@ type healConfig struct {
 	Total        int
 	Accepted     []acceptedNote
 	Failed       []failedNote
-	Bounds       bounds.Bounds
 	MaxPatches   int
 	MaxToolCalls int
 	MaxTokens    int
@@ -76,7 +74,6 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 		Failed:     cfg.Failed,
 		PrevPassed: cfg.PrevPassed,
 		Total:      cfg.Total,
-		Bounds:     cfg.Bounds,
 	})
 	if err != nil {
 		return outcome, err

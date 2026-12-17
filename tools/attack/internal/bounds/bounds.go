@@ -1,13 +1,9 @@
-// Package bounds is the single source of truth for every numeric and
-// enumerated limit in the system: schedule shape, client payload sizes,
-// admission quotas, and the feedback record caps.
+// Package bounds is the internal source of truth for every numeric and
+// enumerated limit in the schedule language. It is available only to
+// packages under tools/attack (generate, validate, etc.).
 //
-// The generator, validator, admission door, checker and prompt harness
-// all read these values from here. No package may hardcode a limit.
-//
-// Frozen side: bounds is read-only data. Nothing here depends on wall
-// clock, randomness, or map iteration order; kind sets are stored as
-// pre-sorted slices so output is byte-identical across runs.
+// Nothing here depends on wall clock, randomness, or map iteration order;
+// kind sets are stored as pre-sorted slices so output is deterministic.
 package bounds
 
 import (
@@ -60,8 +56,7 @@ type Feedback struct {
 	MaxNewAtoms int `json:"max_new_atoms"`
 }
 
-// Bounds is the full limits set. Field order is the --json output
-// order; it is part of the contract and must not be reshuffled.
+// Bounds is the full limits set.
 type Bounds struct {
 	Cluster   Cluster   `json:"cluster"`
 	Schedule  Schedule  `json:"schedule"`
@@ -110,8 +105,7 @@ func Current() Bounds {
 
 // Validate checks the internal consistency of a bounds set. It guards
 // against developer drift (a bad edit to Current), not user input: a
-// set that fails Validate is a build bug and every command that reads
-// bounds exits 2 rather than emit nonsense.
+// set that fails Validate is a build bug.
 func (b Bounds) Validate() error {
 	var errs []string
 	add := func(format string, args ...any) {

@@ -1,13 +1,13 @@
 // kintsugi is the thin entry point for the kintsugi CLI.
 //
-// Command wiring lives in tools/root/cli/adapters.
+// Command wiring lives in tools/cli/adapters.
 package main
 
 import (
 	"os"
 
-	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
-	"github.com/adarsh-kishore786/kintsugi/tools/root/cli/adapters"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli/adapters"
 )
 
 func main() {

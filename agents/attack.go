@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
 	"github.com/adarsh-kishore786/kintsugi/sim"
-	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 )
 
 type attackConfig struct {
@@ -29,7 +27,6 @@ type attackConfig struct {
 	Temperature     float64
 	SuiteEntries    []suiteEntry
 	NearMissEntries []suiteEntry
-	Bounds          bounds.Bounds
 	NextSeq         int
 }
 
@@ -83,9 +80,6 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 	}
 
 	allowed := []string(nil)
-	if mode == "swarm" {
-		allowed = swarmFaultSubset(cfg.Bounds.Cluster.FaultKinds, cfg.Cycle, idx)
-	}
 	messages, err := buildAttackMessages(attackInput{
 		StoreDir:      cfg.StoreDir,
 		Suite:         cfg.SuiteEntries,
@@ -218,30 +212,6 @@ func parseProposalAndValidate(content string, tr tools.Tools) (attackProposal, s
 		return prop, sched, err
 	}
 	return prop, sched, nil
-}
-
-func swarmFaultSubset(faultKinds []string, cycle, idx int) []string {
-	if len(faultKinds) == 0 {
-		return nil
-	}
-	kinds := append([]string(nil), faultKinds...)
-	rng := rand.New(rand.NewPCG(uint64(cycle*1000+idx*17+7), 0x5eed))
-	rng.Shuffle(len(kinds), func(i, j int) { kinds[i], kinds[j] = kinds[j], kinds[i] })
-	n := len(kinds) / 2
-	if n < 1 {
-		n = 1
-	}
-	out := append([]string(nil), kinds[:n]...)
-	sortStrings(out)
-	return out
-}
-
-func sortStrings(s []string) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j] < s[j-1]; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
-	}
 }
 
 func attackSummary(rec attemptRecord) string {

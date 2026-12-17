@@ -17,7 +17,6 @@ import (
 	"strings"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
-	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 )
 
 // Verdict is the placeholder verdict shape (mirrors the contract fields).
@@ -436,19 +435,35 @@ func livenessViolations(ops map[int]*sim.Op, trace sim.Trace) []violation {
 	return out
 }
 
-// Validate is the PLACEHOLDER schedule validator: schema + bounds (from
-// the bounds package) + non-degeneracy floor (a clean window with a put
-// and a subsequent get of the same key). The real admission door is
-// infra's `kintsugi validate` / `admit`.
+// Validate is the PLACEHOLDER schedule validator. The real validator
+// lives in tools/attack and owns the internal bounds package; this copy
+// exists only until devcheck is replaced by the real tools.
 func Validate(s sim.Schedule) error {
-	b := bounds.Current()
+	const (
+		nodes               = 3
+		minEvents           = 1
+		maxEvents           = 200
+		minOps              = 1
+		tickMin             = 0
+		tickMax             = 10000
+		minCleanWindowTicks = 10
+		clientMin           = 1
+		clientMax           = 100
+		keyMin              = 1
+		keyMax              = 64
+		valueMin            = 0
+		valueMax            = 256
+	)
+	opKinds := []string{"delete", "get", "put"}
+	faultKinds := []string{"crash", "delay", "drop", "duplicate", "heal", "partition", "reorder", "restart"}
+
 	var errs []string
 	add := func(format string, args ...any) {
 		errs = append(errs, fmt.Sprintf(format, args...))
 	}
-	inRange := func(name string, v int, r bounds.Range) bool {
-		if v < r.Min || v > r.Max {
-			add("%s=%d outside [%d,%d]", name, v, r.Min, r.Max)
+	inRange := func(name string, v, minV, maxV int) bool {
+		if v < minV || v > maxV {
+			add("%s=%d outside [%d,%d]", name, v, minV, maxV)
 			return false
 		}
 		return true
@@ -462,20 +477,20 @@ func Validate(s sim.Schedule) error {
 		return false
 	}
 
-	if s.Nodes != b.Cluster.Nodes {
-		add("nodes must be %d, got %d", b.Cluster.Nodes, s.Nodes)
+	if s.Nodes != nodes {
+		add("nodes must be %d, got %d", nodes, s.Nodes)
 	}
-	if len(s.Events) < b.Schedule.MinEvents {
-		add("schedule has %d events (min %d)", len(s.Events), b.Schedule.MinEvents)
+	if len(s.Events) < minEvents {
+		add("schedule has %d events (min %d)", len(s.Events), minEvents)
 	}
-	if len(s.Events) > b.Schedule.MaxEvents {
-		add("too many events: %d (max %d)", len(s.Events), b.Schedule.MaxEvents)
+	if len(s.Events) > maxEvents {
+		add("too many events: %d (max %d)", len(s.Events), maxEvents)
 	}
 	seenOpID := make(map[int]bool)
 	ops := 0
 	for i, e := range s.Events {
-		if e.At < int64(b.Schedule.TickMin) || e.At > int64(b.Schedule.TickMax) {
-			add("events[%d].at=%d outside [%d,%d]", i, e.At, b.Schedule.TickMin, b.Schedule.TickMax)
+		if e.At < int64(tickMin) || e.At > int64(tickMax) {
+			add("events[%d].at=%d outside [%d,%d]", i, e.At, tickMin, tickMax)
 		}
 		if e.Op != nil && e.Fault != nil {
 			add("events[%d] has both op and fault", i)
@@ -492,19 +507,19 @@ func Validate(s sim.Schedule) error {
 				add("events[%d].op.id=%d is not unique", i, op.ID)
 			}
 			seenOpID[op.ID] = true
-			inRange(fmt.Sprintf("events[%d].op.client", i), op.Client, b.Cluster.ClientID)
-			if !contains(b.Cluster.OpKinds, op.Kind) {
-				add("events[%d].op.kind=%q invalid (want %v)", i, op.Kind, b.Cluster.OpKinds)
+			inRange(fmt.Sprintf("events[%d].op.client", i), op.Client, clientMin, clientMax)
+			if !contains(opKinds, op.Kind) {
+				add("events[%d].op.kind=%q invalid (want %v)", i, op.Kind, opKinds)
 			}
-			inRange(fmt.Sprintf("events[%d].op.key length", i), len(op.Key), b.Cluster.KeyLen)
-			inRange(fmt.Sprintf("events[%d].op.value length", i), len(op.Value), b.Cluster.ValueLen)
+			inRange(fmt.Sprintf("events[%d].op.key length", i), len(op.Key), keyMin, keyMax)
+			inRange(fmt.Sprintf("events[%d].op.value length", i), len(op.Value), valueMin, valueMax)
 			if op.To < 0 || op.To >= s.Nodes {
 				add("events[%d].op.to=%d outside [0,%d)", i, op.To, s.Nodes)
 			}
 		}
 		if f := e.Fault; f != nil {
-			if !contains(b.Cluster.FaultKinds, f.Kind) {
-				add("events[%d].fault.kind=%q invalid (want %v)", i, f.Kind, b.Cluster.FaultKinds)
+			if !contains(faultKinds, f.Kind) {
+				add("events[%d].fault.kind=%q invalid (want %v)", i, f.Kind, faultKinds)
 			}
 			switch f.Kind {
 			case "crash", "restart":
@@ -518,12 +533,12 @@ func Validate(s sim.Schedule) error {
 			}
 		}
 	}
-	if ops < b.Schedule.MinOps {
-		add("schedule has %d client operations (min %d)", ops, b.Schedule.MinOps)
+	if ops < minOps {
+		add("schedule has %d client operations (min %d)", ops, minOps)
 	}
 
-	if errs == nil && !hasQualifyingCleanWindow(s, b.Schedule.MinCleanWindowTicks) {
-		add("no clean window of length >= %d containing a put/delete and a subsequent get of the same key", b.Schedule.MinCleanWindowTicks)
+	if errs == nil && !hasQualifyingCleanWindow(s, minCleanWindowTicks) {
+		add("no clean window of length >= %d containing a put/delete and a subsequent get of the same key", minCleanWindowTicks)
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%s", strings.Join(errs, "; "))

@@ -193,7 +193,6 @@ func runCycles(cfg runConfig) error {
 				Temperature:     cfg.temperature,
 				SuiteEntries:    suiteEntries,
 				NearMissEntries: nearMissEntries,
-				Bounds:          tr.Bounds(),
 				NextSeq:         seqBase,
 			})
 			for _, rec := range aout.Records {
@@ -250,7 +249,6 @@ func runCycles(cfg runConfig) error {
 			Total:        total,
 			Accepted:     accepted,
 			Failed:       failed,
-			Bounds:       tr.Bounds(),
 			MaxPatches:   cfg.maxPatches,
 			MaxToolCalls: cfg.maxToolCalls,
 			MaxTokens:    cfg.maxTokens,

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
-	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 )
 
 var invariantDefs = map[string]string{
@@ -100,7 +99,6 @@ type healInput struct {
 	Failed     []failedNote
 	PrevPassed int
 	Total      int
-	Bounds     bounds.Bounds
 }
 
 func healToolDefs() []toolDef {
@@ -228,12 +226,6 @@ After each patch the deterministic cascade evaluates it and you receive the resu
 			fmt.Fprintf(&user, "- %s -> rejected: %s\n", f.Summary, f.Reason)
 		}
 	}
-
-	user.WriteString("\n# BOUNDS\n")
-	fmt.Fprintf(&user, "nodes=%d op_kinds=%v fault_kinds=%v events<=%d ticks=[%d,%d] key_len<=%d value_len<=%d\n",
-		in.Bounds.Cluster.Nodes, in.Bounds.Cluster.OpKinds, in.Bounds.Cluster.FaultKinds,
-		in.Bounds.Schedule.MaxEvents, in.Bounds.Schedule.TickMin, in.Bounds.Schedule.TickMax,
-		in.Bounds.Cluster.KeyLen.Max, in.Bounds.Cluster.ValueLen.Max)
 
 	user.WriteString("\n# TASK\n")
 	if stub {

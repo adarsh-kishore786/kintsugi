@@ -3,7 +3,7 @@ package adapters
 import (
 	"fmt"
 
-	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
 )
 
 // Failure is one invariant violation found by the checker, clustered by

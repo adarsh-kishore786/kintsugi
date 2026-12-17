@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
+	"github.com/adarsh-kishore786/kintsugi/tools/attack/internal/bounds"
 )
 
 func TestCurrentIsValid(t *testing.T) {
@@ -48,8 +48,7 @@ func TestKindSetsSortedAndUnique(t *testing.T) {
 	}
 }
 
-// TestJSONDeterministic verifies the determinism contract: repeated
-// marshals are byte-identical, and the field order is the struct order.
+// TestJSONDeterministic verifies repeated marshals are byte-identical.
 func TestJSONDeterministic(t *testing.T) {
 	first, err := json.Marshal(bounds.Current())
 	if err != nil {

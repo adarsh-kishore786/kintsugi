@@ -1,11 +1,10 @@
 package adapters
 
-import "github.com/adarsh-kishore786/kintsugi/tools/root/cli"
+import "github.com/adarsh-kishore786/kintsugi/tools/cli"
 
 // Commands returns the fixed CLI command tree.
 func Commands() []cli.Command {
 	return []cli.Command{
-		{Name: "bounds", Summary: "emit the limits", Run: Bounds},
 		{
 			Name: "attack", Summary: "schedule authoring (attack agents)",
 			Children: []cli.Command{

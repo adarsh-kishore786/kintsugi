@@ -14,7 +14,6 @@ import (
 
 	"github.com/adarsh-kishore786/kintsugi/agents/devcheck"
 	"github.com/adarsh-kishore786/kintsugi/sim"
-	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 )
 
 // ScheduleResult is one verdict from the evaluator (agents/eval).
@@ -62,9 +61,6 @@ type Tools interface {
 
 	// Admit appends a schedule to the train suite directory.
 	Admit(suiteDir string, s sim.Schedule, name string) (string, error)
-
-	// Bounds returns the single-source limits set.
-	Bounds() bounds.Bounds
 }
 
 // Placeholder is the dev-only Tools implementation: devcheck for
@@ -182,9 +178,6 @@ func (p *Placeholder) Admit(suiteDir string, s sim.Schedule, name string) (strin
 	return path, nil
 }
 
-// Bounds returns the real bounds package's limits set.
-func (p *Placeholder) Bounds() bounds.Bounds { return bounds.Current() }
-
 // prepareTempCopy copies the harness's sim/devcheck/eval/go.mod plus the
 // given store directory into a temp module and optionally applies a patch
 // to store/.
@@ -201,7 +194,7 @@ func (p *Placeholder) prepareTempCopy(storeDir string, patch *Patch) (string, er
 	if err := copyFile(filepath.Join(p.Root, "go.mod"), filepath.Join(tmp, "go.mod")); err != nil {
 		return cleanup(err)
 	}
-	for _, dir := range []string{"sim", "agents/devcheck", "agents/eval", "tools/root/bounds"} {
+	for _, dir := range []string{"sim", "agents/devcheck", "agents/eval"} {
 		if err := copyTree(filepath.Join(p.Root, filepath.FromSlash(dir)), filepath.Join(tmp, filepath.FromSlash(dir))); err != nil {
 			return cleanup(err)
 		}

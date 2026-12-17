@@ -1,6 +1,6 @@
 package adapters
 
-import "github.com/adarsh-kishore786/kintsugi/tools/root/cli"
+import "github.com/adarsh-kishore786/kintsugi/tools/cli"
 
 func Replay(ctx *cli.Context, args []string) int {
 	fs := cli.NewFlagSet(ctx, "verify replay")
