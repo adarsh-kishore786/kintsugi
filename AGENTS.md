@@ -22,7 +22,7 @@ Agent-facing truth lives in code and in:
 store/      the store under test — the ONLY directory repair agents may edit
 sim/        deterministic simulator (physics, queue, delivery, traces)
 tools/          CLI skeleton + command backends (attack, verify, orchestrate)
-agents/     attack/heal harness: loops, Nexus client, cascade, logs, placeholders
+agents/     attack/heal harness: ADK Go v2 agents + workflow, Nexus model adapter, tools seam, logs
 demo/       human/demo only: presentation, plan, report, runbook, testbed demo, pptx
 web/        TypeScript dashboard
 ```
@@ -54,12 +54,14 @@ web/        TypeScript dashboard
   `coordination-uniqueness`, `history-prefix-agreement`,
   `durable-write-survive-restart`, `liveness-floor`.
 
-## Placeholders (swap when infra lands)
+## Harness and placeholders
 
-`agents/devcheck/` (checker + schedule validator) and the temp-copy
-evaluator are dev-only placeholders; the real checker and CLI backends
-(`validate`, `admit`, `feedback`, `run`, `patch`) are being built in `tools/`.
-Schedule limits live in `tools/attack/internal/bounds`, internal to `attack`.
+The harness in `agents/` is built on **Google ADK Go v2**
+(`google.golang.org/adk/v2`): heal/attack agents are `LlmAgent`s with
+typed function tools, and a cycle is an ADK workflow graph. Verdicts and
+validation come from the real infra packages (`tools/verify`,
+`tools/attack`). Only schedule admission (`Admit`) is still a placeholder
+(writes to `agents/suite/train/`) until `orchestrate admit` lands.
 
 ## Commands
 
