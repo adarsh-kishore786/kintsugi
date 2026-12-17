@@ -52,6 +52,9 @@ func TestRunTerminatesOnEndlessMessageLoop(t *testing.T) {
 	s.MaxEvents = 3
 	trace := s.Run()
 	checkSemanticsWithLimit(t, schedule, func() sim.Stepper { return &infiniteStepper{} }, trace, 3)
+	if !s.Truncated {
+		t.Fatal("Run did not report truncation after hitting MaxEvents")
+	}
 
 	want := strings.Join([]string{
 		`{"at":0,"kind":"send","from":0,"to":1,"msg":{"type":"loop","op":1}}`,

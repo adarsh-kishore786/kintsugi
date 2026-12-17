@@ -143,6 +143,29 @@ func TestRunStartsFromCleanStepperState(t *testing.T) {
 	assertTraceJSONL(t, second, want)
 }
 
+func TestRunReportsTruncationAndResetsIt(t *testing.T) {
+	schedule := sim.Schedule{
+		Seed:  1,
+		Nodes: 3,
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "a", Value: "1", To: 0}},
+			{At: 1, Op: &sim.Op{ID: 2, Client: 1, Kind: "put", Key: "b", Value: "2", To: 0}},
+		},
+	}
+	s := sim.New(schedule)
+	s.MaxEvents = 1
+	s.Run()
+	if !s.Truncated {
+		t.Fatal("Run did not report truncation when MaxEvents < queued events")
+	}
+
+	s.MaxEvents = 10
+	s.Run()
+	if s.Truncated {
+		t.Fatal("Truncated was not reset on the next Run")
+	}
+}
+
 func TestRunIsDeterministic(t *testing.T) {
 	schedule := sim.Schedule{
 		Seed:  99,

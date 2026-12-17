@@ -31,6 +31,10 @@ type Sim struct {
 	// MaxEvents bounds one Run. Zero means use MaxProcessedEvents.
 	MaxEvents int
 
+	// Truncated reports whether the last Run stopped at MaxEvents with
+	// events still left in the queue.
+	Truncated bool
+
 	// rng is the simulator's sole source of randomness. It is seeded from
 	// Schedule.Seed and is never exposed to the store.
 	rng *rand.Rand
@@ -105,6 +109,7 @@ func (s *Sim) Run() Trace {
 	s.partitioned = make(map[link]bool)
 	s.rng = rand.New(rand.NewSource(s.Schedule.Seed))
 	s.stepper = s.newStepper()
+	s.Truncated = false
 	for _, ev := range s.Schedule.Events {
 		s.queue.push(queuedEvent{at: ev.At, op: ev.Op, fault: ev.Fault})
 	}
@@ -118,6 +123,7 @@ func (s *Sim) Run() Trace {
 	processed := 0
 	for !s.queue.empty() {
 		if processed >= limit {
+			s.Truncated = true
 			break
 		}
 		processed++
