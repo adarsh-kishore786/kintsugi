@@ -7,7 +7,10 @@ import (
 	"sort"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
+	"github.com/adarsh-kishore786/kintsugi/tools/verify/internal"
 )
+
+type Verdict = internal.Verdict
 
 type violation struct {
 	invariant string
