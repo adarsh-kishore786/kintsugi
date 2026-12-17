@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kintsugi Demo</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0e14;
+        --panel: #121722;
+        --panel-2: #0f141d;
+        --border: #242c3a;
+        --text: #e7ebf3;
+        --muted: #8a94a7;
+        --ok: #6ee7a8;
+        --bad: #f87171;
+        --accent: #7dd3fc;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        background: radial-gradient(circle at top, #131a27 0, var(--bg) 45rem);
+        color: var(--text);
+        font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      main {
+        max-width: 1400px;
+        margin: 0 auto;
+        padding: 2rem 1.25rem 3rem;
+      }
+
+      header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 1rem;
+        margin-bottom: 1.5rem;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(1.5rem, 2.2vw, 2.1rem);
+        letter-spacing: -0.02em;
+      }
+
+      h2 {
+        margin: 0 0 0.75rem;
+        font-size: 0.85rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--muted);
+      }
+
+      .muted {
+        color: var(--muted);
+        margin: 0.35rem 0 0;
+      }
+
+      button {
+        appearance: none;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--text);
+        padding: 0.65rem 1rem;
+        border-radius: 10px;
+        cursor: pointer;
+        font: inherit;
+      }
+
+      button:hover {
+        border-color: var(--accent);
+      }
+
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
+        margin-bottom: 1rem;
+      }
+
+      .card {
+        background: linear-gradient(180deg, var(--panel), var(--panel-2));
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 1rem 1.1rem;
+      }
+
+      .card .label {
+        display: block;
+        color: var(--muted);
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        margin-bottom: 0.4rem;
+      }
+
+      .card strong {
+        font-size: 1.5rem;
+        line-height: 1.1;
+      }
+
+      .card.ok strong { color: var(--ok); }
+      .card.bad strong { color: var(--bad); }
+
+      .panel {
+        background: linear-gradient(180deg, var(--panel), var(--panel-2));
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 1rem;
+        min-width: 0;
+      }
+
+      .schedule {
+        margin-bottom: 1rem;
+      }
+
+      .traces {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
+      }
+
+      pre {
+        margin: 0;
+        padding: 0.9rem;
+        background: #080b11;
+        border: 1px solid #1b2230;
+        border-radius: 10px;
+        color: #dbe7ff;
+        font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        overflow: auto;
+        max-height: 68vh;
+        white-space: pre;
+      }
+
+      .error {
+        color: var(--bad);
+        padding: 1rem;
+        border: 1px solid var(--bad);
+        border-radius: 10px;
+        background: rgba(248, 113, 113, 0.08);
+      }
+
+      @media (max-width: 1000px) {
+        .stats, .traces {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>Kintsugi Demo</h1>
+          <p class="muted">
+            Schedule → simulator trace → independent semantic verification → hardcoded trace comparison.
+          </p>
+        </div>
+        <button id="refresh">Re-run demo</button>
+      </header>
+
+      <section class="stats">
+        <div class="card" id="semantic-card">
+          <span class="label">Semantic verification</span>
+          <strong id="semantic-status">…</strong>
+        </div>
+        <div class="card" id="expected-card">
+          <span class="label">Hardcoded trace match</span>
+          <strong id="expected-status">…</strong>
+        </div>
+        <div class="card">
+          <span class="label">Simulator trace lines</span>
+          <strong id="trace-lines">…</strong>
+        </div>
+      </section>
+
+      <section class="panel schedule">
+        <h2>Schedule</h2>
+        <pre id="schedule">loading…</pre>
+      </section>
+
+      <section class="traces">
+        <article class="panel">
+          <h2>Simulator trace</h2>
+          <pre id="sim-trace">loading…</pre>
+        </article>
+        <article class="panel">
+          <h2>Semantic trace</h2>
+          <pre id="semantic-trace">loading…</pre>
+        </article>
+        <article class="panel">
+          <h2>Hardcoded expected trace</h2>
+          <pre id="expected-trace">loading…</pre>
+        </article>
+      </section>
+    </main>
+
+    <script>
+      const byId = (id) => document.getElementById(id);
+
+      function setStatus(cardId, statusId, ok) {
+        const card = byId(cardId);
+        const status = byId(statusId);
+        card.classList.remove("ok", "bad");
+        card.classList.add(ok ? "ok" : "bad");
+        status.textContent = ok ? "PASS" : "FAIL";
+      }
+
+      function traceLineCount(text) {
+        return text.trim() ? text.trim().split("\n").length : 0;
+      }
+
+      async function loadDemo() {
+        try {
+          const res = await fetch("/api/demo", { cache: "no-store" });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const data = await res.json();
+
+          setStatus("semantic-card", "semantic-status", data.semantic_ok);
+          setStatus("expected-card", "expected-status", data.expected_ok);
+          byId("trace-lines").textContent = String(traceLineCount(data.simulator_trace));
+          byId("schedule").textContent = data.schedule.trim();
+          byId("sim-trace").textContent = data.simulator_trace.trim();
+          byId("semantic-trace").textContent = data.semantic_trace.trim();
+          byId("expected-trace").textContent = data.expected_trace.trim();
+        } catch (err) {
+          const message = "demo API error: " + err.message;
+          byId("schedule").textContent = message;
+          byId("sim-trace").textContent = message;
+          byId("semantic-trace").textContent = message;
+          byId("expected-trace").textContent = message;
+          byId("semantic-status").textContent = "ERROR";
+          byId("expected-status").textContent = "ERROR";
+        }
+      }
+
+      byId("refresh").addEventListener("click", loadDemo);
+      loadDemo();
+    </script>
+  </body>
+</html>

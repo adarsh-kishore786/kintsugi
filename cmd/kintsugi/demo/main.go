@@ -10,9 +10,12 @@ package main
 import (
 	"bufio"
 	"bytes"
+	_ "embed"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"math/rand"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
@@ -20,6 +23,9 @@ import (
 	"github.com/adarsh-kishore786/kintsugi/sim"
 	"github.com/adarsh-kishore786/kintsugi/store"
 )
+
+//go:embed index.html
+var indexHTML []byte
 
 const scheduleJSON = `{
   "seed": 42,
@@ -56,11 +62,49 @@ const expectedTrace = `{"at":0,"kind":"accept","node":0,"op":1}
 {"at":9,"kind":"confirm","op":3,"from":2,"to":0}
 `
 
+type demoResult struct {
+	Schedule       string `json:"schedule"`
+	SimulatorTrace string `json:"simulator_trace"`
+	SemanticTrace  string `json:"semantic_trace"`
+	ExpectedTrace  string `json:"expected_trace"`
+	SemanticOK     bool   `json:"semantic_ok"`
+	ExpectedOK     bool   `json:"expected_ok"`
+}
+
 func main() {
+	addr := flag.String("addr", ":8090", "HTTP listen address (empty to disable server)")
+	flag.Parse()
+
+	result, err := runDemo()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Println("Schedule:")
+	fmt.Println(indent(result.Schedule))
+	fmt.Println("Simulator trace:")
+	fmt.Print(indent(result.SimulatorTrace))
+	fmt.Println("Semantic trace:")
+	fmt.Print(indent(result.SemanticTrace))
+	fmt.Println("Hardcoded expected trace:")
+	fmt.Print(indent(result.ExpectedTrace))
+	fmt.Println("Semantic verification:", boolLabel(result.SemanticOK))
+	fmt.Println("Hardcoded trace match:", boolLabel(result.ExpectedOK))
+
+	if !result.SemanticOK || !result.ExpectedOK {
+		os.Exit(1)
+	}
+
+	if *addr != "" {
+		serveDemo(*addr)
+	}
+}
+
+func runDemo() (demoResult, error) {
 	schedule, err := sim.ParseSchedule([]byte(scheduleJSON))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "parse schedule: %v\n", err)
-		os.Exit(1)
+		return demoResult{}, fmt.Errorf("parse schedule: %w", err)
 	}
 
 	simTrace := sim.NewWithStepper(schedule, newDemoStore(schedule.Nodes)).Run()
@@ -68,31 +112,50 @@ func main() {
 
 	simJSON, err := simTrace.JSONL()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "simulator trace JSONL: %v\n", err)
-		os.Exit(1)
+		return demoResult{}, fmt.Errorf("simulator trace JSONL: %w", err)
 	}
 	semanticJSON, err := semanticTrace.JSONL()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "semantic trace JSONL: %v\n", err)
-		os.Exit(1)
+		return demoResult{}, fmt.Errorf("semantic trace JSONL: %w", err)
 	}
 
-	fmt.Println("Schedule:")
-	fmt.Println(indent(scheduleJSON))
-	fmt.Println("Simulator trace:")
-	fmt.Print(indent(string(simJSON)))
-	fmt.Println("Semantic trace:")
-	fmt.Print(indent(string(semanticJSON)))
-	fmt.Println("Hardcoded expected trace:")
-	fmt.Print(indent(expectedTrace))
+	return demoResult{
+		Schedule:       scheduleJSON,
+		SimulatorTrace: string(simJSON),
+		SemanticTrace:  string(semanticJSON),
+		ExpectedTrace:  expectedTrace,
+		SemanticOK:     tracesEqual(simJSON, semanticJSON),
+		ExpectedOK:     tracesEqual(simJSON, []byte(expectedTrace)),
+	}, nil
+}
 
-	semanticOK := tracesEqual(simJSON, semanticJSON)
-	expectedOK := tracesEqual(simJSON, []byte(expectedTrace))
+func serveDemo(addr string) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/demo", func(w http.ResponseWriter, r *http.Request) {
+		result, err := runDemo()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(result)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" && r.URL.Path != "/index.html" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(indexHTML)
+	})
 
-	fmt.Println("Semantic verification:", boolLabel(semanticOK))
-	fmt.Println("Hardcoded trace match:", boolLabel(expectedOK))
-
-	if !semanticOK || !expectedOK {
+	url := addr
+	if strings.HasPrefix(addr, ":") {
+		url = "http://localhost" + addr
+	}
+	fmt.Printf("\nServing frontend at %s\n", url)
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		fmt.Fprintf(os.Stderr, "serve demo: %v\n", err)
 		os.Exit(1)
 	}
 }
