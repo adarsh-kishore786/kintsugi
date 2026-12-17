@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kintsugi — presentation</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#121722; --panel2:#171e2c; --line:#263042;
+    --gold:#d4a544; --gold2:#f0cf7a; --text:#e7ebf3; --muted:#8a94a7;
+    --green:#6ee7a8; --red:#f87171; --blue:#7dd3fc; --purple:#c4a5ff;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:radial-gradient(circle at 20% -10%, #1a2233 0, var(--bg) 55rem);
+    color:var(--text);
+    font:16px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+    overflow:hidden;
+  }
+  .deck{height:100vh;width:100vw;position:relative}
+  .slide{
+    position:absolute;inset:0;display:none;flex-direction:column;
+    padding:5.2vh 6.5vw 8vh;overflow:auto;
+  }
+  .slide.active{display:flex;animation:fade .35s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  .kicker{color:var(--gold);font-size:12px;letter-spacing:2.5px;text-transform:uppercase;margin-bottom:10px}
+  h1{font-size:clamp(34px,5.2vw,64px);letter-spacing:-.02em;line-height:1.05}
+  h1 .gold{color:var(--gold2)}
+  h2{font-size:clamp(24px,3vw,38px);letter-spacing:-.01em;margin-bottom:18px}
+  h2 .gold{color:var(--gold)}
+  h3{font-size:16px;color:var(--blue);margin-bottom:8px}
+  p{color:#cfd6e2;max-width:62ch}
+  .lead{font-size:clamp(17px,1.6vw,22px);color:#dbe2ee;max-width:64ch;margin-top:14px}
+  .muted{color:var(--muted)}
+  .gold{color:var(--gold2)}
+  ul{list-style:none;display:flex;flex-direction:column;gap:9px}
+  li{padding-left:20px;position:relative;color:#cfd6e2}
+  li::before{content:"";position:absolute;left:0;top:.62em;width:7px;height:7px;border-radius:2px;background:var(--gold);transform:rotate(45deg)}
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(2,1fr)}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .card b{color:var(--gold2)}
+  .card p{font-size:14px;margin-top:4px}
+  .mono,code{font-family:ui-monospace,"JetBrains Mono",monospace;font-size:13px;color:var(--gold2)}
+  pre{background:#0d121b;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto;font:12.5px/1.6 ui-monospace,monospace;color:#cdd6e5}
+  pre .k{color:var(--gold2)} pre .g{color:var(--green)} pre .r{color:var(--red)} pre .m{color:var(--muted)}
+  .pill{display:inline-block;padding:2px 10px;border:1px solid var(--line);border-radius:20px;font-size:12px;color:var(--muted);margin:2px 3px 2px 0}
+  .pill.gold{border-color:#5a4a22;color:var(--gold2)}
+  .pill.green{border-color:#1f4d38;color:var(--green)}
+  .pill.red{border-color:#5a2a2a;color:var(--red)}
+  .pill.blue{border-color:#1f4054;color:var(--blue)}
+  .center{align-items:center;justify-content:center;text-align:center}
+  .center p,.center .lead{margin-left:auto;margin-right:auto}
+  .center ul{align-items:center}
+  .center li{text-align:left}
+  .seam{height:2px;width:120px;background:linear-gradient(90deg,transparent,var(--gold),transparent);margin:22px 0}
+  .center .seam{margin:22px auto}
+  .flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:8px 0}
+  .step{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px 13px;width:205px}
+  .step .n{font-size:10.5px;color:var(--gold);letter-spacing:1.2px}
+  .step b{display:block;margin:3px 0;font-size:14px}
+  .step span{font-size:12px;color:var(--muted)}
+  .arrow{align-self:center;color:#7a6430;font-size:20px;padding:0 6px}
+  .big{font-size:clamp(22px,2.4vw,30px);line-height:1.35;max-width:72ch}
+  .stat b{display:block;font-size:clamp(26px,3vw,40px);color:var(--gold2)}
+  .stat span{font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--muted)}
+  .twocol{display:grid;grid-template-columns:1.05fr .95fr;gap:28px;align-items:start}
+  .footer{position:fixed;left:0;right:0;bottom:0;height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:12px;color:var(--muted);background:linear-gradient(0deg,rgba(11,14,20,.95),transparent)}
+  .progress{position:fixed;left:0;top:0;height:2px;background:linear-gradient(90deg,#8a6d2f,var(--gold2));transition:width .25s;z-index:5}
+  .nav{display:flex;gap:8px;align-items:center}
+  .nav button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:4px 12px;cursor:pointer;font-size:13px}
+  .nav button:hover{border-color:var(--gold)}
+  .hint{font-size:11.5px;color:var(--muted)}
+  .divider{border-top:1px dashed var(--line);margin:12px 0}
+  .tag{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--gold)}
+  a{color:var(--blue)}
+  @media (max-width:900px){.twocol,.g3{grid-template-columns:1fr}.g2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<div class="deck" id="deck">
+
+<!-- 1 -->
+<section class="slide active center" style="align-items:center;text-align:center">
+  <div class="kicker">Fireworks Ultra-fast Buildathon · Indie track · Dec 2026</div>
+  <h1>Kintsugi<br><span class="gold">a self-healing replicated key-value store</span></h1>
+  <div class="seam"></div>
+  <p class="lead">Agents grow a correct replicated store out of an honest stub floor, inside a deterministic fault simulator, under adversarial schedules — and every step is reproducible from a seed.</p>
+  <div style="margin-top:26px">
+    <span class="pill gold">attack + heal loops</span>
+    <span class="pill blue">deterministic simulator</span>
+    <span class="pill green">executable verifier</span>
+    <span class="pill">branch chain per generation</span>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <div class="kicker">The user &amp; the pain</div>
+  <h2>A store must prove it survives partitions <span class="gold">before launch</span></h2>
+  <div class="grid g3" style="margin-top:8px">
+    <div class="card">
+      <h3>User</h3>
+      <p>A platform / SRE team operating a replicated key-value store that must survive partitions, crashes and message reordering before a launch or an audit.</p>
+    </div>
+    <div class="card">
+      <h3>Pain today</h3>
+      <p>Building a deterministic fault harness is specialist work measured in weeks. Jepsen-style testing finds violations but leaves the repair to humans. Fixes regress because the failing trace is not kept as a test.</p>
+    </div>
+    <div class="card">
+      <h3>What Kintsugi hands them</h3>
+      <p>A hardened store, a replayable trace for every fixed failure, and a regression suite that keeps each fix fixed — an evidence bundle they can put in front of a reviewer.</p>
+    </div>
+  </div>
+  <div class="seam"></div>
+  <p class="muted">The name is the product: kintsugi repairs broken pottery with visible gold. Every fix this system accepts leaves a seam — a replayable trace, a regression seed, a generation in the branch chain.</p>
+</section>
+
+<!-- 3 -->
+<section class="slide">
+  <div class="kicker">What we are building</div>
+  <h2>Inference-time compute <span class="gold">with an executable verifier</span></h2>
+  <div class="twocol">
+    <div>
+      <p class="lead">Two adversarial loops around a frozen testbed. The model only <b>proposes</b> — a patch or a schedule. Everything else is deterministic Go: validation, evaluation, scoring, merging, logging.</p>
+      <div class="divider"></div>
+      <ul>
+        <li><b>Testbed (frozen)</b> — deterministic simulator, invariant checker, train + sealed held-out suites, validated append-only admission door.</li>
+        <li><b>Harness (the product)</b> — attack fan-out, one bounded-turn heal agent with tools, cascade scoring, regression gate, branch chain, Nexus telemetry.</li>
+        <li><b>Evidence</b> — every accepted fix is one branch, one commit, one replayable trace, one regression seed.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="tag">Why it can't cheat</div>
+      <div class="divider"></div>
+      <ul>
+        <li>Simulator, checker and suites are frozen to agents.</li>
+        <li>The store starts as a stub floor — no hand-written protocol, no planted bugs.</li>
+        <li>All five safety invariants pass vacuously if the store acks nothing — so the <b>liveness floor</b> makes doing nothing a failing grade.</li>
+        <li>Patches are scored on the full suite with a regression gate — partial fixes count, regressions never do.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="slide">
+  <div class="kicker">The strategic bet</div>
+  <h2>The protocol <span class="gold">evolves out of the loop</span></h2>
+  <div class="twocol">
+    <div>
+      <p class="lead">The store begins as a frozen API whose implementation does nothing and honestly reports failure. No planted bugs. No hand-written Raft.</p>
+      <div class="seam"></div>
+      <ul>
+        <li><b>Liveness floor</b> is the primary gradient the heal loop climbs.</li>
+        <li><b>The attack loop is not optional</b> — with no planted bugs, the failure classes are exactly what the suite can find.</li>
+        <li><b>Difficulty is emergent</b>, not pre-registered. We report what the loop actually climbed, in order.</li>
+      </ul>
+    </div>
+    <div>
+      <pre><span class="m">// store/api.go — the stub floor</span>
+func (c *Cluster) Put(key, value string) bool { <span class="r">return false</span> }
+func (c *Cluster) Get(key string) (string, bool) { <span class="r">return "", false</span> }
+func (c *Cluster) Delete(key string) bool { <span class="r">return false</span> }
+
+<span class="m">// ...after generation 1 (accepted patch on kintsugi/gen-001)</span>
+<span class="g">// per-node Data maps, commit to all replicas before ack</span>
+<span class="g">// cascade: apply ✓ build ✓ suite 5/5 ✓ zero regressions ✓</span></pre>
+      <p class="muted" style="margin-top:10px">The frozen client API never changes — only implementations do.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section class="slide">
+  <div class="kicker">The frozen testbed</div>
+  <h2>Deterministic simulator · invariant checker · <span class="gold">admission door</span></h2>
+  <div class="grid g3">
+    <div class="card">
+      <h3>Simulator</h3>
+      <ul style="gap:5px">
+        <li>single-threaded discrete-event queue</li>
+        <li>integer virtual time, one seeded RNG</li>
+        <li>per-link latency + jitter</li>
+        <li>faults: crash, restart, partition, heal, delay, drop, duplicate, reorder</li>
+        <li>same schedule + same store code ⇒ byte-identical trace</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Checker</h3>
+      <ul style="gap:5px">
+        <li><span class="mono">no-lost-acknowledged-write</span></li>
+        <li><span class="mono">monotonic-reads</span></li>
+        <li><span class="mono">coordination-uniqueness</span></li>
+        <li><span class="mono">history-prefix-agreement</span></li>
+        <li><span class="mono">durable-write-survive-restart</span></li>
+        <li><span class="mono">liveness-floor</span> — fault-free windows only</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Suites &amp; the door</h3>
+      <ul style="gap:5px">
+        <li>train suite grows <b>append-only</b> through the validator</li>
+        <li>attack agents <b>propose</b> schedules; only the door writes the suite</li>
+        <li>non-degeneracy floor: a clean window with a write and a later read</li>
+        <li>held-out suite sealed forever — the final number</li>
+      </ul>
+    </div>
+  </div>
+  <div class="divider"></div>
+  <p class="muted">Frozen interfaces: <span class="mono">sim/contract.md</span> · <span class="mono">store/contract.md</span> · <span class="mono">sim/invariants.md</span> — neutral protocol vocabulary; a store may be leader-based, leaderless, quorum-based, or anything that satisfies the invariants.</p>
+</section>
+
+<!-- 6 -->
+<section class="slide">
+  <div class="kicker">The harness</div>
+  <h2>One cycle = <span class="gold">attack → heal → new branch</span></h2>
+  <div class="flow">
+    <div class="step"><div class="n">PHASE 0</div><b>Run the suite</b><span>verdicts on the current branch's store; failures grouped by (invariant, prefix shape)</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><div class="n">PHASE 1</div><b>Attack fan-out</b><span>3 parallel attempts, modes hypothesis / mutation / swarm → validate → run → violations admitted</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><div class="n">PHASE 2</div><b>ONE heal agent</b><span>all failures in one context; bounded turns; tools + one patch per attempt; cascade feedback</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><div class="n">PHASE 3</div><b>Accept or exhaust</b><span>zero regressions + strict improvement (partial fixes count); budget exhausted ⇒ no branch</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><div class="n">PHASE 4</div><b>Commit branch</b><span>accepted patch on <span class="mono">kintsugi/gen-NNN</span>, branched from the previous cycle's branch</span></div>
+  </div>
+  <div class="divider"></div>
+  <svg width="100%" height="150" viewBox="0 0 1000 150" xmlns="http://www.w3.org/2000/svg">
+    <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#8a6d2f"/></marker></defs>
+    <text x="14" y="26" fill="#8a94a7" font-size="12">main — stub floor + frozen testbed</text>
+    <line x1="14" y1="40" x2="980" y2="40" stroke="#263042" stroke-width="3"/>
+    <circle cx="90" cy="40" r="5" fill="#d4a544"/>
+    <path d="M90,40 C120,40 130,78 160,78" stroke="#8a6d2f" fill="none" marker-end="url(#a)"/>
+    <line x1="160" y1="78" x2="520" y2="78" stroke="#6ee7a8" stroke-width="3"/>
+    <circle cx="360" cy="78" r="5" fill="#6ee7a8"/>
+    <text x="200" y="70" fill="#6ee7a8" font-size="11" font-family="monospace">kintsugi/gen-001 · acks + reads</text>
+    <path d="M360,78 C400,78 410,118 440,118" stroke="#8a6d2f" fill="none" marker-end="url(#a)"/>
+    <line x1="440" y1="118" x2="760" y2="118" stroke="#7dd3fc" stroke-width="3"/>
+    <circle cx="600" cy="118" r="5" fill="#7dd3fc"/>
+    <text x="470" y="110" fill="#7dd3fc" font-size="11" font-family="monospace">kintsugi/gen-002 · replication under faults</text>
+    <path d="M600,118 C640,118 650,140 690,140" stroke="#8a6d2f" fill="none" marker-end="url(#a)"/>
+    <line x1="690" y1="140" x2="980" y2="140" stroke="#c4a5ff" stroke-width="2" stroke-dasharray="5 4"/>
+    <text x="720" y="133" fill="#c4a5ff" font-size="11" font-family="monospace">gen-NNN …</text>
+  </svg>
+  <p class="muted">The branch chain <b>is</b> the evolution story: one accepted patch per generation, one legible diff, no merge conflicts.</p>
+</section>
+
+<!-- 7 -->
+<section class="slide">
+  <div class="kicker">The heal agent</div>
+  <h2>One agent, bounded turns, <span class="gold">real tools</span></h2>
+  <div class="twocol">
+    <div>
+      <p>No parallel sampling. One context carries <b>all</b> known failures, the whole (small) <span class="mono">store/</span> code from the current branch, accepted-patch history, and failed-patch history with mechanical rejection reasons.</p>
+      <div class="seam"></div>
+      <ul>
+        <li><b>Tools (function calling, zero tokens):</b> <span class="mono">replay</span>, <span class="mono">list_verdicts</span>, <span class="mono">read_store_file</span>.</li>
+        <li><b>One patch per attempt</b> as edit blocks — <span class="mono">store/</span> only, path allowlisted.</li>
+        <li><b>Cascade feedback becomes the next turn:</b> apply+build → failing seeds → full suite → regression gate.</li>
+        <li><b>Acceptance:</b> zero regressions + strict improvement. Partial fixes count; remaining failures roll into the next cycle.</li>
+        <li>Budget: 8 patch proposals + 16 tool calls per cycle (flags).</li>
+      </ul>
+    </div>
+    <div>
+      <pre><span class="m">// what the live run actually looked like</span>
+[heal] m1 → tool calls: list_verdicts, replay, read_store_file
+[heal] m7 patch=e6a7… build=<span class="r">false</span> → REJECTED (compile_error)
+[heal] m9 patch=9731… apply=<span class="r">false</span> → REJECTED (patch_apply)
+[heal] m11 patch=6f1f… suite=3/5 → REJECTED (regression: seed-003)
+[heal] m18 patch=3b03… suite=<span class="g">5/5</span> regression=<span class="g">ok</span> → <span class="g">ACCEPTED</span>
+<span class="m">-- phase 4: commit accepted patch on kintsugi/gen-001 --</span>
+[heal] ACCEPTED heal-g1-m18 changed=[api.go step.go store.go]
+[heal] suite 5/5 pass; committed 2c65da3 on kintsugi/gen-001</pre>
+      <p class="muted" style="margin-top:10px">Heal never sees the attack reasoning — symptom yes, intent no.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section class="slide">
+  <div class="kicker">The attack loop</div>
+  <h2>Adversarial discovery, <span class="gold">through one door</span></h2>
+  <div class="grid g3">
+    <div class="card">
+      <h3>M1 · Hypothesis</h3>
+      <p>Store code + invariants in the prompt. Mechanism first, then the schedule: <span class="mono">{"hypothesis", "targeted_invariant", "schedule"}</span>.</p>
+    </div>
+    <div class="card">
+      <h3>M2 · Mutation</h3>
+      <p>Near-miss schedules from the pool as few-shot examples; strategies <span class="mono">mutate-existing</span> / <span class="mono">semantic-equiv</span> / <span class="mono">generate-new</span>.</p>
+    </div>
+    <div class="card">
+      <h3>M3 · Swarm</h3>
+      <p>Randomly disable fault verbs per attempt — the same trick FoundationDB runs in production simulation.</p>
+    </div>
+  </div>
+  <div class="divider"></div>
+  <ul>
+    <li><b>Fan-out 3 per cycle in parallel</b> — the parallel side, because schedules never conflict. In the scaling experiment this is the knob: attack fan-out {1, 5, 25} at fixed wall clock.</li>
+    <li><b>Validator</b> (bounds-driven): schema, limits, non-degeneracy floor — one self-repair call on rejection.</li>
+    <li><b>Violation ⇒ admitted</b> to the train suite; <b>no violation ⇒ near-miss pool</b> (still useful few-shot evidence).</li>
+    <li><b>Co-evolution:</b> once heal fixes shallow failures, attack must invent nastier ones. That pressure is the product.</li>
+  </ul>
+</section>
+
+<!-- 9 -->
+<section class="slide">
+  <div class="kicker">Guardrails</div>
+  <h2>Why the loop <span class="gold">cannot cheat</span></h2>
+  <div class="grid g2">
+    <div class="card"><b>Two-sided fitness</b><p>Safety invariants alone pass vacuously for a store that acks nothing; the liveness floor makes absence of protocol a failing grade.</p></div>
+    <div class="card"><b>Full-suite scoring</b><p>Never the failing seed alone — this is what exposes the false-fix rate.</p></div>
+    <div class="card"><b>Regression gate</b><p>Separate from the invariants: every schedule that passed before the patch must still pass after it. A patch that breaks an old fix is rejected no matter what else it survives.</p></div>
+    <div class="card"><b>Sealed held-out suite</b><p>Never used for repair; its number is reported whatever it is.</p></div>
+    <div class="card"><b>Attack / heal separation</b><p>Enforced by context, not promises: heal sees the symptom trace, never the attacker's intent.</p></div>
+    <div class="card"><b>Determinism &amp; honesty</b><p>Same schedule + same code ⇒ byte-identical trace (seed + code hash). Measured ≠ estimated; fabrication ⇒ disqualification; a flat scaling curve gets published.</p></div>
+  </div>
+</section>
+
+<!-- 10 -->
+<section class="slide">
+  <div class="kicker">Telemetry &amp; Nexus</div>
+  <h2>Every call logged — <span class="gold">routing observed, never controlled</span></h2>
+  <div class="twocol">
+    <div>
+      <ul>
+        <li><b>One row per model call</b> in <span class="mono">attempts.jsonl</span>: requested model <span class="mono">auto</span>, <b>served model</b>, prompt/completion tokens, cost, latency, phase timings, patch hash, cascade outcome, rejection reason, commit.</li>
+        <li><b>One row per cycle</b> in <span class="mono">cycles.jsonl</span>: branch, base, passed before/after, failures, attacks admitted, heal accepted, patches, tool calls, commit.</li>
+        <li><b>Routing table</b> per served model: calls, heal/attack split, heal accepted, attack violations, avg latency, tokens, cost.</li>
+        <li><b>Live dashboard</b> (<span class="mono">agents serve</span>, :8787) and <b>report.html</b>.</li>
+      </ul>
+      <div class="divider"></div>
+      <p class="muted">Nexus constraints (verified): model id <span class="mono">auto</span> only — pinned ids are 403 on Pro/Team; Pro seats pause when included usage is exhausted.</p>
+    </div>
+    <div class="card">
+      <div class="tag">Routing table · last live run</div>
+      <div class="divider"></div>
+      <table style="width:100%;border-collapse:collapse;font-size:13px">
+        <tr style="color:var(--muted);font-size:11px;text-transform:uppercase"><th style="text-align:left;padding:4px 6px">served model</th><th style="text-align:left">calls</th><th style="text-align:left">heal</th><th style="text-align:left">atk</th><th style="text-align:left">accepted</th><th style="text-align:left">cost</th></tr>
+        <tr><td style="padding:4px 6px"><code>deepseek-v4p1-flash</code></td><td>24</td><td>18</td><td>6</td><td>1</td><td>$0.312</td></tr>
+        <tr><td style="padding:4px 6px"><code>glm-5p3</code></td><td>1</td><td>0</td><td>1</td><td>0</td><td>$0.007</td></tr>
+      </table>
+      <p class="muted" style="margin-top:10px">25 model calls · 16 tool calls · $0.318 total for a full two-cycle run.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 11 -->
+<section class="slide">
+  <div class="kicker">Evaluation &amp; showcase</div>
+  <h2>How the store grew — <span class="gold">the growth curve</span></h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Growth curve</h3>
+      <p>Per branch <span class="mono">kintsugi/gen-NNN</span>: schedules survived, failures remaining, generation timeline. The branch chain is the story; the curve is its quantitative shadow.</p>
+    </div>
+    <div class="card">
+      <h3>Scaling experiment (pre-registered)</h3>
+      <p><b>Attack fan-out {1, 5, 25}</b> at fixed wall clock, one run per point (single runs, no median/IQR claim), heal fixed (one bounded-turn agent). Isolated <span class="mono">scale-*</span> branch chains. Published even if flat.</p>
+    </div>
+    <div class="card">
+      <h3>Benchmark</h3>
+      <p>The sealed held-out suite is the benchmark: the evolved store's final number on never-used schedules. Reported whatever it is.</p>
+    </div>
+    <div class="card">
+      <h3>Nexus showcase</h3>
+      <p>Routing table per served model; the "favorite feature" beat built on a real routing example from this build; Analytics + Savings screenshots (eligibility gate, captured Dec 18).</p>
+    </div>
+  </div>
+</section>
+
+<!-- 12 -->
+<section class="slide">
+  <div class="kicker">What the demo just did</div>
+  <h2>Live run: stub floor → <span class="gold">5/5 in one cycle</span></h2>
+  <div class="grid g3" style="margin-bottom:12px">
+    <div class="card stat"><b>0/3 → 5/5</b><span>suite survival · cycle 1</span></div>
+    <div class="card stat"><b>2</b><span>attack schedules admitted</span></div>
+    <div class="card stat"><b>2c65da3</b><span>accepted commit · kintsugi/gen-001</span></div>
+  </div>
+  <div class="twocol">
+    <div>
+      <ul>
+        <li><b>Cycle 1</b> — stub floor 0/3. Attack fan-out 3 in parallel: hypothesis + mutation admitted violating schedules; swarm proposal rejected twice by the validator (no clean window).</li>
+        <li><b>One heal agent</b> (all 5 failures in one context) called <span class="mono">list_verdicts</span>, <span class="mono">replay</span>, <span class="mono">read_store_file</span>; through 2 compile errors, 2 apply misses and 3 regressions on <span class="mono">seed-003</span> it reached a patch that passed the full suite 5/5 with zero regressions.</li>
+        <li><b>Cycle 2</b> — branched <span class="mono">kintsugi/gen-002</span> from <span class="mono">gen-001</span>: suite 5/5, all three attack modes returned near-misses → no new branch.</li>
+        <li><b>Testbed demo</b> — simulator trace vs independent semantic model vs hardcoded expected trace: both PASS.</li>
+      </ul>
+    </div>
+    <div>
+      <pre><span class="m">$ make demo</span>
+<span class="g">Semantic verification: PASS</span>
+<span class="g">Hardcoded trace match: PASS</span>
+
+<span class="m">=== cycle 1: branch kintsugi/gen-001 (from main) ===</span>
+[suite] base store: 0/3 pass
+[attack] attack-g1-1 hypothesis → VIOLATION admitted
+[attack] attack-g1-2 mutation   → VIOLATION admitted
+[attack] attack-g1-3 swarm      → rejected (invalid_schedule)
+[heal] heal-g1-m18 patch=3b03… suite=<span class="g">5/5</span> → <span class="g">ACCEPTED</span>
+[heal] suite 5/5 pass; committed <span class="g">2c65da3</span> on kintsugi/gen-001
+
+<span class="m">=== cycle 2: branch kintsugi/gen-002 (from gen-001) ===</span>
+[suite] base store: 5/5 pass
+[attack] 3 × no_violation (near-miss)
+<span class="m">[final] evolution branches: kintsugi/gen-001</span></pre>
+    </div>
+  </div>
+</section>
+
+<!-- 13 -->
+<section class="slide">
+  <div class="kicker">The evidence bundle</div>
+  <h2>Reproducible from a seed, <span class="gold">auditable from a log</span></h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Artifacts on disk</h3>
+      <ul style="gap:5px">
+        <li><span class="mono">kintsugi/gen-NNN</span> branches + worktrees — the store's evolution, one commit per accepted fix</li>
+        <li><span class="mono">agents/results/attempts.jsonl</span> — every model + tool call</li>
+        <li><span class="mono">agents/results/cycles.jsonl</span> — growth data</li>
+        <li><span class="mono">agents/results/report.html</span> — routing table + growth curve</li>
+        <li><span class="mono">agents serve</span> — live dashboard at :8787</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Try it</h3>
+      <pre style="margin-top:4px">make demo          <span class="m"># testbed verify → reset → 2 live cycles → report</span>
+make serve         <span class="m"># live harness dashboard → :8787</span>
+make serve-testbed <span class="m"># testbed demo frontend  → :8090</span></pre>
+      <p class="muted" style="margin-top:8px">Same schedule + same store code ⇒ byte-identical trace, pinned by seed + code hash.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 14 -->
+<section class="slide center" style="align-items:center;text-align:center">
+  <div class="kicker">Where we are · Dec 17</div>
+  <h1>Stub floor → <span class="gold">first accepted fix</span><br>reproducible in one command</h1>
+  <div class="seam"></div>
+  <div class="grid g3" style="max-width:900px;margin-top:8px">
+    <div class="card"><b>Built</b><p>simulator + contracts + bounds, tools seam, bounded-turn heal agent with function calling, attack fan-out, branch chain, live dashboard, report, testbed demo.</p></div>
+    <div class="card"><b>Next</b><p>infra checker + CLI backends (validate / admit / feedback / patch), feedback atoms, scaling runner {1,5,25}, sealed held-out final run.</p></div>
+    <div class="card"><b>Then</b><p>README + video + Nexus screenshots, village-raid dashboard polish (internals first), submission Dec 20 · hard close Dec 21 07:59 UTC.</p></div>
+  </div>
+  <div class="seam seam"></div>
+  <p class="muted">Kintsugi — repairs that leave visible gold.</p>
+</section>
+
+</div>
+
+<div class="footer">
+  <span>Kintsugi · self-healing replicated KV store</span>
+  <div class="nav">
+    <span class="hint">← / → or click</span>
+    <button id="prev">‹</button>
+    <span id="counter" class="muted">1 / 14</span>
+    <button id="next">›</button>
+  </div>
+</div>
+
+<script>
+const slides = [...document.querySelectorAll(".slide")];
+let cur = 0;
+function show(i){
+  cur = Math.max(0, Math.min(slides.length-1, i));
+  slides.forEach((s, k) => s.classList.toggle("active", k === cur));
+  document.getElementById("counter").textContent = (cur+1) + " / " + slides.length;
+  document.getElementById("progress").style.width = ((cur+1)/slides.length*100) + "%";
+  location.hash = "s" + (cur+1);
+}
+function next(){ show(cur+1); }
+function prev(){ show(cur-1); }
+document.getElementById("next").onclick = next;
+document.getElementById("prev").onclick = prev;
+document.addEventListener("keydown", e => {
+  if (["ArrowRight","PageDown"," ","Enter"].includes(e.key)) { e.preventDefault(); next(); }
+  if (["ArrowLeft","PageUp"].includes(e.key)) { e.preventDefault(); prev(); }
+  if (e.key === "Home") show(0);
+  if (e.key === "End") show(slides.length-1);
+});
+// click on right/left thirds of the slide to navigate
+document.getElementById("deck").addEventListener("click", e => {
+  if (e.target.closest(".nav")) return;
+  if (e.clientX > window.innerWidth * 0.72) next();
+  else if (e.clientX < window.innerWidth * 0.28) prev();
+});
+const m = location.hash.match(/^#s(\d+)$/);
+if (m) show(parseInt(m[1],10)-1); else show(0);
+</script>
+</body>
+</html>
