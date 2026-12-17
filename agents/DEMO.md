@@ -4,9 +4,11 @@ One command resets demo state, runs two live cycles with real Nexus
 `auto` calls, and builds the report:
 
 ```sh
-export PATH=$HOME/.local/toolchain/go/bin:$PATH   # if go is not on PATH
 make demo
 ```
+
+The Makefile resolves `go` from `PATH` and falls back to
+`$HOME/.local/toolchain/go/bin/go` automatically.
 
 `make demo` starts with the **testbed demo** (`go run ./cmd/kintsugi/demo
 -addr ""`): a hardcoded schedule runs through the simulator, and the trace
