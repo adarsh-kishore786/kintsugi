@@ -17,23 +17,27 @@ type RunResult struct {
 
 // Run executes schedule against the compiled-in store and checks the trace.
 func Run(schedule sim.Schedule) (RunResult, error) {
-	s := sim.New(schedule)
-	rawTrace := s.Run()
-	trace, err := traceFromSim(rawTrace)
+	data, truncated, err := runRaw(schedule)
+	if err != nil {
+		return RunResult{}, err
+	}
+	trace, err := ParseTrace(bytes.NewReader(data))
 	if err != nil {
 		return RunResult{}, err
 	}
 	return RunResult{
 		Trace:     trace,
 		Verdict:   Check(schedule, trace),
-		Truncated: s.Truncated,
+		Truncated: truncated,
 	}, nil
 }
 
-func traceFromSim(raw sim.Trace) (Trace, error) {
-	data, err := raw.JSONL()
+func runRaw(schedule sim.Schedule) ([]byte, bool, error) {
+	s := sim.New(schedule)
+	rawTrace := s.Run()
+	data, err := rawTrace.JSONL()
 	if err != nil {
-		return nil, fmt.Errorf("encode trace: %w", err)
+		return nil, false, fmt.Errorf("encode trace: %w", err)
 	}
-	return ParseTrace(bytes.NewReader(data))
+	return data, s.Truncated, nil
 }
