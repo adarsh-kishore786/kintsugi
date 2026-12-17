@@ -57,6 +57,11 @@ func main() {
 				fatal(err)
 			}
 			return
+		case "serve":
+			if err := runServe(os.Args[2:]); err != nil {
+				fatal(err)
+			}
+			return
 		}
 	}
 
