@@ -3,6 +3,7 @@ package verify
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"sort"
 
@@ -10,7 +11,19 @@ import (
 	"github.com/adarsh-kishore786/kintsugi/tools/verify/internal"
 )
 
+type Trace = internal.Trace
+type Entry = internal.Entry
 type Verdict = internal.Verdict
+
+// ParseTrace decodes a JSONL trace from r.
+func ParseTrace(r io.Reader) (Trace, error) {
+	return internal.ParseTrace(r)
+}
+
+// LoadTrace reads and decodes a JSONL trace file.
+func LoadTrace(path string) (Trace, error) {
+	return internal.LoadTrace(path)
+}
 
 type violation struct {
 	invariant string
