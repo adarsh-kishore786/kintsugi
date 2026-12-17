@@ -3,7 +3,7 @@ package adapters
 import (
 	"fmt"
 
-	"github.com/adarsh-kishore786/kintsugi/tools/root/cli/core"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
 )
 
 // Failure is one invariant violation found by the checker, clustered by
@@ -42,7 +42,7 @@ func merge(p patchCandidate) bool { return false }
 
 // loopStub is the preserved skeleton of the future loop command. It is
 // replaced by the real orchestrator once the testbed and harness exist.
-func loopStub(ctx *core.Context) int {
+func loopStub(ctx *cli.Context) int {
 	for gen := 1; ; gen++ {
 		failures := runSuite()
 		fmt.Fprintf(ctx.Stdout, "generation %d: %d failure(s)\n", gen, len(failures))
@@ -62,8 +62,8 @@ func loopStub(ctx *core.Context) int {
 	}
 }
 
-func Loop(ctx *core.Context, args []string) int {
-	fs := core.NewFlagSet(ctx, "orchestrate loop")
+func Loop(ctx *cli.Context, args []string) int {
+	fs := cli.NewFlagSet(ctx, "orchestrate loop")
 	var healConcurrency int
 	var budget, admission string
 	var attackRate float64
@@ -73,16 +73,16 @@ func Loop(ctx *core.Context, args []string) int {
 	fs.StringVar(&admission, "admission", "live", "admission mode (frozen|bank|live)")
 	fs.Float64Var(&attackRate, "attack-rate", 0, "attack proposal rate")
 	fs.BoolVar(&jsonOut, "json", false, "machine-readable output")
-	if err := core.ParseFlags(ctx, fs, args); err != nil {
-		return core.WriteError(ctx, err)
+	if err := cli.ParseFlags(ctx, fs, args); err != nil {
+		return cli.WriteError(ctx, err)
 	}
 	if healConcurrency <= 0 {
-		return core.WriteError(ctx, &core.ExitError{Code: 2, Msg: "flag --heal-concurrency must be > 0"})
+		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "flag --heal-concurrency must be > 0"})
 	}
 	switch admission {
 	case "frozen", "bank", "live":
 	default:
-		return core.WriteError(ctx, &core.ExitError{Code: 2, Msg: "flag --admission must be frozen|bank|live"})
+		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "flag --admission must be frozen|bank|live"})
 	}
 	return loopStub(ctx)
 }

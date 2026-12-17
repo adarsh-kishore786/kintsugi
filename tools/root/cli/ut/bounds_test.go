@@ -10,19 +10,19 @@ import (
 
 	"github.com/adarsh-kishore786/kintsugi/tools/root/bounds"
 	"github.com/adarsh-kishore786/kintsugi/tools/root/cli"
-	"github.com/adarsh-kishore786/kintsugi/tools/root/cli/core"
+	"github.com/adarsh-kishore786/kintsugi/tools/root/cli/adapters"
 )
 
 // runCommand executes the CLI against in-memory streams.
 func runCommand(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	ctx := &core.Context{
+	ctx := &cli.Context{
 		Stdin:  strings.NewReader(""),
 		Stdout: &stdout,
 		Stderr: &stderr,
 	}
-	code := cli.Run(ctx, args)
+	code := cli.Run(ctx, adapters.Commands(), args)
 	return code, stdout.String(), stderr.String()
 }
 
@@ -119,12 +119,12 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken p
 func TestBoundsWriteFailureExitsTwo(t *testing.T) {
 	for _, args := range [][]string{{"bounds"}, {"bounds", "--json"}} {
 		var stderr bytes.Buffer
-		ctx := &core.Context{
+		ctx := &cli.Context{
 			Stdin:  strings.NewReader(""),
 			Stdout: failingWriter{},
 			Stderr: &stderr,
 		}
-		if code := cli.Run(ctx, args); code != 2 {
+		if code := cli.Run(ctx, adapters.Commands(), args); code != 2 {
 			t.Errorf("args %v: exit = %d, want 2 (stderr: %s)", args, code, stderr.String())
 		}
 	}

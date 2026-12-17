@@ -1,20 +1,20 @@
 package adapters
 
-import "github.com/adarsh-kishore786/kintsugi/tools/root/cli/core"
+import "github.com/adarsh-kishore786/kintsugi/tools/root/cli"
 
-func Run(ctx *core.Context, args []string) int {
-	fs := core.NewFlagSet(ctx, "verify run")
+func Run(ctx *cli.Context, args []string) int {
+	fs := cli.NewFlagSet(ctx, "verify run")
 	var schedule, store string
 	var failOnViolation, jsonOut bool
 	fs.StringVar(&schedule, "schedule", "", "schedule file or id")
 	fs.StringVar(&store, "store", "", "store directory")
 	fs.BoolVar(&failOnViolation, "fail-on-violation", false, "exit 1 when the verdict fails")
 	fs.BoolVar(&jsonOut, "json", false, "machine-readable output")
-	if err := core.ParseFlags(ctx, fs, args); err != nil {
-		return core.WriteError(ctx, err)
+	if err := cli.ParseFlags(ctx, fs, args); err != nil {
+		return cli.WriteError(ctx, err)
 	}
-	if err := core.RequireFlag("schedule", schedule); err != nil {
-		return core.WriteError(ctx, err)
+	if err := cli.RequireFlag("schedule", schedule); err != nil {
+		return cli.WriteError(ctx, err)
 	}
-	return core.WriteError(ctx, core.NotImplemented("verify run"))
+	return cli.WriteError(ctx, cli.NotImplemented("verify run"))
 }
