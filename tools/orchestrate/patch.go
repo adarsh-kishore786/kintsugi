@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/adarsh-kishore786/kintsugi/sim"
 	"github.com/adarsh-kishore786/kintsugi/tools/verify"
@@ -413,7 +414,11 @@ func loadSuite(root, suite string) (string, []suiteSchedule, error) {
 		if err != nil {
 			return "", nil, fmt.Errorf("%s: %w", path, err)
 		}
-		out = append(out, suiteSchedule{name: filepath.Base(path), path: path, s: s})
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return "", nil, err
+		}
+		out = append(out, suiteSchedule{name: filepath.Base(path), path: abs, s: s})
 	}
 	return dir, out, nil
 }
@@ -437,18 +442,24 @@ func createWorktree(root string) (string, func(), error) {
 		return "", nil, err
 	}
 	wt := filepath.Join(tmp, "wt")
+	worktreeMu.Lock()
 	cmd := exec.Command("git", "-C", root, "worktree", "add", "--detach", wt, "HEAD")
 	out, err := cmd.CombinedOutput()
+	worktreeMu.Unlock()
 	if err == nil {
 		// The worktree starts at HEAD; overlay the current store/ working
 		// tree so uncommitted evolved store code is the patch base.
 		if err := overlayDir(filepath.Join(root, "store"), filepath.Join(wt, "store")); err != nil {
+			worktreeMu.Lock()
 			_ = exec.Command("git", "-C", root, "worktree", "remove", "--force", wt).Run()
+			worktreeMu.Unlock()
 			_ = os.RemoveAll(tmp)
 			return "", nil, err
 		}
 		cleanup := func() {
+			worktreeMu.Lock()
 			_ = exec.Command("git", "-C", root, "worktree", "remove", "--force", wt).Run()
+			worktreeMu.Unlock()
 			_ = os.RemoveAll(tmp)
 		}
 		return wt, cleanup, nil
@@ -753,7 +764,12 @@ func hashRawPatch(raw string) string {
 	return hex.EncodeToString(sum[:])[:8]
 }
 
+var patchRecordMu sync.Mutex
+var worktreeMu sync.Mutex
+
 func appendPatchRecord(root string, res PatchResult) error {
+	patchRecordMu.Lock()
+	defer patchRecordMu.Unlock()
 	dir := filepath.Join(root, "agents", "results")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

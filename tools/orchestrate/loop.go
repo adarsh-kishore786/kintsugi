@@ -3,11 +3,13 @@ package orchestrate
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // LoopOptions configures one orchestrate loop invocation.
@@ -49,8 +51,9 @@ type LoopResult struct {
 }
 
 // Loop runs generations deterministically: suite -> failure clusters ->
-// candidate patches (proposals/patches/*.diff) -> select best -> merge ->
-// consume attack proposals -> admit -> next generation.
+// heal candidates (proposals/patches/*.diff, scored with bounded
+// concurrency) -> select best -> merge -> consume attack proposals ->
+// admit -> next generation.
 func Loop(opts LoopOptions) (LoopResult, error) {
 	if opts.Root == "" {
 		opts.Root = "."
@@ -93,14 +96,9 @@ func Loop(opts LoopOptions) (LoopResult, error) {
 		out.Clusters = clusterFailures(failures)
 		out.PassedAfter = out.PassedBefore
 
-		if len(failures) == 0 {
-			out.StopReason = "suite passed"
-			res.Generations = append(res.Generations, out)
-			_ = appendGenerationRecord(opts.Root, out)
-			break
-		}
-
-		// Dispatch heal candidates from the deterministic candidate queue.
+		// Dispatch heal candidates from the deterministic candidate queue,
+		// scored concurrently with a bounded worker pool. Results are
+		// collected by input index so the outcome is deterministic.
 		candidates, err := candidateDiffFiles(opts.Root)
 		if err != nil {
 			return LoopResult{}, err
@@ -109,15 +107,34 @@ func Loop(opts LoopOptions) (LoopResult, error) {
 			path   string
 			result PatchResult
 		}
-		var scored []scoredCandidate
-		for _, path := range candidates {
-			pr, err := EvaluatePatch(PatchOptions{Root: opts.Root, DiffPath: path, Suite: "train"})
+		scored := make([]scoredCandidate, len(candidates))
+		errs := make([]error, len(candidates))
+		workers := opts.HealConcurrency
+		if workers > len(candidates) {
+			workers = len(candidates)
+		}
+		if workers > 0 {
+			sem := make(chan struct{}, workers)
+			var wg sync.WaitGroup
+			for i, path := range candidates {
+				wg.Add(1)
+				go func(i int, path string) {
+					defer wg.Done()
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					pr, err := EvaluatePatch(PatchOptions{Root: opts.Root, DiffPath: path, Suite: "train"})
+					scored[i] = scoredCandidate{path: path, result: pr}
+					errs[i] = err
+				}(i, path)
+			}
+			wg.Wait()
+		}
+		for _, err := range errs {
 			if err != nil {
 				return LoopResult{}, err
 			}
-			scored = append(scored, scoredCandidate{path: path, result: pr})
-			out.PatchesScored++
 		}
+		out.PatchesScored = len(scored)
 
 		var best *scoredCandidate
 		for i := range scored {
@@ -131,9 +148,9 @@ func Loop(opts LoopOptions) (LoopResult, error) {
 				best = c
 			}
 		}
-		if best == nil {
+		if best == nil && len(failures) > 0 {
 			out.StopReason = "no acceptable patch"
-		} else {
+		} else if best != nil {
 			p, err := parsePatchFile(best.path)
 			if err != nil {
 				return LoopResult{}, err
@@ -148,22 +165,23 @@ func Loop(opts LoopOptions) (LoopResult, error) {
 		}
 
 		// Consume attack proposals according to the admission mode.
-		admitted, err := consumeProposals(opts.Root, opts.Admission, gen)
+		admitted, err := consumeProposals(opts.Root, opts.Admission, gen, opts.AttackRate)
 		if err != nil {
 			return LoopResult{}, err
 		}
 		out.Admitted = admitted
 
-		if best == nil {
-			res.Generations = append(res.Generations, out)
-			_ = appendGenerationRecord(opts.Root, out)
-			break
+		if len(failures) == 0 && len(admitted) == 0 && out.StopReason == "" {
+			out.StopReason = "suite passed"
 		}
-		if gen == maxGen {
+		if gen == maxGen && out.StopReason == "" {
 			out.StopReason = "budget exhausted"
 		}
 		res.Generations = append(res.Generations, out)
 		_ = appendGenerationRecord(opts.Root, out)
+		if out.StopReason != "" {
+			break
+		}
 	}
 	return res, nil
 }
@@ -253,7 +271,7 @@ func candidateDiffFiles(root string) ([]string, error) {
 	return out, nil
 }
 
-func consumeProposals(root, admission string, generation int) ([]string, error) {
+func consumeProposals(root, admission string, generation int, attackRate float64) ([]string, error) {
 	if admission == "frozen" {
 		return nil, nil
 	}
@@ -265,7 +283,26 @@ func consumeProposals(root, admission string, generation int) ([]string, error) 
 	if err != nil || len(paths) == 0 {
 		return nil, err
 	}
-	ar, err := Admit(AdmitOptions{Root: root, Proposals: dir, Generation: generation})
+	if attackRate > 0 && len(paths) > 1 {
+		limit := len(paths)
+		if attackRate <= 1 {
+			limit = int(math.Ceil(attackRate * float64(len(paths))))
+		} else {
+			limit = int(attackRate)
+		}
+		if limit < 1 {
+			limit = 1
+		}
+		if limit < len(paths) {
+			paths = paths[:limit]
+		}
+	}
+	ar, err := Admit(AdmitOptions{
+		Root:       root,
+		Proposals:  dir,
+		Generation: generation,
+		Files:      paths,
+	})
 	if err != nil {
 		return nil, err
 	}

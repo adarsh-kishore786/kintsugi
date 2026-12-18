@@ -42,7 +42,8 @@ type FeedbackOptions struct {
 
 // Feedback returns one record per admitted schedule of the generation,
 // in manifest order, optionally filtered to one schedule id.
-// It is read-only: schedules are re-run in memory, nothing is written.
+// It is read-only: stored runs are read when present and schedules are
+// re-run in memory only when no matching trace artifact exists.
 func Feedback(opts FeedbackOptions) ([]FeedbackRecord, error) {
 	if opts.Generation <= 0 {
 		return nil, fmt.Errorf("generation must be > 0")
@@ -75,12 +76,10 @@ func Feedback(opts FeedbackOptions) ([]FeedbackRecord, error) {
 		if err != nil {
 			return nil, err
 		}
-		start := time.Now()
-		run, err := verify.Run(sched)
+		run, wallTime, wallMs, err := runForFeedback(opts.Root, sched)
 		if err != nil {
 			return nil, err
 		}
-		elapsed := time.Since(start)
 
 		atoms := atomsForRun(sched, run)
 		atoms = sortedUnique(atoms)
@@ -105,8 +104,8 @@ func Feedback(opts FeedbackOptions) ([]FeedbackRecord, error) {
 			Op:         run.Verdict.Op,
 			TraceLine:  run.Verdict.TraceLine,
 			Detail:     run.Verdict.Detail,
-			WallTime:   start.UTC().Format(time.RFC3339),
-			WallMs:     elapsed.Milliseconds(),
+			WallTime:   wallTime,
+			WallMs:     wallMs,
 			Atoms:      atoms,
 			NewAtoms:   newAtoms,
 			AtomCount:  len(atoms),
@@ -114,6 +113,29 @@ func Feedback(opts FeedbackOptions) ([]FeedbackRecord, error) {
 		records = append(records, rec)
 	}
 	return records, nil
+}
+
+// runForFeedback prefers the stored runs/<schedule>/<store-hash> artifact
+// and falls back to an in-memory rerun without writing anything. A corrupt
+// stored artifact is an error, never a silent rerun.
+func runForFeedback(root string, s sim.Schedule) (verify.RunResult, string, int64, error) {
+	rec, ok, err := LoadRun(root, s)
+	if err != nil {
+		return verify.RunResult{}, "", 0, err
+	}
+	if ok {
+		return verify.RunResult{
+			Trace:     rec.Trace,
+			Verdict:   rec.Verdict,
+			Truncated: rec.Truncated,
+		}, rec.WallTime, rec.WallMs, nil
+	}
+	start := time.Now()
+	run, err := verify.Run(s)
+	if err != nil {
+		return verify.RunResult{}, "", 0, err
+	}
+	return run, start.UTC().Format(time.RFC3339), time.Since(start).Milliseconds(), nil
 }
 
 func matchesScheduleID(arg, hash string) bool {
@@ -134,13 +156,13 @@ func loadTrainSchedule(root, hash string) (sim.Schedule, error) {
 }
 
 // priorFeedbackAtoms computes the full atom set for one earlier-generation
-// schedule by re-running it in memory.
+// schedule, preferring its stored run artifact.
 func priorFeedbackAtoms(root, hash string) []string {
 	s, err := loadTrainSchedule(root, hash)
 	if err != nil {
 		return nil
 	}
-	run, err := verify.Run(s)
+	run, _, _, err := runForFeedback(root, s)
 	if err != nil {
 		return nil
 	}
@@ -184,22 +206,6 @@ func scheduleOnlyAtoms(s sim.Schedule) []string {
 		}
 	}
 	return sortedUnique(atoms)
-}
-
-// scheduleTraceAtoms combines schedule atoms with trace effect/physics
-// coverage and the failure prefix shape.
-func scheduleTraceAtoms(s sim.Schedule, trace verify.Trace) []string {
-	atoms := scheduleOnlyAtoms(s)
-	for _, e := range trace {
-		if e.Kind == "" {
-			continue
-		}
-		atoms = append(atoms, "trace:"+e.Kind)
-	}
-	if len(trace) > 0 {
-		atoms = append(atoms, "prefix-shape:"+prefixShape(trace, len(trace)))
-	}
-	return atoms
 }
 
 // prefixShape summarizes the normalized kind sequence of the trace prefix

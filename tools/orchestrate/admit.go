@@ -17,6 +17,11 @@ type AdmitOptions struct {
 	Root       string
 	Proposals  string
 	Generation int
+
+	// Files optionally restricts the batch to an explicit proposal list.
+	// It is used by the loop's deterministic rate control; the CLI leaves
+	// it nil and reads the whole --proposals directory.
+	Files []string
 }
 
 // AdmitRecord is the admission decision for one proposal.
@@ -48,9 +53,16 @@ func Admit(opts AdmitOptions) (AdmitResult, error) {
 	heldoutDir := filepath.Join(opts.Root, "suites", "heldout")
 	manifestPath := ManifestPath(opts.Root)
 
-	paths, err := scheduleFiles(opts.Proposals)
-	if err != nil {
-		return AdmitResult{}, err
+	var paths []string
+	var err error
+	if len(opts.Files) > 0 {
+		paths = append([]string(nil), opts.Files...)
+		sort.Strings(paths)
+	} else {
+		paths, err = scheduleFiles(opts.Proposals)
+		if err != nil {
+			return AdmitResult{}, err
+		}
 	}
 	if len(paths) == 0 {
 		return AdmitResult{}, fmt.Errorf("no proposal files in %s", opts.Proposals)
