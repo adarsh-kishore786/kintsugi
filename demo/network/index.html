@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kintsugi Network — 3-Node ATC</title>
+  <link rel="stylesheet" href="../shared/viz.css" />
+  <style>
+    .stage { background: radial-gradient(90% 90% at 50% 50%, #0d1b26 0%, #060b12 72%); }
+    .stage svg { width: 100%; height: 100%; display: block; min-height: 560px; }
+    .radar-ring { fill: none; stroke: #1d3d52; stroke-width: 1; opacity: .7; }
+    .radar-sweep { transform-origin: 480px 330px; animation: sweep 9s linear infinite; }
+    @keyframes sweep { to { transform: rotate(360deg); } }
+    .link-line { stroke: #2b5d78; stroke-width: 3; stroke-dasharray: 7 8; transition: stroke .3s; }
+    .link-line.cut { stroke: #ff6b6b; stroke-dasharray: 2 10; filter: drop-shadow(0 0 6px rgba(255,107,107,.8)); }
+    .link-label { fill: #5b8ba6; font-size: 9px; font-family: ui-monospace, Menlo, monospace; }
+    .node-disc { fill: #0f2436; stroke: #5cc8ff; stroke-width: 3; transition: fill .3s, stroke .3s, filter .3s; }
+    .node-disc.crashed { fill: #2a1418; stroke: #ff6b6b; filter: drop-shadow(0 0 14px rgba(255,107,107,.8)); }
+    .node-title { fill: #dcefff; font-size: 12px; font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
+    .node-state { fill: #7fb3d8; font-size: 9px; font-family: ui-monospace, Menlo, monospace; }
+    .node-state.crashed { fill: #ff9f9f; }
+    .token { transition: transform .5s ease; }
+    .token .dot { fill: #5cc8ff; filter: drop-shadow(0 0 5px rgba(92,200,255,.8)); }
+    .token.confirm .dot { fill: #b58cff; }
+    .token.ack .dot { fill: #5fe3a1; }
+    .token.drop .dot { fill: #ff6b6b; }
+    .token text { fill: #9fd8ff; font-size: 8px; font-family: ui-monospace, Menlo, monospace; }
+    .pulse { fill: none; stroke: #f2c14e; stroke-width: 3; opacity: 0; }
+    .pulse.on { animation: pulseRing .8s ease-out; }
+    @keyframes pulseRing { 0% { opacity: .9; r: 30; } 100% { opacity: 0; r: 76; } }
+    .beam { stroke: #f2c14e; stroke-width: 2; opacity: 0; }
+    .beam.on { opacity: 1; animation: blink .6s ease-out; }
+    @keyframes blink { 0% { opacity: 1; } 100% { opacity: 0; } }
+  </style>
+</head>
+<body>
+<div class="viz-shell">
+  <div class="topbar">
+    <h1><span class="dot"></span>3-Node Network ATC <span class="sub">messages in flight · crashed nodes · severed links · drops and delayed deliveries</span></h1>
+    <a class="navlink" href="/viz-index.html">← gallery</a>
+  </div>
+  <div class="layout">
+    <div class="stage">
+      <svg viewBox="0 0 960 620" id="radar">
+        <defs>
+          <radialGradient id="sweepGrad">
+            <stop offset="0" stop-color="#5cc8ff" stop-opacity="0"/>
+            <stop offset="1" stop-color="#5cc8ff" stop-opacity=".16"/>
+          </radialGradient>
+        </defs>
+        <g class="radar-ring">
+          <circle cx="480" cy="330" r="80"/><circle cx="480" cy="330" r="150"/>
+          <circle cx="480" cy="330" r="220"/><circle cx="480" cy="330" r="290"/>
+        </g>
+        <g class="radar-sweep"><path d="M480 330 L480 40 A290 290 0 0 1 700 110 Z" fill="url(#sweepGrad)"/></g>
+        <line x1="480" y1="40" x2="480" y2="620" class="radar-ring"/>
+        <line x1="190" y1="330" x2="770" y2="330" class="radar-ring"/>
+
+        <text x="30" y="38" class="mono" fill="#6f9bb5" font-size="11">KINTSUGI / NETWORK ATC — CLUSTER = 3 NODES · TOKENS = IN-FLIGHT MESSAGES</text>
+        <text x="30" y="56" class="mono" fill="#f2c14e" font-size="11" id="atcMeta">TRACE: seed 108 (failing)</text>
+
+        <!-- links -->
+        <line id="link01" class="link-line" x1="220" y1="430" x2="480" y2="180"/>
+        <line id="link12" class="link-line" x1="480" y1="180" x2="740" y2="430"/>
+        <line id="link02" class="link-line" x1="220" y1="430" x2="740" y2="430"/>
+        <text class="link-label" x="310" y="292">link 0–1</text>
+        <text class="link-label" x="640" y="292">link 1–2</text>
+        <text class="link-label" x="480" y="452" text-anchor="middle">link 0–2</text>
+
+        <!-- nodes -->
+        <g id="n0" transform="translate(220 430)">
+          <circle class="pulse" id="pulse0" r="30"/>
+          <circle class="node-disc" r="46"/>
+          <text class="node-title" x="0" y="-4" text-anchor="middle">NODE 0</text>
+          <text class="node-state" id="state0" x="0" y="14" text-anchor="middle">up</text>
+        </g>
+        <g id="n1" transform="translate(480 180)">
+          <circle class="pulse" id="pulse1" r="30"/>
+          <circle class="node-disc" r="46"/>
+          <text class="node-title" x="0" y="-4" text-anchor="middle">NODE 1</text>
+          <text class="node-state" id="state1" x="0" y="14" text-anchor="middle">up</text>
+        </g>
+        <g id="n2" transform="translate(740 430)">
+          <circle class="pulse" id="pulse2" r="30"/>
+          <circle class="node-disc" r="46"/>
+          <text class="node-title" x="0" y="-4" text-anchor="middle">NODE 2</text>
+          <text class="node-state" id="state2" x="0" y="14" text-anchor="middle">up</text>
+        </g>
+
+        <g id="tokens"></g>
+        <g id="beams"></g>
+
+        <!-- event callout -->
+        <g transform="translate(480 560)">
+          <rect x="-330" y="-22" width="660" height="44" rx="12" fill="rgba(8,11,18,.82)" stroke="#253149"/>
+          <text id="callout" x="0" y="4" text-anchor="middle" class="mono" fill="#cfe0f5" font-size="11">step through the trace to watch messages, crashes and drops</text>
+        </g>
+      </svg>
+      <div class="controls">
+        <button class="btn primary" id="playBtn">▶ Play</button>
+        <button class="btn" id="prevBtn">◀</button>
+        <button class="btn" id="nextBtn">▶</button>
+        <input type="range" id="scrub" min="1" max="17" value="1" />
+        <button class="btn active" id="btnFail">seed 108</button>
+        <button class="btn" id="btnPass">seed 42</button>
+        <span class="phase-label" id="lineLabel">line 1 / 17</span>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="panel">
+        <h2>Current event</h2>
+        <div id="eventDetail" style="font-size:.82rem"></div>
+      </div>
+      <div class="panel">
+        <h2>Verdict</h2>
+        <div id="verdict"></div>
+      </div>
+      <div class="panel">
+        <h2>Event log</h2>
+        <div class="event-log" id="log"></div>
+      </div>
+      <div class="panel">
+        <h2>Legend</h2>
+        <div class="row"><span class="badge blue">send</span><span class="muted">message in flight</span></div>
+        <div class="row"><span class="badge purple">confirm</span><span class="muted">receipt confirmation</span></div>
+        <div class="row"><span class="badge green">ack</span><span class="muted">client promise</span></div>
+        <div class="row"><span class="badge red">drop / crash</span><span class="muted">physics loss</span></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="../shared/demo-data.js"></script>
+<script>
+(async function () {
+  const D = await window.loadLive();
+  const $ = id => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+  const POS = { 0: [220, 430], 1: [480, 180], 2: [740, 430] };
+  let traceKey = "failing";
+  let idx = 0;
+  let timer = null;
+
+  function current() { return D.traces[traceKey]; }
+  function linkId(a, b) {
+    const k = [a, b].sort().join("");
+    return { "01": "link01", "12": "link12", "02": "link02" }[k];
+  }
+  function describe(ev) {
+    const parts = [ev.kind];
+    if (ev.from !== undefined) parts.push(`${ev.from}→${ev.to}`);
+    if (ev.node !== undefined) parts.push(`node ${ev.node}`);
+    if (ev.op !== undefined) parts.push(`op ${ev.op}`);
+    if (ev.value !== undefined) parts.push(`value "${ev.value}" found=${ev.found}`);
+    if (ev.msg) parts.push(`${ev.msg.type} op${ev.msg.op} ${ev.msg.key}=${ev.msg.value}`);
+    return parts.join(" · ");
+  }
+
+  function rebuild(i) {
+    const tr = current();
+    const events = tr.events;
+    const crashed = new Set();
+    const cut = new Set();
+    const active = [];
+    const tokensG = $("tokens");
+    tokensG.innerHTML = "";
+    const beamsG = $("beams");
+    beamsG.innerHTML = "";
+
+    // derive state from prefix 0..i
+    events.slice(0, i + 1).forEach((ev, n) => {
+      switch (ev.kind) {
+        case "send":
+          active.push({ from: ev.from, to: ev.to, at: ev.at, msg: ev.msg, line: n + 1 });
+          break;
+        case "deliver":
+        case "drop": {
+          const k = active.findIndex(m => m.from === ev.from && m.to === ev.to);
+          if (k >= 0) active.splice(k, 1);
+          if (ev.kind === "drop") {
+            const p = mid(ev.from, ev.to);
+            const t = document.createElementNS(NS, "g");
+            t.setAttribute("class", "token drop");
+            t.setAttribute("transform", `translate(${p[0]} ${p[1]})`);
+            t.innerHTML = `<circle class="dot" r="5"/><text x="8" y="3">drop</text>`;
+            tokensG.appendChild(t);
+          }
+          break;
+        }
+        case "crash": crashed.add(ev.node); break;
+        case "restart": crashed.delete(ev.node); break;
+        case "partition": cut.add(linkId(ev.a, ev.b)); break;
+        case "heal": cut.delete(linkId(ev.a, ev.b)); break;
+      }
+    });
+
+    for (let n = 0; n < 3; n++) {
+      const disc = $(`n${n}`).querySelector(".node-disc");
+      const st = $(`state${n}`);
+      const isDown = crashed.has(n);
+      disc.classList.toggle("crashed", isDown);
+      st.classList.toggle("crashed", isDown);
+      st.textContent = isDown ? "CRASHED" : "up";
+    }
+    ["link01", "link12", "link02"].forEach(id => $(id).classList.toggle("cut", cut.has(id)));
+
+    // active in-flight tokens, positioned along the link based on age
+    const evNow = events[i];
+    active.forEach(m => {
+      const frac = Math.max(0.15, Math.min(0.85, 0.35 + (evNow.at - m.at) * 0.12));
+      const p = lerp(POS[m.from], POS[m.to], frac);
+      const t = document.createElementNS(NS, "g");
+      const cls = m.msg && m.msg.type === "confirm" ? "confirm" : "token";
+      t.setAttribute("class", "token");
+      t.setAttribute("transform", `translate(${p[0]} ${p[1]})`);
+      t.innerHTML = `<circle class="dot" r="6"/><text x="9" y="3">${m.msg ? m.msg.type : "msg"} op${m.msg ? m.msg.op : ""}</text>`;
+      tokensG.appendChild(t);
+    });
+
+    // pulse current event's node / link
+    if (evNow.kind === "ack" || evNow.kind === "read" || evNow.kind === "accept" || evNow.kind === "reject") {
+      const node = evNow.node;
+      if (node !== undefined) pulse($(`pulse${node}`));
+    }
+    if (evNow.kind === "deliver" || evNow.kind === "confirm" || evNow.kind === "drop" || evNow.kind === "send") {
+      const p = mid(evNow.from, evNow.to);
+      const line = document.createElementNS(NS, "line");
+      line.setAttribute("class", "beam on");
+      line.setAttribute("x1", POS[evNow.from][0]); line.setAttribute("y1", POS[evNow.from][1]);
+      line.setAttribute("x2", POS[evNow.to][0]); line.setAttribute("y2", POS[evNow.to][1]);
+      beamsG.appendChild(line);
+    }
+  }
+
+  function pulse(el) {
+    if (!el) return;
+    el.classList.remove("on"); void el.getBoundingClientRect?.(); void el.getBoundingClientRect(); el.classList.add("on");
+  }
+  function mid(a, b) { return lerp(POS[a], POS[b], 0.5); }
+  function lerp(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+
+  function renderAll() {
+    const tr = current();
+    $("scrub").max = tr.events.length;
+    $("atcMeta").textContent = `TRACE: seed ${tr.schedule.seed} (${tr.verdict.pass ? "passing" : "failing"})`;
+    $("log").innerHTML = tr.events.map((ev, i) => `
+      <div data-i="${i}" class="${i === idx ? "active" : ""} ${tr.verdict.trace_line === i + 1 ? "violation" : ""}">
+        ${String(i + 1).padStart(2, "0")} t=${ev.at} ${describe(ev)}
+      </div>`).join("");
+    const v = tr.verdict;
+    $("verdict").innerHTML = v.pass
+      ? `<span class="badge green">PASS</span><p class="muted" style="font-size:.78rem;margin:.45rem 0 0">Crash lands after replication completed; read still returns "2".</p>`
+      : `<div class="row"><span class="badge red">FAIL</span><span class="mono red" style="font-size:.72rem">${v.invariant}</span></div>
+         <dl class="kv" style="margin-top:.4rem">
+           <dt>Op</dt><dd>${v.op}</dd><dt>Line</dt><dd class="red">${v.trace_line}</dd>
+         </dl><p class="muted" style="font-size:.78rem;margin:.45rem 0 0">${v.detail}</p>`;
+  }
+
+  function setIdx(i) {
+    const tr = current();
+    idx = Math.max(0, Math.min(tr.events.length - 1, i));
+    const ev = tr.events[idx];
+    $("scrub").value = idx + 1;
+    $("lineLabel").textContent = `line ${idx + 1} / ${tr.events.length}`;
+    $("callout").textContent = `line ${idx + 1} · t=${ev.at} · ${describe(ev)}${tr.verdict.trace_line === idx + 1 ? "  ⛔ VIOLATION" : ""}`;
+    $("eventDetail").innerHTML = `
+      <div class="row" style="padding-top:0"><strong>Line ${idx + 1} · t=${ev.at} · ${ev.kind}</strong>
+      <span class="badge ${["crash","restart","partition","heal","deliver","drop","delay"].includes(ev.kind) ? "red" : "blue"}">${["crash","restart","partition","heal","deliver","drop","delay"].includes(ev.kind) ? "physics" : "store"}</span></div>
+      <div class="mono" style="font-size:.7rem;color:#cfe0f5;word-break:break-word">${JSON.stringify(ev)}</div>`;
+    $("log").querySelectorAll("div").forEach(el => el.classList.toggle("active", Number(el.dataset.i) === idx));
+    const a = $("log").querySelector(".active"); if (a) a.scrollIntoView({ block: "nearest" });
+    rebuild(idx);
+  }
+
+  function stop() { if (timer) { clearInterval(timer); timer = null; } $("playBtn").textContent = "▶ Play"; }
+  function play() {
+    if (timer) { stop(); return; }
+    $("playBtn").textContent = "⏸ Pause";
+    const tr = current();
+    if (idx >= tr.events.length - 1) idx = -1;
+    timer = setInterval(() => {
+      if (idx >= current().events.length - 1) { stop(); return; }
+      setIdx(idx + 1);
+    }, 950);
+  }
+
+  $("playBtn").addEventListener("click", play);
+  $("prevBtn").addEventListener("click", () => { stop(); setIdx(idx - 1); });
+  $("nextBtn").addEventListener("click", () => { stop(); setIdx(idx + 1); });
+  $("scrub").addEventListener("input", e => { stop(); setIdx(Number(e.target.value) - 1); });
+  $("log").addEventListener("click", e => { const r = e.target.closest("[data-i]"); if (r) { stop(); setIdx(Number(r.dataset.i)); } });
+  $("btnFail").addEventListener("click", () => {
+    stop(); traceKey = "failing"; idx = 0;
+    $("btnFail").classList.add("active"); $("btnPass").classList.remove("active");
+    renderAll(); setIdx(0);
+  });
+  $("btnPass").addEventListener("click", () => {
+    stop(); traceKey = "passing"; idx = 0;
+    $("btnPass").classList.add("active"); $("btnFail").classList.remove("active");
+    renderAll(); setIdx(0);
+  });
+
+  renderAll(); setIdx(0);
+})();
+</script>
+</body>
+</html>

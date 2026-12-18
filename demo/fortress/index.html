@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kintsugi Fortress — Blueprint</title>
+  <link rel="stylesheet" href="../shared/viz.css" />
+  <style>
+    .stage { background: #07101c; }
+    .stage svg { width: 100%; height: 100%; display: block; min-height: 560px; }
+    .grid-line { stroke: #12304a; stroke-width: 1; }
+    .bp-text { fill: #7fb3d8; font-family: ui-monospace, Menlo, monospace; font-size: 10px; letter-spacing: .06em; }
+    .tower-node { transition: filter .35s; }
+    .tower-node.hit { filter: drop-shadow(0 0 16px rgba(255,107,107,.9)); }
+    .tower-node.fixed { filter: drop-shadow(0 0 14px rgba(242,193,78,.8)); }
+    .link { stroke: #2d5d80; stroke-width: 2; stroke-dasharray: 7 7; }
+    .link.cut { stroke: #ff6b6b; stroke-dasharray: 2 10; filter: drop-shadow(0 0 5px rgba(255,107,107,.8)); }
+    .ward-ring { transition: stroke .3s, fill .3s, filter .3s; cursor: pointer; }
+    .ward-ring.bad { stroke: #ff6b6b; fill: rgba(255,107,107,.16); filter: drop-shadow(0 0 10px rgba(255,107,107,.8)); }
+    .ward-ring.ok { stroke: #5fe3a1; fill: rgba(95,227,161,.12); filter: drop-shadow(0 0 8px rgba(95,227,161,.55)); }
+    .ward-ring.idle { stroke: #4d6b86; fill: rgba(77,107,134,.12); }
+    .ward-ring.sel { stroke-width: 3; }
+    .ward-label { fill: #b9d6ee; font-size: 9px; font-family: ui-monospace, Menlo, monospace; pointer-events: none; }
+    .beam { stroke-width: 2.5; stroke-linecap: round; opacity: 0; transition: opacity .25s; }
+    .beam.fault { stroke: #ff6b6b; filter: drop-shadow(0 0 6px rgba(255,107,107,.8)); }
+    .beam.gold { stroke: #f2c14e; filter: drop-shadow(0 0 6px rgba(242,193,78,.8)); }
+    .beam.on { opacity: 1; stroke-dasharray: 12; animation: dash 0.7s linear infinite; }
+    @keyframes dash { to { stroke-dashoffset: -24; } }
+    .seam { stroke: #f2c14e; stroke-width: 2; fill: none; stroke-dasharray: 300; stroke-dashoffset: 300; transition: stroke-dashoffset 1.3s ease; filter: drop-shadow(0 0 4px rgba(242,193,78,.8)); }
+    .seam.on { stroke-dashoffset: 0; }
+    .effect { font-size: 11px; fill: #f2c14e; opacity: 0; transition: opacity .3s; }
+    .effect.on { opacity: 1; }
+  </style>
+</head>
+<body>
+<div class="viz-shell">
+  <div class="topbar">
+    <h1><span class="dot"></span>Fortress Blueprint <span class="sub">3-node cluster · six named wards · gold seams are accepted patches</span></h1>
+    <a class="navlink" href="/viz-index.html">← gallery</a>
+  </div>
+  <div class="layout">
+    <div class="stage">
+      <svg viewBox="0 0 960 620" id="bp">
+        <defs>
+          <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+            <path d="M32 0 L0 0 0 32" class="grid-line" fill="none"/>
+          </pattern>
+          <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0 0 L8 4 L0 8 Z" fill="#7fb3d8"/>
+          </marker>
+        </defs>
+        <rect width="960" height="620" fill="#07101c"/>
+        <rect width="960" height="620" fill="url(#grid)" opacity=".55"/>
+
+        <text x="30" y="38" class="bp-text">KINTSUGI / FORTRESS-01 — CLUSTER TOPOLOGY &amp; INVARIANT WARDS</text>
+        <text x="30" y="56" class="bp-text" id="bpGen">GENERATION: MAIN (STUB FLOOR)</text>
+
+        <!-- cluster links -->
+        <line id="link01" class="link" x1="270" y1="340" x2="480" y2="235"/>
+        <line id="link12" class="link" x1="480" y1="235" x2="690" y2="340"/>
+        <line id="link02" class="link" x1="270" y1="340" x2="690" y2="340"/>
+
+        <!-- 3 towers -->
+        <g id="t0" class="tower-node" transform="translate(270 340)">
+          <polygon points="0,-78 68,-40 68,40 0,78 -68,40 -68,-40" fill="#0d2135" stroke="#4f8fbd" stroke-width="2"/>
+          <rect x="-26" y="-34" width="52" height="68" rx="4" fill="#12314b" stroke="#5fa8d8" stroke-width="1.5"/>
+          <text x="0" y="-46" text-anchor="middle" class="bp-text" style="font-size:12px;fill:#d7e9f7">NODE 0</text>
+          <text x="0" y="2" text-anchor="middle" class="bp-text" id="t0state">up</text>
+        </g>
+        <g id="t1" class="tower-node" transform="translate(480 235)">
+          <polygon points="0,-84 74,-42 74,42 0,84 -74,42 -74,-42" fill="#0d2135" stroke="#4f8fbd" stroke-width="2"/>
+          <rect x="-28" y="-38" width="56" height="76" rx="4" fill="#12314b" stroke="#5fa8d8" stroke-width="1.5"/>
+          <text x="0" y="-50" text-anchor="middle" class="bp-text" style="font-size:12px;fill:#d7e9f7">NODE 1</text>
+          <text x="0" y="2" text-anchor="middle" class="bp-text" id="t1state">up</text>
+        </g>
+        <g id="t2" class="tower-node" transform="translate(690 340)">
+          <polygon points="0,-78 68,-40 68,40 0,78 -68,40 -68,-40" fill="#0d2135" stroke="#4f8fbd" stroke-width="2"/>
+          <rect x="-26" y="-34" width="52" height="68" rx="4" fill="#12314b" stroke="#5fa8d8" stroke-width="1.5"/>
+          <text x="0" y="-46" text-anchor="middle" class="bp-text" style="font-size:12px;fill:#d7e9f7">NODE 2</text>
+          <text x="0" y="2" text-anchor="middle" class="bp-text" id="t2state">up</text>
+        </g>
+
+        <!-- gold seams over links/towers -->
+        <g id="seams">
+          <path class="seam s0" d="M270 340 L480 235"/>
+          <path class="seam s1" d="M480 235 L690 340"/>
+          <path class="seam s2" d="M270 340 L690 340"/>
+          <path class="seam s3" d="M230 300 L270 340 L250 390"/>
+        </g>
+
+        <!-- fault beams -->
+        <g id="faultBeams">
+          <line class="beam fault f0" x1="120" y1="140" x2="270" y2="300"/>
+          <line class="beam fault f1" x1="840" y1="180" x2="690" y2="300"/>
+          <line class="beam fault f2" x1="480" y1="70" x2="480" y2="160"/>
+        </g>
+        <g id="goldBeams">
+          <line class="beam gold g0" x1="480" y1="420" x2="270" y2="340"/>
+          <line class="beam gold g1" x1="480" y1="420" x2="480" y2="235"/>
+          <line class="beam gold g2" x1="480" y1="420" x2="690" y2="340"/>
+        </g>
+        <g transform="translate(480 430)">
+          <circle r="34" fill="#0d2135" stroke="#b58cff" stroke-width="2"/>
+          <text x="0" y="4" text-anchor="middle" class="bp-text" style="fill:#d9c7ff">HEAL</text>
+        </g>
+
+        <!-- six wards around the cluster -->
+        <g id="wardNodes"></g>
+
+        <!-- store effect sparks -->
+        <g id="effects">
+          <text class="effect e0" x="300" y="318">seal: ack</text>
+          <text class="effect e1" x="510" y="215">stone: durable-write</text>
+          <text class="effect e2" x="700" y="318">rebuild: recover</text>
+        </g>
+
+        <text x="30" y="590" class="bp-text">BLUEPRINT KEY: cyan = link · green = ward holds · red = ward broken · gold = accepted patch seam</text>
+      </svg>
+      <div class="controls">
+        <button class="btn primary" id="playBtn">▶ Run attack + repair</button>
+        <button class="btn" id="resetBtn">↺ Reset</button>
+        <button class="btn active" id="genMain">main (stub)</button>
+        <button class="btn" id="gen1">gen-001</button>
+        <button class="btn" id="gen2">gen-002</button>
+        <span class="phase-label" id="phase">select a generation</span>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="panel">
+        <h2>Selected ward</h2>
+        <div id="wardDetail" style="font-size:.85rem">
+          <div class="row"><strong class="gold">liveness-floor</strong><span class="badge red">failing</span></div>
+          <p class="muted" style="margin:.4rem 0 0">In fault-free windows every put must ack and every get must return the last acked value.</p>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Wards — <span id="genLabel">main</span></h2>
+        <div class="inv-list" id="invList"></div>
+      </div>
+
+      <div class="panel">
+        <h2>Blueprint readout</h2>
+        <dl class="kv">
+          <dt>Suite</dt><dd id="kSuite">0 / 6</dd>
+          <dt>Attack waves</dt><dd id="kAttacks">0</dd>
+          <dt>Patch attempts</dt><dd id="kAttempts">0</dd>
+          <dt>Tool calls</dt><dd id="kTools">0</dd>
+          <dt>Diff hash</dt><dd id="kDiff" class="mono">—</dd>
+          <dt>Commit</dt><dd id="kCommit" class="mono">—</dd>
+        </dl>
+      </div>
+
+      <div class="panel">
+        <h2>Trace effect legend</h2>
+        <div class="row"><span class="badge blue">store</span><span class="muted">accept · send · confirm · ack · read</span></div>
+        <div class="row"><span class="badge gold">durable</span><span class="muted">durable-write · recover · ballot</span></div>
+        <div class="row"><span class="badge red">physics</span><span class="muted">crash · partition · drop · delay</span></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="../shared/demo-data.js"></script>
+<script>
+(async function () {
+  const D = await window.loadLive();
+  const inv = D.invariants;
+  const $ = id => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+
+  const wardPositions = [
+    [90, 200], [90, 420], [830, 220], [830, 440], [180, 520], [780, 530]
+  ];
+  const wardNodes = $("wardNodes");
+  const wardEls = [];
+  inv.forEach((w, i) => {
+    const [x, y] = wardPositions[i];
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("transform", `translate(${x} ${y})`);
+    g.setAttribute("data-i", i);
+    const ring = document.createElementNS(NS, "circle");
+    ring.setAttribute("r", "30");
+    ring.setAttribute("class", "ward-ring idle");
+    ring.setAttribute("stroke-width", "2");
+    const icon = document.createElementNS(NS, "text");
+    icon.setAttribute("text-anchor", "middle"); icon.setAttribute("y", "5");
+    icon.setAttribute("font-size", "18"); icon.textContent = w.icon;
+    icon.style.pointerEvents = "none";
+    const label = document.createElementNS(NS, "text");
+    label.setAttribute("text-anchor", "middle"); label.setAttribute("y", "48");
+    label.setAttribute("class", "ward-label");
+    label.textContent = w.short.length > 18 ? w.short.slice(0, 17) + "…" : w.short;
+    g.appendChild(ring); g.appendChild(icon); g.appendChild(label);
+    g.addEventListener("click", () => selectWard(i));
+    wardNodes.appendChild(g);
+    wardEls.push({ g, ring, label });
+  });
+
+  let selected = 5;
+  let currentGen = 0; // 0 main, 1 gen-001, 2 gen-002
+  let currentStatuses = [];
+
+  function statusesFor(gen, phase) {
+    if (phase === "attack") {
+      if (gen === 0) return inv.map((_, i) => i === 5 ? "bad" : "ok");
+      if (gen === 1) return inv.map((w, i) => w.slug === "liveness-floor" ? "bad" : "ok");
+      return inv.map(w => (w.slug === "no-lost-acknowledged-write" || w.slug === "liveness-floor") ? "bad" : "ok");
+    }
+    if (gen === 0) return inv.map((_, i) => i === 5 ? "bad" : "ok");
+    return inv.map(() => "ok");
+  }
+
+  function renderWards(statuses) {
+    currentStatuses = statuses;
+    $("invList").innerHTML = inv.map((w, i) => `
+      <div class="inv-item ${statuses[i] === "ok" ? "ok" : statuses[i] === "bad" ? "bad" : ""} ${selected === i ? "selected" : ""}" data-i="${i}">
+        <span class="ward"></span>
+        <span class="name">${w.icon} ${w.short}</span>
+        <span class="badge ${statuses[i] === "ok" ? "green" : statuses[i] === "bad" ? "red" : ""}">${statuses[i]}</span>
+      </div>`).join("");
+    wardEls.forEach((el, i) => {
+      el.ring.classList.remove("ok", "bad", "idle", "sel");
+      el.ring.classList.add(statuses[i]);
+      if (i === selected) el.ring.classList.add("sel");
+    });
+  }
+
+  function renderDetail() {
+    const w = inv[selected];
+    const st = currentStatuses[selected] || "idle";
+    $("wardDetail").innerHTML = `
+      <div class="row"><strong class="gold">${w.icon} ${w.slug}</strong><span class="badge ${st === "ok" ? "green" : st === "bad" ? "red" : ""}">${st}</span></div>
+      <p class="muted" style="margin:.45rem 0 0">${w.desc}</p>`;
+  }
+
+  function selectWard(i) {
+    selected = i;
+    renderWards(currentStatuses);
+    renderDetail();
+  }
+  $("invList").addEventListener("click", e => {
+    const item = e.target.closest(".inv-item");
+    if (item) selectWard(Number(item.dataset.i));
+  });
+
+  function setGen(gen, phase) {
+    currentGen = gen;
+    const c = gen > 0 ? D.cycles[gen - 1] : null;
+    $("genLabel").textContent = gen === 0 ? "main (stub)" : `gen-00${gen}`;
+    $("bpGen").textContent = gen === 0
+      ? "GENERATION: MAIN (STUB FLOOR) — no protocol"
+      : `GENERATION: GEN-00${gen} — ${c.branch} · ${c.passedAfter}/${c.total}`;
+    const statuses = statusesFor(gen, phase);
+    renderWards(statuses);
+    renderDetail();
+
+    $("kSuite").textContent = gen === 0 ? "0 / 6" : `${c.passedAfter} / ${c.total}`;
+    $("kAttacks").textContent = c ? c.attackAdmitted : 0;
+    $("kAttempts").textContent = c ? c.patchAttempts : 0;
+    $("kTools").textContent = c ? c.toolCalls : 0;
+    $("kDiff").textContent = c ? c.diffHash : "—";
+    $("kCommit").textContent = c ? c.commit : "—";
+
+    document.querySelectorAll(".btn[id^=gen]").forEach(b => b.classList.remove("active"));
+    $({ 0: "genMain", 1: "gen1", 2: "gen2" }[gen]).classList.add("active");
+
+    document.querySelectorAll(".beam").forEach(b => b.classList.remove("on"));
+    document.querySelectorAll(".seam").forEach(s => s.classList.toggle("on", gen >= 1));
+    if (gen === 2) document.querySelectorAll(".seam").forEach(s => s.classList.add("on"));
+    document.querySelectorAll(".tower-node").forEach(t => t.classList.remove("hit", "fixed"));
+    document.querySelectorAll(".link").forEach(l => l.classList.remove("cut"));
+    document.querySelectorAll(".effect").forEach(e => e.classList.remove("on"));
+    ["t0state", "t1state", "t2state"].forEach(id => $(id).textContent = "up");
+  }
+
+  const timers = [];
+  function clearTimers() { timers.forEach(clearTimeout); timers.length = 0; }
+  function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+
+  function runAttackRepair(gen) {
+    clearTimers();
+    setGen(gen, "base");
+    const c = D.cycles[gen - 1];
+    $("phase").textContent = "attack schedules incoming";
+    later(() => {
+      document.querySelectorAll(".beam.fault").forEach(b => b.classList.add("on"));
+      const statuses = statusesFor(gen, "attack");
+      renderWards(statuses);
+      renderDetail();
+      document.querySelectorAll(".tower-node").forEach(t => t.classList.add("hit"));
+      $("t0state").textContent = "crash";
+      $("link01").classList.add("cut");
+      $("phase").textContent = "faults hit: crash · partition · delay";
+      $("kSuite").textContent = `${c.passedBefore} / ${c.total}`;
+    }, 500);
+
+    later(() => {
+      document.querySelectorAll(".beam.fault").forEach(b => b.classList.remove("on"));
+      document.querySelectorAll(".beam.gold").forEach(b => b.classList.add("on"));
+      document.querySelectorAll(".tower-node").forEach(t => { t.classList.remove("hit"); t.classList.add("fixed"); });
+      $("t0state").textContent = "up";
+      $("link01").classList.remove("cut");
+      document.querySelectorAll(".effect").forEach(e => e.classList.add("on"));
+      $("phase").textContent = "heal agent pours gold seams — cascade accepted";
+      renderWards(inv.map(() => "ok"));
+      renderDetail();
+    }, 1900);
+
+    later(() => {
+      document.querySelectorAll(".beam.gold").forEach(b => b.classList.remove("on"));
+      document.querySelectorAll(".seam").forEach(s => s.classList.add("on"));
+      document.querySelectorAll(".tower-node").forEach(t => t.classList.remove("fixed"));
+      document.querySelectorAll(".effect").forEach(e => e.classList.remove("on"));
+      $("phase").textContent = `upgraded: ${c.branch} · ${c.passedAfter}/${c.total} pass`;
+      $("kSuite").textContent = `${c.passedAfter} / ${c.total}`;
+    }, 3500);
+  }
+
+  $("playBtn").addEventListener("click", () => {
+    const gen = currentGen === 0 ? 1 : currentGen;
+    runAttackRepair(gen);
+  });
+  $("resetBtn").addEventListener("click", () => { clearTimers(); setGen(0, "base"); $("phase").textContent = "stub floor restored"; });
+  $("genMain").addEventListener("click", () => { clearTimers(); setGen(0, "base"); $("phase").textContent = "main = stub floor (0/6, liveness failing)"; });
+  $("gen1").addEventListener("click", () => { clearTimers(); setGen(1, "base"); $("phase").textContent = "gen-001 = first repair (6/6)"; });
+  $("gen2").addEventListener("click", () => { clearTimers(); setGen(2, "base"); $("phase").textContent = "gen-002 = second repair (9/9)"; });
+
+  setGen(0, "base");
+})();
+</script>
+</body>
+</html>

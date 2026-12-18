@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kintsugi War-Room — Campaign Map</title>
+  <link rel="stylesheet" href="../shared/viz.css" />
+  <style>
+    .stage { background: radial-gradient(120% 100% at 20% 0%, #121a2b 0%, #080b12 70%); }
+    .stage svg { width: 100%; height: 100%; display: block; min-height: 560px; }
+    .route { fill: none; stroke: #2a3b58; stroke-width: 4; stroke-dasharray: 8 10; stroke-linecap: round; }
+    .level { cursor: pointer; }
+    .level .disc { stroke-width: 2.5; transition: stroke .25s, fill .25s, filter .25s; }
+    .level .disc.pass { fill: rgba(95,227,161,.16); stroke: #5fe3a1; }
+    .level .disc.fail { fill: rgba(255,107,107,.16); stroke: #ff6b6b; }
+    .level .disc.locked { fill: rgba(135,148,171,.08); stroke: #4a5877; stroke-dasharray: 4 4; }
+    .level .disc.sel { stroke-width: 4; filter: drop-shadow(0 0 12px rgba(242,193,78,.7)); }
+    .level:hover .disc { filter: drop-shadow(0 0 10px rgba(242,193,78,.6)); }
+    .level .name { fill: #e9eef8; font-size: 11px; font-family: ui-monospace, Menlo, monospace; font-weight: 600; }
+    .level .sub { fill: #8794ab; font-size: 9px; font-family: ui-monospace, Menlo, monospace; }
+    .level .icon { font-size: 17px; }
+    .zone { fill: #0a0f19; stroke: #1d2a40; }
+    .zone-text { fill: #5e708c; font-size: 9px; font-family: ui-monospace, Menlo, monospace; letter-spacing: .1em; }
+    .wave { fill: none; stroke: #ff6b6b; stroke-width: 2; opacity: .55; stroke-dasharray: 4 6; }
+    .gate-row { display: flex; flex-direction: column; gap: .15rem; }
+    .battle-log { max-height: 170px; overflow: auto; display: flex; flex-direction: column; gap: .35rem; font-size: .75rem; }
+    .battle-log div { border-left: 2px solid var(--line); padding-left: .5rem; color: var(--muted); }
+    .battle-log b { color: var(--text); }
+  </style>
+</head>
+<body>
+<div class="viz-shell">
+  <div class="topbar">
+    <h1><span class="dot"></span>War-Room Campaign Map <span class="sub">nine schedule levels · attack modes M1/M2/M3 · heal cascade gates · battle log</span></h1>
+    <a class="navlink" href="/viz-index.html">← gallery</a>
+  </div>
+  <div class="layout">
+    <div class="stage">
+      <svg viewBox="0 0 960 620" id="map">
+        <text x="34" y="38" class="mono" fill="#8794ab" font-size="11">KINTSUGI / CAMPAIGN MAP — TRAIN SUITE 9 LEVELS (3 SEEDS + 6 ADMITTED ATTACKS)</text>
+        <text x="34" y="57" class="mono" fill="#f2c14e" font-size="11" id="mapGen">VIEW: MAIN (STUB FLOOR) — 0/6</text>
+
+        <!-- map zones -->
+        <rect class="zone" x="70" y="210" width="820" height="280" rx="18" opacity=".45"/>
+        <text class="zone-text" x="92" y="232">TRAIN SUITE / AGENTS/SUITE/TRAIN</text>
+        <path class="wave" d="M70 470 Q250 430 480 460 Q710 490 890 450"/>
+        <path class="route" d="M130 340 C 180 170, 290 140, 360 210 C 430 280, 470 190, 540 180 C 610 170, 690 190, 760 250 C 830 310, 840 380, 780 430 C 720 480, 640 430, 580 390 C 520 350, 450 380, 390 430 C 330 480, 260 470, 200 430 C 150 395, 120 380, 130 340"/>
+
+        <g id="levels"></g>
+
+        <!-- legend -->
+        <g transform="translate(60 530)">
+          <circle cx="0" cy="0" r="7" class="disc" fill="rgba(95,227,161,.16)" stroke="#5fe3a1" stroke-width="2"/>
+          <text x="14" y="4" class="mono" fill="#8794ab" font-size="10">PASS</text>
+          <circle cx="90" cy="0" r="7" fill="rgba(255,107,107,.16)" stroke="#ff6b6b" stroke-width="2"/>
+          <text x="104" y="4" class="mono" fill="#8794ab" font-size="10">FAIL</text>
+          <circle cx="170" cy="0" r="7" fill="rgba(135,148,171,.08)" stroke="#4a5877" stroke-width="2" stroke-dasharray="3 3"/>
+          <text x="184" y="4" class="mono" fill="#8794ab" font-size="10">NOT YET ADMITTED</text>
+          <text x="360" y="4" class="mono" fill="#6f7c93" font-size="10">Click a level to inspect its verdict, attack mode and target invariant.</text>
+        </g>
+      </svg>
+      <div class="controls">
+        <button class="btn active" id="vMain">main (stub)</button>
+        <button class="btn" id="vG1">gen-001</button>
+        <button class="btn" id="vG2">gen-002</button>
+        <button class="btn primary" id="playBtn">▶ Play campaign</button>
+        <span class="phase-label" id="phase">0/6 on stub</span>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="panel">
+        <h2>Selected level</h2>
+        <div id="levelDetail"></div>
+      </div>
+      <div class="panel">
+        <h2>Heal cascade — <span id="gateGen">gen-001</span></h2>
+        <div class="gate-row" id="gates"></div>
+      </div>
+      <div class="panel">
+        <h2>Battle log</h2>
+        <div class="battle-log" id="battleLog"></div>
+      </div>
+      <div class="panel">
+        <h2>Campaign totals</h2>
+        <dl class="kv">
+          <dt>Suite size</dt><dd>9 schedules</dd>
+          <dt>Attacks admitted</dt><dd>6 (3 per cycle)</dd>
+          <dt>Heal patches</dt><dd>2 accepted</dd>
+          <dt>Model calls</dt><dd>26 · $0.51</dd>
+        </dl>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="../shared/demo-data.js"></script>
+<script>
+(async function () {
+  const D = await window.loadLive();
+  const $ = id => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+
+  const levels = [];
+  D.seeds.forEach((s, i) => levels.push({
+    name: s.name, seed: s.seed, mode: "seed", invariant: "liveness-floor", cycle: 1,
+    faults: ["put", "get"], admitted: 0, x: [130, 340, 520][i], y: [300, 170, 250][i]
+  }));
+  D.attacks.forEach((a, i) => {
+    const pos = [[760, 290], [700, 430], [540, 380], [390, 440], [220, 430], [130, 340]][i];
+    levels.push({
+      name: a.name, seed: a.seed, mode: a.mode, invariant: a.invariant, cycle: a.cycle,
+      faults: a.faults, admitted: a.cycle, x: pos[0], y: pos[1]
+    });
+  });
+
+  let viewGen = 0; // 0 main, 1 gen-001, 2 gen-002
+  let selected = 0;
+
+  function statusOf(level, gen) {
+    if (gen === 0) {
+      if (level.mode === "seed" || level.admitted <= 1) return "fail";
+      return "locked";
+    }
+    if (gen === 1) {
+      if (level.mode === "seed" || level.admitted <= 1) return "pass";
+      return "locked";
+    }
+    return "pass";
+  }
+
+  function drawLevels() {
+    const g = $("levels");
+    g.innerHTML = "";
+    levels.forEach((lv, i) => {
+      const st = statusOf(lv, viewGen);
+      const el = document.createElementNS(NS, "g");
+      el.setAttribute("class", "level");
+      el.setAttribute("transform", `translate(${lv.x} ${lv.y})`);
+      const disc = document.createElementNS(NS, "circle");
+      disc.setAttribute("r", "27");
+      disc.setAttribute("class", "disc " + st + (i === selected ? " sel" : ""));
+      const icon = document.createElementNS(NS, "text");
+      icon.setAttribute("class", "icon");
+      icon.setAttribute("text-anchor", "middle");
+      icon.setAttribute("y", "6");
+      icon.textContent = lv.mode === "seed" ? "🌱" : lv.mode === "hypothesis" ? "🧠" : lv.mode === "mutation" ? "🧬" : "🐝";
+      const name = document.createElementNS(NS, "text");
+      name.setAttribute("class", "name");
+      name.setAttribute("text-anchor", "middle");
+      name.setAttribute("y", "44");
+      name.textContent = lv.name.replace(".json", "");
+      const sub = document.createElementNS(NS, "text");
+      sub.setAttribute("class", "sub");
+      sub.setAttribute("text-anchor", "middle");
+      sub.setAttribute("y", "56");
+      sub.textContent = st === "locked" ? "not admitted" : lv.mode + " · " + (lv.invariant === "liveness-floor" ? "liveness" : "no-lost-ack");
+      el.appendChild(disc); el.appendChild(icon); el.appendChild(name); el.appendChild(sub);
+      el.addEventListener("click", () => { selected = i; drawLevels(); renderDetail(); });
+      g.appendChild(el);
+    });
+  }
+
+  function renderDetail() {
+    const lv = levels[selected];
+    const st = statusOf(lv, viewGen);
+    const stLabel = st === "pass" ? "PASS" : st === "fail" ? "FAIL" : "NOT ADMITTED";
+    const badge = st === "pass" ? "green" : st === "fail" ? "red" : "";
+    let verdict;
+    if (st === "locked") {
+      verdict = `<p class="muted" style="font-size:.8rem;margin:.4rem 0 0">Admitted in cycle ${lv.admitted}; not part of the suite at this generation.</p>`;
+    } else if (st === "fail") {
+      verdict = `<dl class="kv" style="margin-top:.45rem">
+        <dt>Invariant</dt><dd class="red mono">${lv.invariant}</dd>
+        <dt>Detail</dt><dd style="text-align:left;font-size:.75rem">${lv.invariant === "liveness-floor"
+          ? "put refused in a fault-free window"
+          : "acked write lost after crash"}</dd>
+      </dl>`;
+    } else {
+      verdict = `<p class="green" style="font-size:.8rem;margin:.4rem 0 0">✓ All invariants and the liveness floor held for this schedule.</p>`;
+    }
+    $("levelDetail").innerHTML = `
+      <div class="row"><strong class="mono">${lv.name}</strong><span class="badge ${badge}">${stLabel}</span></div>
+      <dl class="kv" style="margin-top:.35rem">
+        <dt>Kind</dt><dd>${lv.mode === "seed" ? "seed schedule" : "attack agent · " + lv.mode}</dd>
+        <dt>Cycle</dt><dd>${lv.cycle}</dd>
+        <dt>Target invariant</dt><dd class="mono" style="font-size:.72rem">${lv.invariant}</dd>
+        <dt>Fault loadout</dt><dd class="mono" style="font-size:.72rem">${lv.faults.join(" · ")}</dd>
+        <dt>Seed</dt><dd class="mono">${lv.seed}</dd>
+      </dl>${verdict}`;
+  }
+
+  const gateDefs = ["patch_apply", "compile", "improves ≥1 failing", "full train suite", "zero regressions", "commit branch"];
+  function renderGates() {
+    $("gateGen").textContent = viewGen === 0 ? "main" : `gen-00${viewGen}`;
+    const done = viewGen === 0 ? 0 : 6;
+    $("gates").innerHTML = gateDefs.map((g, i) => `
+      <div class="gate ${i < done ? "done" : ""}"><span class="tick"></span><span>${g}</span><span style="margin-left:auto">${i < done ? "✓" : "·"}</span></div>`).join("");
+  }
+
+  function renderLog() {
+    const items = [
+      ["cycle 1", "stub floor 0/6 — liveness-floor failing on all 6 schedules"],
+      ["cycle 1", "attack fan-out: M1 hypothesis · M2 mutation · M3 swarm → 3 admitted (liveness-floor)"],
+      ["cycle 1", "heal-g1-m12 accepted after 4 attempts / 16 tool calls → kintsugi/gen-001 (e05c2ed)"],
+      ["cycle 2", "gen-001 6/6 → 3 new attacks admitted (no-lost-ack + liveness)"],
+      ["cycle 2", "heal-g2-m8 accepted on first attempt / 11 tool calls → kintsugi/gen-002 (078b7ce)"],
+      ["cycle 2", "gen-002 9/9 — all train schedules pass"]
+    ];
+    $("battleLog").innerHTML = items.map(([c, t]) => `<div><b>${c}</b> · ${t}</div>`).join("");
+  }
+
+  function setView(gen) {
+    viewGen = gen;
+    ["vMain", "vG1", "vG2"].forEach(id => $(id).classList.remove("active"));
+    $({ 0: "vMain", 1: "vG1", 2: "vG2" }[gen]).classList.add("active");
+    const c = gen > 0 ? D.cycles[gen - 1] : null;
+    $("mapGen").textContent = gen === 0
+      ? "VIEW: MAIN (STUB FLOOR) — 0/6"
+      : `VIEW: GEN-00${gen} — ${c.passedAfter}/${c.total} PASS · ${c.branch}`;
+    $("phase").textContent = gen === 0 ? "0/6 on stub" : gen === 1 ? "6/6 on gen-001" : "9/9 on gen-002";
+    drawLevels(); renderDetail(); renderGates();
+  }
+
+  const timers = [];
+  function clearTimers() { timers.forEach(clearTimeout); timers.length = 0; }
+  function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+
+  $("playBtn").addEventListener("click", () => {
+    clearTimers();
+    setView(0); selected = 0;
+    later(() => { setView(1); selected = 3; drawLevels(); renderDetail(); }, 1200);
+    later(() => { setView(2); selected = 6; drawLevels(); renderDetail(); }, 2600);
+  });
+  $("vMain").addEventListener("click", () => { clearTimers(); setView(0); });
+  $("vG1").addEventListener("click", () => { clearTimers(); setView(1); });
+  $("vG2").addEventListener("click", () => { clearTimers(); setView(2); });
+
+  renderLog();
+  setView(0);
+})();
+</script>
+</body>
+</html>

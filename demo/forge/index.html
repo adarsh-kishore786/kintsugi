@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kintsugi Forge</title>
+  <link rel="stylesheet" href="../shared/viz.css" />
+  <style>
+    .stage { background: radial-gradient(80% 90% at 50% 55%, #2a1610 0%, #0d0a0a 62%); }
+    .stage svg { width: 100%; height: 100%; display: block; min-height: 560px; }
+    .heat { transition: opacity .5s; }
+    .blade { transition: transform .12s, filter .4s; transform-origin: 480px 320px; }
+    .blade.struck { animation: recoil .35s ease; }
+    @keyframes recoil { 0%,100% { transform: rotate(0) translate(0,0); } 40% { transform: rotate(-2.5deg) translate(-4px,3px); } }
+    .blade.golden { filter: drop-shadow(0 0 18px rgba(242,193,78,.6)); }
+    .crack { stroke: #ff6b6b; stroke-width: 2.5; fill: none; stroke-linecap: round;
+      stroke-dasharray: 220; stroke-dashoffset: 220; opacity: 0; transition: opacity .2s; }
+    .crack.on { opacity: .95; animation: draw .8s ease forwards; }
+    @keyframes draw { to { stroke-dashoffset: 0; } }
+    .gold-fill { stroke: #f2c14e; stroke-width: 4; fill: none; stroke-linecap: round;
+      stroke-dasharray: 300; stroke-dashoffset: 300; filter: drop-shadow(0 0 8px rgba(242,193,78,.9));
+      transition: stroke-dashoffset 1.3s ease; }
+    .gold-fill.on { stroke-dashoffset: 0; }
+    .hammer { transform-origin: 480px 160px; transition: transform .2s; }
+    .hammer.swing { animation: swing .45s ease-in; }
+    @keyframes swing { 0% { transform: rotate(-34deg); } 55% { transform: rotate(10deg); } 100% { transform: rotate(0); } }
+    .spark { fill: #ffdf8a; opacity: 0; }
+    .spark.fly { animation: sparkFly .7s ease-out; }
+    @keyframes sparkFly { 0% { opacity: 1; transform: translate(0,0); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+    .molten { opacity: 0; transition: opacity .4s; }
+    .molten.on { opacity: 1; }
+    .notch { fill: #2b2420; stroke: #8a6a4a; stroke-width: 1.5; }
+    .notch.on { fill: #f2c14e; stroke: #ffdf8a; }
+    .gate { font-size: .78rem; }
+  </style>
+</head>
+<body>
+<div class="viz-shell">
+  <div class="topbar">
+    <h1><span class="dot"></span>The Forge <span class="sub">store = blade · attack schedules = hammer blows · cracks = bugs · molten gold = accepted heal patch</span></h1>
+    <a class="navlink" href="/viz-index.html">← gallery</a>
+  </div>
+  <div class="layout">
+    <div class="stage">
+      <svg viewBox="0 0 960 620" id="forgeSvg">
+        <defs>
+          <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#dfe7f5"/><stop offset=".5" stop-color="#8d9bb4"/><stop offset="1" stop-color="#4a566d"/>
+          </linearGradient>
+          <linearGradient id="steelDark" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#b8c4d8"/><stop offset="1" stop-color="#3b4559"/>
+          </linearGradient>
+          <radialGradient id="fire">
+            <stop offset="0" stop-color="#ffb347" stop-opacity=".9"/><stop offset=".5" stop-color="#ff6b2b" stop-opacity=".35"/><stop offset="1" stop-color="#ff6b2b" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="goldPour" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#ffe49a"/><stop offset="1" stop-color="#d39b2a"/>
+          </linearGradient>
+        </defs>
+
+        <text x="34" y="38" class="mono" fill="#c9a78a" font-size="11">KINTSUGI / THE FORGE — EVERY GENERATION IS RE-TEMPERED UNDER A NEW ATTACK WAVE</text>
+        <text x="34" y="57" class="mono" fill="#f2c14e" font-size="11" id="forgeMeta">STUB FLOOR · 0/6 · UNFORGED</text>
+
+        <!-- furnace glow -->
+        <ellipse id="heatGlow" class="heat" cx="480" cy="430" rx="330" ry="150" fill="url(#fire)" opacity=".35"/>
+
+        <!-- anvil -->
+        <g transform="translate(480 455)">
+          <path d="M-170 10 L170 10 L140 38 L70 38 L54 84 L-54 84 L-70 38 L-140 38 Z" fill="#2a303c" stroke="#59647a" stroke-width="2"/>
+          <rect x="-150" y="84" width="300" height="22" rx="6" fill="#1d222c" stroke="#4a5568" stroke-width="2"/>
+          <text x="0" y="128" text-anchor="middle" class="mono" fill="#6f7c93" font-size="9">THE STORE / ANVIL</text>
+        </g>
+
+        <!-- blade (horizontal sword-like bar) -->
+        <g id="blade" class="blade" transform="translate(480 330)">
+          <polygon points="-250,0 -200,-34 200,-34 250,0 200,34 -200,34" fill="url(#steel)" stroke="#e6edf8" stroke-width="2"/>
+          <polygon points="-250,0 -200,-34 -200,34" fill="#f2c14e" opacity=".85"/>
+          <rect x="-16" y="-44" width="32" height="88" rx="6" fill="url(#steelDark)" stroke="#dfe7f5" stroke-width="1.5"/>
+          <text x="0" y="-52" text-anchor="middle" class="mono" fill="#6b7c96" font-size="9" id="bladeLabel">STUB · NO PROTOCOL</text>
+          <text x="0" y="4" text-anchor="middle" class="mono" fill="#3a4458" font-size="12" font-weight="700">STORE</text>
+
+          <!-- cracks -->
+          <path class="crack c0" d="M-190 -18 L-160 6 L-176 22 L-146 30"/>
+          <path class="crack c1" d="M-60 -26 L-38 -6 L-54 12 L-28 26"/>
+          <path class="crack c2" d="M70 -24 L48 -4 L66 14 L40 28"/>
+          <path class="crack c3" d="M170 -18 L148 4 L164 22"/>
+
+          <!-- gold seams -->
+          <path class="gold-fill g0" d="M-190 -18 L-160 6 L-176 22 L-146 30"/>
+          <path class="gold-fill g1" d="M-60 -26 L-38 -6 L-54 12 L-28 26"/>
+          <path class="gold-fill g2" d="M70 -24 L48 -4 L66 14 L40 28"/>
+          <path class="gold-fill g3" d="M170 -18 L148 4 L164 22"/>
+
+          <!-- generation notches -->
+          <g transform="translate(200 0)">
+            <circle class="notch" id="notch1" cx="0" cy="-48" r="7"/>
+            <circle class="notch" id="notch2" cx="24" cy="-48" r="7"/>
+            <text x="12" y="-66" text-anchor="middle" class="mono" fill="#8794ab" font-size="8">TIERS</text>
+          </g>
+        </g>
+
+        <!-- hammer -->
+        <g id="hammer" class="hammer" transform="translate(480 160)">
+          <rect x="-90" y="-14" width="180" height="28" rx="7" fill="#7a8498" stroke="#c3cfe2" stroke-width="2"/>
+          <rect x="-12" y="14" width="24" height="110" rx="8" fill="#8a5a3b" stroke="#c08b62" stroke-width="2"/>
+          <text x="0" y="-28" text-anchor="middle" class="mono" fill="#ffb4b4" font-size="10" id="hammerLabel">ATTACK SCHEDULE</text>
+        </g>
+
+        <!-- sparks -->
+        <g id="sparks">
+          <circle class="spark s0" cx="430" cy="310" r="3" style="--dx:-80px;--dy:-40px"/>
+          <circle class="spark s1" cx="480" cy="300" r="3" style="--dx:10px;--dy:-90px"/>
+          <circle class="spark s2" cx="530" cy="310" r="3" style="--dx:90px;--dy:-30px"/>
+          <circle class="spark s3" cx="450" cy="330" r="2.5" style="--dx:-60px;--dy:40px"/>
+          <circle class="spark s4" cx="510" cy="330" r="2.5" style="--dx:70px;--dy:50px"/>
+        </g>
+
+        <!-- molten gold stream -->
+        <g id="molten" class="molten">
+          <path d="M480 210 Q470 260 480 300 Q490 260 480 210 Z" fill="url(#goldPour)" opacity=".9"/>
+          <ellipse cx="480" cy="310" rx="70" ry="14" fill="#ffdf8a" opacity=".35"/>
+        </g>
+      </svg>
+      <div class="controls">
+        <button class="btn primary" id="playBtn">▶ Strike &amp; reforge</button>
+        <button class="btn" id="resetBtn">↺ Reset</button>
+        <button class="btn active" id="gen1Btn">Gen 1</button>
+        <button class="btn" id="gen2Btn">Gen 2</button>
+        <span class="phase-label" id="phase">cold stub ready</span>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="panel">
+        <h2>Blade status</h2>
+        <div class="row"><span>Generation</span><strong class="gold mono" id="genName">main (stub)</strong></div>
+        <div class="row"><span>Suite</span><strong id="suiteScore">0 / 6</strong></div>
+        <div class="progress" style="margin:.4rem 0 .5rem"><i id="scoreBar"></i></div>
+        <p class="muted" id="bladeNote" style="margin:0;font-size:.82rem">An unhammered blade with no edge: every write is refused, so the liveness floor fails.</p>
+      </div>
+      <div class="panel">
+        <h2>Temper gates</h2>
+        <div id="gates"></div>
+      </div>
+      <div class="panel">
+        <h2>Cycle ledger</h2>
+        <dl class="kv">
+          <dt>Attacks admitted</dt><dd id="kAttacks">0</dd>
+          <dt>Patch attempts</dt><dd id="kAttempts">0</dd>
+          <dt>Tool calls</dt><dd id="kTools">0</dd>
+          <dt>Diff hash</dt><dd id="kDiff" class="mono">—</dd>
+          <dt>Commit</dt><dd id="kCommit" class="mono">—</dd>
+        </dl>
+      </div>
+      <div class="panel">
+        <h2>Attack waves</h2>
+        <div id="waves" style="display:flex;flex-direction:column;gap:.35rem"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script src="../shared/demo-data.js"></script>
+<script>
+(async function () {
+  const D = await window.loadLive();
+  const $ = id => document.getElementById(id);
+  const gateDefs = ["apply patch", "compile store", "fix ≥1 failing", "full train suite", "zero regressions", "commit branch"];
+
+  function renderGates(done) {
+    $("gates").innerHTML = gateDefs.map((g, i) =>
+      `<div class="gate ${i < done ? "done" : ""}"><span class="tick"></span><span>${g}</span><span style="margin-left:auto">${i < done ? "✓" : "·"}</span></div>`
+    ).join("");
+  }
+  function renderWaves(gen) {
+    const waves = D.attacks.filter(a => a.cycle === gen);
+    $("waves").innerHTML = waves.map(a => `
+      <div class="inv-item bad" style="cursor:default">
+        <span class="ward"></span>
+        <span class="name">${a.name} · <span class="mono">${a.mode}</span></span>
+        <span class="badge red">${a.invariant === "liveness-floor" ? "liveness" : "no-lost-ack"}</span>
+      </div>`).join("");
+  }
+
+  const timers = [];
+  function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+  function clearTimers() { timers.forEach(clearTimeout); timers.length = 0; }
+
+  function reset(gen) {
+    clearTimers();
+    document.querySelectorAll(".crack").forEach(c => c.classList.remove("on"));
+    document.querySelectorAll(".gold-fill").forEach(g => g.classList.remove("on"));
+    $("molten").classList.remove("on");
+    $("blade").classList.remove("struck", "golden");
+    $("hammer").classList.remove("swing");
+    document.querySelectorAll(".spark").forEach(s => s.classList.remove("fly"));
+    document.querySelectorAll(".notch").forEach(n => n.classList.remove("on"));
+    $("heatGlow").setAttribute("opacity", ".35");
+
+    if (gen === 1) {
+      $("genName").textContent = "main (stub)";
+      $("forgeMeta").textContent = "STUB FLOOR · 0/6 · UNFORGED";
+      $("bladeLabel").textContent = "STUB · NO PROTOCOL";
+      $("suiteScore").textContent = "0 / 6";
+      $("scoreBar").style.width = "0%";
+      $("bladeNote").textContent = "An unhammered blade with no edge: every write is refused, so the liveness floor fails.";
+      renderGates(0); renderWaves(1);
+      $("kAttacks").textContent = 0; $("kAttempts").textContent = 0; $("kTools").textContent = 0;
+      $("kDiff").textContent = "—"; $("kCommit").textContent = "—";
+      $("phase").textContent = "cold stub ready";
+    } else {
+      $("genName").textContent = "kintsugi/gen-001";
+      $("forgeMeta").textContent = "GEN-001 · 6/6 · FIRST GOLD TEMPER";
+      $("bladeLabel").textContent = "TEMPERED · GOLD SEAMS 1";
+      $("suiteScore").textContent = "6 / 9";
+      $("scoreBar").style.width = "66%";
+      $("bladeNote").textContent = "First gold temper (4dd1f38bbecd1330) holds 6/6. A second wave of 3 attacks tests the seams.";
+      document.querySelectorAll(".gold-fill.g0, .gold-fill.g1").forEach(g => g.classList.add("on"));
+      $("notch1").classList.add("on");
+      $("blade").classList.add("golden");
+      renderGates(6); renderWaves(2);
+      $("kAttacks").textContent = 0; $("kAttempts").textContent = 0; $("kTools").textContent = 0;
+      $("kDiff").textContent = "4dd1f38bbecd1330"; $("kCommit").textContent = "e05c2ed";
+      $("phase").textContent = "gen-001 ready for wave 2";
+    }
+  }
+
+  function runForge(gen) {
+    reset(gen);
+    const c = D.cycles[gen - 1];
+    const cracks = gen === 1
+      ? [".crack.c0", ".crack.c2"]
+      : [".crack.c0", ".crack.c1", ".crack.c2", ".crack.c3"];
+
+    $("phase").textContent = "hammer raised — attack schedules incoming";
+    later(() => {
+      $("hammer").classList.add("swing");
+      $("blade").classList.add("struck");
+      document.querySelectorAll(".spark").forEach(s => { s.classList.remove("fly"); void s.getBoundingClientRect(); s.classList.add("fly"); });
+      $("heatGlow").setAttribute("opacity", ".8");
+      $("kAttacks").textContent = c.attackAdmitted;
+      cracks.forEach(sel => document.querySelectorAll(sel).forEach(el => el.classList.add("on")));
+      $("suiteScore").textContent = `${c.passedBefore} / ${c.total}`;
+      $("scoreBar").style.width = (100 * c.passedBefore / c.total) + "%";
+      $("phase").textContent = "impact — cracks appear at broken invariants";
+    }, 500);
+
+    later(() => {
+      $("hammer").classList.remove("swing");
+      $("blade").classList.remove("struck");
+      $("phase").textContent = "heal agent pours molten gold — temper gates";
+      $("molten").classList.add("on");
+      $("kAttempts").textContent = c.patchAttempts;
+      $("kTools").textContent = c.toolCalls;
+      renderGates(0);
+      cracks.forEach(sel => document.querySelectorAll(sel).forEach(el => el.classList.remove("on")));
+    }, 1700);
+
+    [1900, 2150, 2400, 2650, 2900, 3150].forEach((t, i) => later(() => {
+      renderGates(i + 1);
+      $("phase").textContent = "temper gate: " + gateDefs[i] + " ✓";
+    }, t));
+
+    later(() => {
+      $("molten").classList.remove("on");
+      $("heatGlow").setAttribute("opacity", ".35");
+      document.querySelectorAll(".gold-fill").forEach(g => {
+        if (gen === 1) { if (g.classList.contains("g0") || g.classList.contains("g1")) g.classList.add("on"); }
+        else g.classList.add("on");
+      });
+      $("notch1").classList.add("on");
+      if (gen === 2) $("notch2").classList.add("on");
+      $("blade").classList.add("golden");
+      $("genName").textContent = c.branch;
+      $("forgeMeta").textContent = `GEN-00${gen} · ${c.passedAfter}/${c.total} · GOLD TEMPERED`;
+      $("bladeLabel").textContent = gen === 1 ? "TEMPERED · GOLD SEAMS 1" : "TEMPERED · GOLD SEAMS 2";
+      $("suiteScore").textContent = `${c.passedAfter} / ${c.total}`;
+      $("scoreBar").style.width = "100%";
+      $("bladeNote").textContent = gen === 1
+        ? "First accepted patch (4dd1f38bbecd1330) after 4 attempts and 16 tool calls — 6/6 train suite."
+        : "Second accepted patch (dc9a8e06f9e0f64d) on the first attempt — 9/9 train suite. Both gold seams hold.";
+      $("kDiff").textContent = c.diffHash;
+      $("kCommit").textContent = c.commit;
+      $("phase").textContent = `blade re-tempered — ${c.branch} committed`;
+    }, 3450);
+  }
+
+  $("playBtn").addEventListener("click", () => runForge(1));
+  $("resetBtn").addEventListener("click", () => reset(1));
+  $("gen1Btn").addEventListener("click", () => {
+    $("gen1Btn").classList.add("active"); $("gen2Btn").classList.remove("active");
+    runForge(1);
+  });
+  $("gen2Btn").addEventListener("click", () => {
+    $("gen2Btn").classList.add("active"); $("gen1Btn").classList.remove("active");
+    runForge(2);
+  });
+
+  reset(1);
+})();
+</script>
+</body>
+</html>

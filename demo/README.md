@@ -2,8 +2,11 @@
 
 Demo folder contents: `presentation.html` (showcase deck), `plan.html`
 (visual plan), `REPORT.md` (harness build report), `testbed/` (simulator
-testbed demo frontend), `kintsugi-overview.pptx`. Harness code lives in
-`agents/`; agents ignore this folder (see `AGENTS.md`).
+testbed demo frontend), `kintsugi-overview.pptx`, and eight read-only
+visualization pages under `village/`, `fortress/`, `kintsugi/`,
+`trace-replay/`, `evolution-tree/`, `war-room/`, `network/`, `forge/`.
+Shared assets live in `shared/`; `vizserver/` serves them. Harness code
+lives in `agents/`; agents ignore this folder (see `AGENTS.md`).
 
 One command starts both dashboards, resets demo state, runs two live
 cycles with real Nexus `auto` calls, and builds the report:
@@ -67,6 +70,28 @@ table, routing table and a live attempt feed, refreshed every 2s from
 `agents/results/`. Watch it update live as attacks are admitted, the
 heal agent calls tools, patches get rejected/accepted, and branches
 appear. The harness dashboard links to the testbed demo page (and back).
+
+## Visualization gallery (gamified views)
+
+Eight standalone read-only views of the same evidence (`agents/results/`
+with an embedded demo snapshot fallback). Each `make` target starts a
+local server and opens its page:
+
+```sh
+make viz                    # gallery hub → http://127.0.0.1:8091/viz-index.html
+make viz-village            # Clash-of-Clans village (towers, wards, bomber planes, magician)
+make viz-fortress           # blueprint fortress with six clickable invariant wards
+make viz-kintsugi           # ceramic vessel: cracks are failures, gold seams are patches
+make viz-trace-replay       # dual-track trace timeline: physics above, store effects below
+make viz-evolution-tree     # branch chain main → gen-001 → gen-002 with growth + routing
+make viz-war-room           # campaign map of 9 schedule levels, attack modes, cascade gates
+make viz-network            # 3-node ATC radar: messages in flight, crashes, drops
+make viz-forge              # the store as a blade under hammer blows, re-tempered in gold
+```
+
+Ports are `:8101`–`:8108` for the individual views and `:8091` for the
+gallery. `make viz` / `make viz-*` only read `agents/results/` and serve
+static files from `demo/`; they never mutate repo state.
 
 ## What to show on screen
 

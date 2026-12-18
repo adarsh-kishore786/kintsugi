@@ -68,7 +68,7 @@ agents/         ADK Go v2 attack/heal harness, Nexus adapter, tools seam, eval, 
 sim/            deterministic simulator, contracts, invariants
 tools/          CLI + backends: verify (checker), attack (generator/validator), orchestrate (admit/feedback/patch/loop/serve), cli
 web/            minimal TypeScript stats dashboard (polls orchestrate serve /api; never writes)
-demo/           human demo runbook + simulator testbed (agents ignore)
+demo/           human demo runbook, testbed, and 8 visualization pages (agents ignore)
 research/       human-only: anchor, design docs, study questions, digests (agents ignore)
 ```
 
@@ -122,6 +122,11 @@ go run ./agents reset                           # clean runtime demo state
 go run ./agents/eval -schedules agents/suite/train   # evaluate schedules directly
 
 cd web && npm run dev                           # web stats page (proxies /api to :8080)
+
+make viz                                        # visualization gallery hub (:8091)
+make viz-village                                # gamified views: village, fortress, kintsugi,
+make viz-fortress                               # trace-replay, evolution-tree, war-room,
+make viz-kintsugi                               # network, forge (see demo/README.md)
 ```
 
 `make demo` starts the harness dashboard (`:8787`) and the demo testbed

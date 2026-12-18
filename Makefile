@@ -3,7 +3,9 @@ GO ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/toolchain/go/bin/
 
 ARGS ?=
 
-.PHONY: build test run clean demo demo-reset serve serve-testbed
+.PHONY: build test run clean demo demo-reset serve serve-testbed \
+	viz viz-village viz-fortress viz-kintsugi viz-trace-replay \
+	viz-evolution-tree viz-war-room viz-network viz-forge
 all: build run
 
 build:
@@ -59,3 +61,32 @@ serve:
 
 serve-testbed:
 	$(GO) run ./demo/testbed
+
+# --- Visualization gallery (each serves demo/ and opens its page) ---
+
+viz:
+	$(GO) run ./demo/vizserver -addr :8091 -open /viz-index.html
+
+viz-village:
+	$(GO) run ./demo/vizserver -addr :8101 -open /village/
+
+viz-fortress:
+	$(GO) run ./demo/vizserver -addr :8102 -open /fortress/
+
+viz-kintsugi:
+	$(GO) run ./demo/vizserver -addr :8103 -open /kintsugi/
+
+viz-trace-replay:
+	$(GO) run ./demo/vizserver -addr :8104 -open /trace-replay/
+
+viz-evolution-tree:
+	$(GO) run ./demo/vizserver -addr :8105 -open /evolution-tree/
+
+viz-war-room:
+	$(GO) run ./demo/vizserver -addr :8106 -open /war-room/
+
+viz-network:
+	$(GO) run ./demo/vizserver -addr :8107 -open /network/
+
+viz-forge:
+	$(GO) run ./demo/vizserver -addr :8108 -open /forge/
