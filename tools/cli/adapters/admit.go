@@ -1,6 +1,12 @@
 package adapters
 
-import "github.com/adarsh-kishore786/kintsugi/tools/cli"
+import (
+	"fmt"
+	"strings"
+
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/orchestrate"
+)
 
 func Admit(ctx *cli.Context, args []string) int {
 	fs := cli.NewFlagSet(ctx, "orchestrate admit")
@@ -19,5 +25,33 @@ func Admit(ctx *cli.Context, args []string) int {
 	if generation <= 0 {
 		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "missing required flag --generation (must be > 0)"})
 	}
-	return cli.WriteError(ctx, cli.NotImplemented("orchestrate admit"))
+
+	res, err := orchestrate.Admit(orchestrate.AdmitOptions{
+		Root:       ".",
+		Proposals:  proposals,
+		Generation: generation,
+	})
+	if err != nil {
+		return cli.WriteError(ctx, err)
+	}
+	if jsonOut {
+		if err := cli.WriteJSON(ctx, res); err != nil {
+			return cli.WriteError(ctx, err)
+		}
+	} else {
+		for _, rec := range res.Records {
+			switch rec.Status {
+			case "admitted":
+				fmt.Fprintf(ctx.Stdout, "%s: ADMITTED %s\n", rec.Proposal, rec.Hash)
+			case "duplicate":
+				fmt.Fprintf(ctx.Stdout, "%s: DUPLICATE %s\n", rec.Proposal, rec.Hash)
+			default:
+				fmt.Fprintf(ctx.Stdout, "%s: REJECTED codes=%s\n", rec.Proposal, strings.Join(rec.Codes, ","))
+			}
+		}
+	}
+	if len(res.Admitted) == 0 && res.RejectedOutright() {
+		return 1
+	}
+	return 0
 }

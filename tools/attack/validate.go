@@ -202,3 +202,35 @@ func ValidateWithOptions(s sim.Schedule, opts ValidateOptions) Decision {
 func ContentHash(s sim.Schedule) (string, error) {
 	return internal.ContentHash(s)
 }
+
+// QuotaUsage carries admission counters for one door decision.
+type QuotaUsage struct {
+	Submitted int
+	Admitted  int
+	SuiteSize int
+}
+
+// QuotaFailure is one quota or suite-ceiling rejection.
+type QuotaFailure struct {
+	Code   string `json:"code"`
+	Detail string `json:"detail"`
+}
+
+// CheckQuota reports whether one more proposal may be admitted under the
+// built-in admission limits. It returns nil when allowed.
+func CheckQuota(usage QuotaUsage) *QuotaFailure {
+	b := internal.Current()
+	if fail := internal.CheckQuota(b.Admission, internal.QuotaUsage{
+		Submitted: usage.Submitted,
+		Admitted:  usage.Admitted,
+		SuiteSize: usage.SuiteSize,
+	}); fail != nil {
+		return &QuotaFailure{Code: fail.Code, Detail: fail.Detail}
+	}
+	return nil
+}
+
+// MaxNewAtoms is the built-in cap on feedback new_atoms.
+func MaxNewAtoms() int {
+	return internal.Current().Feedback.MaxNewAtoms
+}

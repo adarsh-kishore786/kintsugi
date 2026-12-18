@@ -1,6 +1,11 @@
 package adapters
 
-import "github.com/adarsh-kishore786/kintsugi/tools/cli"
+import (
+	"fmt"
+
+	"github.com/adarsh-kishore786/kintsugi/tools/attack"
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
+)
 
 func Generate(ctx *cli.Context, args []string) int {
 	fs := cli.NewFlagSet(ctx, "attack generate")
@@ -26,5 +31,28 @@ func Generate(ctx *cli.Context, args []string) int {
 	if err := cli.RequireFlag("out", out); err != nil {
 		return cli.WriteError(ctx, err)
 	}
-	return cli.WriteError(ctx, cli.NotImplemented("attack generate"))
+
+	res, err := attack.Generate(attack.GenerateOptions{
+		Seed:      seed,
+		Count:     count,
+		Profile:   profile,
+		Out:       out,
+		SeedSuite: seedSuite,
+	})
+	if err != nil {
+		return cli.WriteError(ctx, err)
+	}
+	if jsonOut {
+		if err := cli.WriteJSON(ctx, res); err != nil {
+			return cli.WriteError(ctx, err)
+		}
+		return 0
+	}
+	if res.SeededExisting {
+		fmt.Fprintf(ctx.Stderr, "kintsugi attack generate: seeding existing suite %s (--seed-suite)\n", res.Out)
+	}
+	for _, g := range res.Generated {
+		fmt.Fprintf(ctx.Stdout, "%s\n", g.Hash)
+	}
+	return 0
 }

@@ -1,6 +1,9 @@
 package adapters
 
-import "github.com/adarsh-kishore786/kintsugi/tools/cli"
+import (
+	"github.com/adarsh-kishore786/kintsugi/tools/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/orchestrate"
+)
 
 func Serve(ctx *cli.Context, args []string) int {
 	fs := cli.NewFlagSet(ctx, "orchestrate serve")
@@ -14,5 +17,8 @@ func Serve(ctx *cli.Context, args []string) int {
 	if port <= 0 || port > 65535 {
 		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "flag --port must be in 1..65535"})
 	}
-	return cli.WriteError(ctx, cli.NotImplemented("orchestrate serve"))
+	if err := orchestrate.Serve(".", port, ctx.Stdout, jsonOut); err != nil {
+		return cli.WriteError(ctx, err)
+	}
+	return 0
 }
