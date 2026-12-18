@@ -60,11 +60,11 @@ function renderGrow(cycles){
   const el = document.getElementById("growth");
   if(!cycles.length){ el.innerHTML = `<div class="empty">no cycles yet — run the harness</div>`; return; }
   el.innerHTML = cycles.map(c => {
-    const pct = c.Total ? Math.round(100*c.PassedAfter/c.Total) : 0;
-    const before = c.Total ? Math.round(100*c.PassedBefore/c.Total) : 0;
+    const pct = c.total ? Math.round(100*c.passedAfter/c.total) : 0;
+    const before = c.total ? Math.round(100*c.passedBefore/c.total) : 0;
     return `<div class="row"><code>${esc(c.branch||"")}</code>
       <div class="bar" title="${before}% → ${pct}%"><i style="width:${pct}%"></i></div>
-      <span class="muted">${before}% → <span style="color:var(--gold)">${pct}%</span> (${c.PassedAfter}/${c.Total})</span></div>`;
+      <span class="muted">${before}% → <span style="color:var(--gold)">${pct}%</span> (${c.passedAfter}/${c.total})</span></div>`;
   }).join("");
 }
 
