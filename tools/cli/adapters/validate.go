@@ -13,6 +13,7 @@ import (
 	"github.com/adarsh-kishore786/kintsugi/sim"
 	"github.com/adarsh-kishore786/kintsugi/tools/attack"
 	"github.com/adarsh-kishore786/kintsugi/tools/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/orchestrate"
 )
 
 type validateEntry struct {
@@ -42,7 +43,19 @@ func Validate(ctx *cli.Context, args []string) int {
 		ExistingHashes: existingScheduleHashes(),
 	}
 	if generation > 0 {
+		manifest, err := orchestrate.LoadManifest(orchestrate.ManifestPath("."))
+		if err != nil {
+			return cli.WriteError(ctx, err)
+		}
+		priorAdmitted := 0
+		for _, entry := range manifest {
+			if entry.Generation == generation {
+				priorAdmitted++
+			}
+		}
 		opts.Generation = generation
+		opts.Submitted = priorAdmitted
+		opts.Admitted = priorAdmitted
 		opts.SuiteSize = suiteSize("suites/train")
 	}
 
@@ -108,6 +121,18 @@ func Validate(ctx *cli.Context, args []string) int {
 		results = append(results, validateEntry{Decision: decision, Proposal: path})
 		if !decision.Valid {
 			anyInvalid = true
+		} else {
+			// Mirror orchestrate admit: a valid proposal in a batch
+			// deduplicates later identical entries and (when generation
+			// is given) consumes one generation slot.
+			if h, herr := attack.ContentHash(s); herr == nil {
+				opts.ExistingHashes[h] = true
+			}
+			if generation > 0 {
+				opts.Submitted++
+				opts.Admitted++
+				opts.SuiteSize++
+			}
 		}
 	}
 	if jsonOut {
@@ -163,6 +188,13 @@ func existingScheduleHashes() map[string]bool {
 				continue
 			}
 			out[h] = true
+		}
+	}
+	if manifest, err := orchestrate.LoadManifest(orchestrate.ManifestPath(".")); err == nil {
+		for _, entry := range manifest {
+			if entry.Hash != "" {
+				out[entry.Hash] = true
+			}
 		}
 	}
 	return out

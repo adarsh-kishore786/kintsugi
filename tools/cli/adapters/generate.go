@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"flag"
 	"fmt"
 
 	"github.com/adarsh-kishore786/kintsugi/tools/attack"
@@ -21,6 +22,15 @@ func Generate(ctx *cli.Context, args []string) int {
 	fs.BoolVar(&jsonOut, "json", false, "machine-readable output")
 	if err := cli.ParseFlags(ctx, fs, args); err != nil {
 		return cli.WriteError(ctx, err)
+	}
+	seedSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "seed" {
+			seedSet = true
+		}
+	})
+	if !seedSet {
+		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "missing required flag --seed"})
 	}
 	if count <= 0 {
 		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "missing required flag --count (must be > 0)"})

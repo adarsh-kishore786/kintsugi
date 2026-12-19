@@ -157,15 +157,20 @@ func Admit(opts AdmitOptions) (AdmitResult, error) {
 
 	suiteSize := len(existingScheduleHashes(trainDir))
 	admitted := priorAdmitted
+	submitted := priorAdmitted
 	var survivors []candidate
 	for _, c := range unique {
 		rec := byPath[c.path]
-		// Phase 3: quota and suite ceiling.
-		if fail := attack.CheckQuota(attack.QuotaUsage{
-			Submitted: priorAdmitted + len(candidates),
+		// Phase 3: quota and suite ceiling. Submitted counts every
+		// candidate considered in this generation so far (before the
+		// current one), matching CheckQuota's "one more proposal" API.
+		fail := attack.CheckQuota(attack.QuotaUsage{
+			Submitted: submitted,
 			Admitted:  admitted,
 			SuiteSize: suiteSize,
-		}); fail != nil {
+		})
+		submitted++
+		if fail != nil {
 			rec.Status = "rejected"
 			rec.Codes = []string{fail.Code}
 			rec.Issues = []attack.Issue{{Code: fail.Code, Detail: fail.Detail}}

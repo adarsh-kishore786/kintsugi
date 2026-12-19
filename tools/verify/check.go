@@ -443,7 +443,7 @@ func sortedIntKeys[V any](m map[int]V) []int {
 
 func isFaultKind(kind string) bool {
 	switch kind {
-	case "crash", "restart", "partition", "heal", "drop", "delay":
+	case "crash", "restart", "partition", "heal", "drop", "delay", "duplicate", "reorder":
 		return true
 	}
 	return false
@@ -499,22 +499,110 @@ func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace)
 		}
 	}
 
+	// Put schedule events in simulator processing order (stable by tick),
+	// so schedule ops that emit no trace entry can still be attributed to
+	// the exact fault-free window they belong to.
+	type orderedEvent struct {
+		ev  sim.Event
+		pos int
+	}
+	ordered := make([]orderedEvent, len(schedule.Events))
+	for i, ev := range schedule.Events {
+		ordered[i] = orderedEvent{ev: ev, pos: i}
+	}
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return ordered[i].ev.At < ordered[j].ev.At
+	})
+	opPos := make(map[int]int)
+	for pos := range ordered {
+		if op := ordered[pos].ev.Op; op != nil {
+			opPos[op.ID] = pos
+		}
+	}
+
+	type scheduleFault struct {
+		pos  int
+		at   int64
+		kind string
+		f    sim.Fault
+	}
+	faultKey := func(kind string, at int64) string {
+		return fmt.Sprintf("%s@%d", kind, at)
+	}
+	var schedFaults []scheduleFault
+	traceFaultCounts := make(map[string]int)
+	for _, e := range trace {
+		if isFaultKind(e.Kind) {
+			traceFaultCounts[faultKey(e.Kind, e.At)]++
+		}
+	}
+	for pos := range ordered {
+		f := ordered[pos].ev.Fault
+		if f == nil {
+			continue
+		}
+		sf := scheduleFault{pos: pos, at: ordered[pos].ev.At, kind: f.Kind, f: *f}
+		schedFaults = append(schedFaults, sf)
+	}
+	faultPositions := make(map[string][]int)
+	for _, sf := range schedFaults {
+		if sf.kind == "crash" || sf.kind == "restart" || sf.kind == "partition" ||
+			sf.kind == "heal" || sf.kind == "drop" || sf.kind == "delay" {
+			k := faultKey(sf.kind, sf.at)
+			faultPositions[k] = append(faultPositions[k], sf.pos)
+		}
+	}
+	// Faults that produce no trace entry of their own (duplicate/reorder
+	// always, drop/delay when no message was in flight) still delimit
+	// fault-free windows per the regime rules.
+	var synthetic []scheduleFault
+	for _, sf := range schedFaults {
+		switch sf.kind {
+		case "duplicate", "reorder":
+			synthetic = append(synthetic, sf)
+		case "drop", "delay":
+			if traceFaultCounts[faultKey(sf.kind, sf.at)] == 0 {
+				synthetic = append(synthetic, sf)
+			}
+		}
+	}
+	sort.SliceStable(synthetic, func(i, j int) bool {
+		if synthetic[i].at != synthetic[j].at {
+			return synthetic[i].at < synthetic[j].at
+		}
+		return synthetic[i].pos < synthetic[j].pos
+	})
+	nextSynth := 0
+	fallbackPos := func(at int64) int {
+		// Position of the first schedule event at or after the tick.
+		lo, hi := 0, len(ordered)
+		for lo < hi {
+			mid := (lo + hi) / 2
+			if ordered[mid].ev.At < at {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		return lo
+	}
+
 	windowSeen := make(map[int]*sim.Op)
 	windowAcked := make(map[int]bool)
 
-	checkWindow := func(startTick, endTick int64, endLine int) {
+	checkWindow := func(startPos, endPos, endLine int) {
 		// Include schedule puts/deletes in this clean window even if the
 		// store emitted no trace entry for them.
-		for i := range schedule.Events {
-			ev := schedule.Events[i]
-			op := ev.Op
+		for pos := startPos + 1; pos < len(ordered); pos++ {
+			if endPos >= 0 && pos >= endPos {
+				break
+			}
+			op := ordered[pos].ev.Op
 			if op == nil || (op.Kind != "put" && op.Kind != "delete") {
 				continue
 			}
-			if ev.At > startTick && ev.At < endTick {
-				if _, ok := windowSeen[op.ID]; !ok {
-					windowSeen[op.ID] = op
-				}
+			if _, ok := windowSeen[op.ID]; !ok {
+				windowSeen[op.ID] = op
 			}
 		}
 
@@ -541,38 +629,74 @@ func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace)
 	partitioned := make(map[[2]int]bool)
 	faultActive := func() bool { return len(crashed) > 0 || len(partitioned) > 0 }
 
-	windowStart := int64(math.MinInt64)
+	windowStart := -1
+	applyBoundary := func(pos int, at int64, kind string, node, a, b *int, line int) {
+		if !faultActive() {
+			checkWindow(windowStart, pos, line)
+		}
+		windowSeen = make(map[int]*sim.Op)
+		windowAcked = make(map[int]bool)
+		// In-flight writes do not stay concurrent across a fault boundary;
+		// otherwise one unacked accept during a fault could suppress read
+		// checks forever.
+		pendingWrites = make(map[string]map[int]bool)
+
+		switch kind {
+		case "crash":
+			if node != nil {
+				crashed[*node] = true
+			}
+		case "restart":
+			if node != nil {
+				delete(crashed, *node)
+			}
+		case "partition":
+			if a != nil && b != nil {
+				partitioned[[2]int{min(*a, *b), max(*a, *b)}] = true
+			}
+		case "heal":
+			if a != nil && b != nil {
+				delete(partitioned, [2]int{min(*a, *b), max(*a, *b)})
+			}
+		}
+		if !faultActive() {
+			windowStart = pos
+		}
+	}
+	applySynthetic := func(sf scheduleFault, line int) {
+		node := sf.f.Node
+		a, b := sf.f.A, sf.f.B
+		applyBoundary(sf.pos, sf.at, sf.kind, &node, &a, &b, line)
+	}
+	processSyntheticBefore := func(e Entry, line int) {
+		for nextSynth < len(synthetic) {
+			sf := synthetic[nextSynth]
+			if sf.at > e.At {
+				break
+			}
+			if sf.at == e.At {
+				if id, ok := entryOpID(e); ok {
+					if pos, ok := opPos[id]; ok && pos < sf.pos {
+						break
+					}
+				}
+			}
+			applySynthetic(sf, line)
+			nextSynth++
+		}
+	}
+
 	for i, e := range trace {
 		line := i + 1
+		processSyntheticBefore(e, line)
 
 		if isFaultKind(e.Kind) {
-			if !faultActive() {
-				checkWindow(windowStart, e.At, line)
+			pos := fallbackPos(e.At)
+			if list := faultPositions[faultKey(e.Kind, e.At)]; len(list) > 0 {
+				pos = list[0]
+				faultPositions[faultKey(e.Kind, e.At)] = list[1:]
 			}
-			windowSeen = make(map[int]*sim.Op)
-			windowAcked = make(map[int]bool)
-
-			switch e.Kind {
-			case "crash":
-				if e.Node != nil {
-					crashed[*e.Node] = true
-				}
-			case "restart":
-				if e.Node != nil {
-					delete(crashed, *e.Node)
-				}
-			case "partition":
-				if e.A != nil && e.B != nil {
-					partitioned[[2]int{min(*e.A, *e.B), max(*e.A, *e.B)}] = true
-				}
-			case "heal":
-				if e.A != nil && e.B != nil {
-					delete(partitioned, [2]int{min(*e.A, *e.B), max(*e.A, *e.B)})
-				}
-			}
-			if !faultActive() {
-				windowStart = e.At
-			}
+			applyBoundary(pos, e.At, e.Kind, e.Node, e.A, e.B, line)
 			continue
 		}
 
@@ -641,10 +765,13 @@ func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace)
 			}
 		}
 	}
-
+	endLine := len(trace)
+	for nextSynth < len(synthetic) {
+		applySynthetic(synthetic[nextSynth], endLine)
+		nextSynth++
+	}
 	if !faultActive() {
-		endLine := len(trace)
-		checkWindow(windowStart, math.MaxInt64, endLine)
+		checkWindow(windowStart, -1, endLine)
 	}
 	return out
 }

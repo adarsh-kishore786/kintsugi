@@ -9,11 +9,12 @@ import (
 
 func Loop(ctx *cli.Context, args []string) int {
 	fs := cli.NewFlagSet(ctx, "orchestrate loop")
-	var healConcurrency int
+	var healConcurrency, attackFanout int
 	var budget, admission string
 	var attackRate float64
 	var jsonOut bool
 	fs.IntVar(&healConcurrency, "heal-concurrency", 1, "heal fan-out concurrency")
+	fs.IntVar(&attackFanout, "attack-fanout", 3, "attack agents dispatched per live generation")
 	fs.StringVar(&budget, "budget", "", "budget (generation count, e.g. 3 or generations=3)")
 	fs.StringVar(&admission, "admission", "live", "admission mode (frozen|bank|live)")
 	fs.Float64Var(&attackRate, "attack-rate", 0, "attack proposal rate")
@@ -23,6 +24,9 @@ func Loop(ctx *cli.Context, args []string) int {
 	}
 	if healConcurrency <= 0 {
 		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "flag --heal-concurrency must be > 0"})
+	}
+	if attackFanout <= 0 {
+		return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: "flag --attack-fanout must be > 0"})
 	}
 	switch admission {
 	case "frozen", "bank", "live":
@@ -36,6 +40,7 @@ func Loop(ctx *cli.Context, args []string) int {
 		Budget:          budget,
 		Admission:       admission,
 		AttackRate:      attackRate,
+		AttackFanout:    attackFanout,
 	})
 	if err != nil {
 		return cli.WriteError(ctx, err)

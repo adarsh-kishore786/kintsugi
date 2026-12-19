@@ -35,6 +35,13 @@ func Run(ctx *cli.Context, args []string) int {
 	if err != nil {
 		return cli.WriteError(ctx, err)
 	}
+	if outPath != "" {
+		if _, statErr := os.Lstat(outPath); statErr == nil {
+			return cli.WriteError(ctx, &cli.ExitError{Code: 2, Msg: fmt.Sprintf("refusing to overwrite existing file %s", outPath)})
+		} else if !os.IsNotExist(statErr) {
+			return cli.WriteError(ctx, statErr)
+		}
+	}
 	start := time.Now()
 	res, err := verify.Run(schedule)
 	if err != nil {

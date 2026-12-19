@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -19,6 +20,7 @@ type LoopOptions struct {
 	Budget          string
 	Admission       string
 	AttackRate      float64
+	AttackFanout    int
 }
 
 // FailureCluster groups failures by (invariant, prefix shape).
@@ -64,11 +66,17 @@ func Loop(opts LoopOptions) (LoopResult, error) {
 	if opts.Admission == "" {
 		opts.Admission = "live"
 	}
+	if opts.AttackFanout <= 0 {
+		opts.AttackFanout = 3
+	}
 	maxGen, err := parseBudget(opts.Budget)
 	if err != nil {
 		return LoopResult{}, err
 	}
 	res := LoopResult{Admission: opts.Admission, Generations: []GenerationOutcome{}}
+	dispatch := newDispatchClient()
+	ctx := context.Background()
+	scoredPaths := make(map[string]bool)
 
 	for gen := 1; gen <= maxGen; gen++ {
 		_, schedules, err := loadSuite(opts.Root, "train")
@@ -96,42 +104,62 @@ func Loop(opts LoopOptions) (LoopResult, error) {
 		out.Clusters = clusterFailures(failures)
 		out.PassedAfter = out.PassedBefore
 
-		// Dispatch heal candidates from the deterministic candidate queue,
-		// scored concurrently with a bounded worker pool. Results are
-		// collected by input index so the outcome is deterministic.
-		candidates, err := candidateDiffFiles(opts.Root)
-		if err != nil {
-			return LoopResult{}, err
-		}
+		// Dispatch one heal agent per failure cluster (bounded
+		// concurrency), then score unseen candidate diffs with a bounded
+		// worker pool. Results are collected by input index so the
+		// outcome is deterministic. Candidate diffs already scored in an
+		// earlier generation are not re-evaluated against the new store,
+		// and a passing suite skips patch scoring entirely.
 		type scoredCandidate struct {
 			path   string
 			result PatchResult
 		}
-		scored := make([]scoredCandidate, len(candidates))
-		errs := make([]error, len(candidates))
-		workers := opts.HealConcurrency
-		if workers > len(candidates) {
-			workers = len(candidates)
-		}
-		if workers > 0 {
-			sem := make(chan struct{}, workers)
-			var wg sync.WaitGroup
-			for i, path := range candidates {
-				wg.Add(1)
-				go func(i int, path string) {
-					defer wg.Done()
-					sem <- struct{}{}
-					defer func() { <-sem }()
-					pr, err := EvaluatePatch(PatchOptions{Root: opts.Root, DiffPath: path, Suite: "train"})
-					scored[i] = scoredCandidate{path: path, result: pr}
-					errs[i] = err
-				}(i, path)
+		var scored []scoredCandidate
+		if len(failures) > 0 {
+			if len(out.Clusters) > 0 && dispatch != nil {
+				if _, err := dispatchHealCandidates(ctx, opts.Root, dispatch, failures, out.Clusters, opts.HealConcurrency); err != nil {
+					return LoopResult{}, err
+				}
 			}
-			wg.Wait()
-		}
-		for _, err := range errs {
+			allCandidates, err := candidateDiffFiles(opts.Root)
 			if err != nil {
 				return LoopResult{}, err
+			}
+			var candidates []string
+			for _, path := range allCandidates {
+				if !scoredPaths[path] {
+					candidates = append(candidates, path)
+				}
+			}
+			scored = make([]scoredCandidate, len(candidates))
+			errs := make([]error, len(candidates))
+			workers := opts.HealConcurrency
+			if workers > len(candidates) {
+				workers = len(candidates)
+			}
+			if workers > 0 {
+				sem := make(chan struct{}, workers)
+				var wg sync.WaitGroup
+				for i, path := range candidates {
+					wg.Add(1)
+					go func(i int, path string) {
+						defer wg.Done()
+						sem <- struct{}{}
+						defer func() { <-sem }()
+						pr, err := EvaluatePatch(PatchOptions{Root: opts.Root, DiffPath: path, Suite: "train"})
+						scored[i] = scoredCandidate{path: path, result: pr}
+						errs[i] = err
+					}(i, path)
+				}
+				wg.Wait()
+			}
+			for _, err := range errs {
+				if err != nil {
+					return LoopResult{}, err
+				}
+			}
+			for _, path := range candidates {
+				scoredPaths[path] = true
 			}
 		}
 		out.PatchesScored = len(scored)
@@ -164,7 +192,13 @@ func Loop(opts LoopOptions) (LoopResult, error) {
 			res.Merged = true
 		}
 
-		// Consume attack proposals according to the admission mode.
+		// Dispatch attack agents in live mode, then consume proposals
+		// according to the admission mode.
+		if opts.Admission == "live" && dispatch != nil {
+			if _, err := dispatchAttackProposals(ctx, opts.Root, dispatch, gen, opts.AttackFanout); err != nil {
+				return LoopResult{}, err
+			}
+		}
 		admitted, err := consumeProposals(opts.Root, opts.Admission, gen, opts.AttackRate)
 		if err != nil {
 			return LoopResult{}, err
@@ -178,7 +212,9 @@ func Loop(opts LoopOptions) (LoopResult, error) {
 			out.StopReason = "budget exhausted"
 		}
 		res.Generations = append(res.Generations, out)
-		_ = appendGenerationRecord(opts.Root, out)
+		if err := appendGenerationRecord(opts.Root, out); err != nil {
+			return LoopResult{}, err
+		}
 		if out.StopReason != "" {
 			break
 		}
