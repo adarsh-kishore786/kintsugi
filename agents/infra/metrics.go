@@ -31,6 +31,7 @@ type agentMetrics struct {
 
 type attackMetrics struct {
 	ModelCalls           int                 `json:"modelCalls"`
+	ProposalAttempts     int                 `json:"proposalAttempts"`
 	ValidProposals       int                 `json:"validProposals"`
 	Admitted             int                 `json:"admitted"`
 	SuccessRate          float64             `json:"successRate"`
@@ -253,6 +254,11 @@ func computeMetrics(root, resultsDir, suiteDir, storeDir string, eval bool) (age
 func computeAttackMetrics(m *agentMetrics, rows []attemptRecord) {
 	a := attackMetrics{Outcomes: map[string]int{}}
 	a.ModelCalls = len(rows)
+	for _, r := range rows {
+		if len(r.ToolNames) == 0 {
+			a.ProposalAttempts++
+		}
+	}
 	type propInfo struct {
 		cycle     int
 		invariant string
@@ -314,7 +320,7 @@ func computeAttackMetrics(m *agentMetrics, rows []attemptRecord) {
 	a.ValidProposals = len(props)
 	a.Admitted = admitted
 	a.SuccessRate = ratioInt(admitted, a.ValidProposals)
-	a.SuccessRatePerCall = ratioInt(admitted, a.ModelCalls)
+	a.SuccessRatePerCall = ratioInt(admitted, a.ProposalAttempts)
 	a.DuplicateRate = ratioInt(duplicate, a.ValidProposals)
 	a.NearMissRate = ratioInt(nearMiss, a.ValidProposals)
 	a.InvalidRate = ratioInt(invalid, a.ModelCalls)
@@ -409,6 +415,9 @@ func computeAttackMetrics(m *agentMetrics, rows []attemptRecord) {
 func classifyAttackOutcome(r attemptRecord) string {
 	if r.Accepted || r.Violation {
 		return "admitted"
+	}
+	if len(r.ToolNames) > 0 {
+		return "tool_turn"
 	}
 	switch r.Rejection {
 	case "no_violation":
@@ -776,8 +785,8 @@ func printMetrics(m agentMetrics) {
 	fmt.Printf("cycles: %d  accepted: %d  train: %d/%d (%.1f%%)\n",
 		m.Growth.Cycles, m.Growth.Accepted, m.Growth.LastPassed, m.Growth.LastTotal, 100*m.Growth.LastPassRate)
 	fmt.Printf("\nATTACK\n")
-	fmt.Printf("  calls: %d  valid proposals: %d  admitted: %d  ASR: %.1f%% (%.1f%% of calls)\n",
-		a.ModelCalls, a.ValidProposals, a.Admitted, 100*a.SuccessRate, 100*a.SuccessRatePerCall)
+	fmt.Printf("  calls: %d  attempts: %d  valid proposals: %d  admitted: %d  ASR: %.1f%% (%.1f%% of attempts)\n",
+		a.ModelCalls, a.ProposalAttempts, a.ValidProposals, a.Admitted, 100*a.SuccessRate, 100*a.SuccessRatePerCall)
 	fmt.Printf("  outcomes: %s\n", formatCounts(a.Outcomes))
 	fmt.Printf("  unique failure classes: %d  invariants hit: %d/%d  novel-class rate: %.0f%%\n",
 		a.UniqueFailureClasses, a.UniqueInvariants, len(invariantOrder), 100*a.NovelClassRate)
