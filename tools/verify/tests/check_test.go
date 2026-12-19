@@ -8,6 +8,7 @@ import (
 )
 
 func intPtr(v int) *int          { return &v }
+func int64Ptr(v int64) *int64    { return &v }
 func stringPtr(v string) *string { return &v }
 func boolPtr(v bool) *bool       { return &v }
 
@@ -209,6 +210,62 @@ func TestCheckLivenessSkipsFaultActiveWindow(t *testing.T) {
 	}
 	if got := verify.Check(schedule, trace); !got.Pass {
 		t.Fatalf("fault-active put should not fail liveness: %+v", got)
+	}
+}
+
+func TestCheckDelayBoundaryDoesNotConvictInFlightWrite(t *testing.T) {
+	schedule := sim.Schedule{
+		Events: []sim.Event{
+			{At: 19, Op: &sim.Op{ID: 3, Client: 1, Kind: "put", Key: "alpha", Value: "v0", To: 0}},
+			{At: 20, Fault: &sim.Fault{Kind: "delay", A: 0, B: 1, Ticks: 10}},
+		},
+	}
+	trace := verify.Trace{
+		{At: 19, Kind: "accept", Node: intPtr(0), Op: intPtr(3)},
+		{At: 20, Kind: "delay", A: intPtr(0), B: intPtr(1), Ticks: int64Ptr(10)},
+		{At: 61, Kind: "ack", Node: intPtr(0), Op: intPtr(3)},
+	}
+
+	got := verify.Check(schedule, trace)
+	if !got.Pass {
+		t.Fatalf("in-flight write across delay boundary should pass: %+v", got)
+	}
+}
+
+func TestCheckDelayBoundaryStillCatchesNeverAckedWrite(t *testing.T) {
+	schedule := sim.Schedule{
+		Events: []sim.Event{
+			{At: 19, Op: &sim.Op{ID: 3, Client: 1, Kind: "put", Key: "alpha", Value: "v0", To: 0}},
+			{At: 20, Fault: &sim.Fault{Kind: "delay", A: 0, B: 1, Ticks: 10}},
+		},
+	}
+	trace := verify.Trace{
+		{At: 19, Kind: "accept", Node: intPtr(0), Op: intPtr(3)},
+		{At: 20, Kind: "delay", A: intPtr(0), B: intPtr(1), Ticks: int64Ptr(10)},
+	}
+
+	got := verify.Check(schedule, trace)
+	if got.Pass || got.Invariant != "liveness-floor" || got.Op != 3 {
+		t.Fatalf("verdict = %+v, want liveness-floor op 3", got)
+	}
+}
+
+func TestCheckSafetyOutranksEarlierLiveness(t *testing.T) {
+	schedule := sim.Schedule{
+		Events: []sim.Event{
+			{At: 0, Op: &sim.Op{ID: 1, Client: 1, Kind: "put", Key: "alpha", Value: "2", To: 0}},
+			{At: 5, Fault: &sim.Fault{Kind: "delay", A: 0, B: 1, Ticks: 2}},
+		},
+	}
+	trace := verify.Trace{
+		{At: 5, Kind: "delay", A: intPtr(0), B: intPtr(1), Ticks: int64Ptr(2)},
+		{At: 6, Kind: "claim-coordination", Node: intPtr(0), Epoch: intPtr(1)},
+		{At: 7, Kind: "claim-coordination", Node: intPtr(1), Epoch: intPtr(1)},
+	}
+
+	got := verify.Check(schedule, trace)
+	if got.Pass || got.Invariant != "coordination-uniqueness" || got.TraceLine != 3 {
+		t.Fatalf("verdict = %+v, want coordination-uniqueness line 3", got)
 	}
 }
 

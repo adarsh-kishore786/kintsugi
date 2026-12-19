@@ -51,12 +51,7 @@ func Check(schedule sim.Schedule, trace Trace) Verdict {
 		return Verdict{Pass: true}
 	}
 
-	best := all[0]
-	for _, v := range all[1:] {
-		if violationBefore(v, best) {
-			best = v
-		}
-	}
+	best := selectViolation(all)
 	return Verdict{
 		Pass:      false,
 		Invariant: best.invariant,
@@ -64,6 +59,43 @@ func Check(schedule sim.Schedule, trace Trace) Verdict {
 		TraceLine: best.line,
 		Detail:    best.detail,
 	}
+}
+
+func selectViolation(all []violation) violation {
+	var safety, liveness []violation
+	for _, v := range all {
+		if v.invariant == "liveness-floor" {
+			liveness = append(liveness, v)
+		} else {
+			safety = append(safety, v)
+		}
+	}
+	if len(safety) == 0 {
+		return earliestViolation(liveness)
+	}
+	bestSafety := earliestViolation(safety)
+	if len(liveness) > 0 {
+		bestLive := earliestViolation(liveness)
+		// Regime rule 5: a wrong value in a clean window is both a #1
+		// violation and a #6 miss; when both convict the same trace line,
+		// keep liveness precedence so one failure is not double-named.
+		if bestLive.line == bestSafety.line {
+			return bestLive
+		}
+	}
+	// Safety violations outrank an unrelated liveness-floor failure, even
+	// when the liveness failure appears earlier in the trace.
+	return bestSafety
+}
+
+func earliestViolation(vs []violation) violation {
+	best := vs[0]
+	for _, v := range vs[1:] {
+		if violationBefore(v, best) {
+			best = v
+		}
+	}
+	return best
 }
 
 func violationBefore(a, b violation) bool {
@@ -588,9 +620,15 @@ func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace)
 	}
 
 	windowSeen := make(map[int]*sim.Op)
-	windowAcked := make(map[int]bool)
+	ackedOps := make(map[int]bool)
+	acceptedOps := make(map[int]bool)
+	rejectedOps := make(map[int]bool)
+	rejectedClean := make(map[int]bool)
 
-	checkWindow := func(startPos, endPos, endLine int) {
+	// checkWindow returns accepted-but-still-in-flight writes that should
+	// be carried into the next clean window when a fault boundary truncates
+	// this one.
+	checkWindow := func(startPos, endPos, endLine int, atBoundary bool) map[int]*sim.Op {
 		// Include schedule puts/deletes in this clean window even if the
 		// store emitted no trace entry for them.
 		for pos := startPos + 1; pos < len(ordered); pos++ {
@@ -606,16 +644,28 @@ func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace)
 			}
 		}
 
+		carry := make(map[int]*sim.Op)
 		ids := make([]int, 0, len(windowSeen))
 		for id := range windowSeen {
 			ids = append(ids, id)
 		}
 		sort.Ints(ids)
 		for _, id := range ids {
-			if windowAcked[id] {
+			if ackedOps[id] {
 				continue
 			}
 			op := windowSeen[id]
+			if rejectedOps[id] && !rejectedClean[id] {
+				// Refusal during a fault-active window is legal.
+				continue
+			}
+			if atBoundary && acceptedOps[id] && !rejectedOps[id] {
+				// The store accepted the write but the fault boundary
+				// interrupted the window before an ack could arrive. Do
+				// not convict it for this truncated window.
+				carry[id] = op
+				continue
+			}
 			out = append(out, violation{
 				invariant: "liveness-floor",
 				op:        op.ID,
@@ -623,6 +673,7 @@ func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace)
 				detail:    fmt.Sprintf("%s %q=%q was not acknowledged in a fault-free window", op.Kind, op.Key, op.Value),
 			})
 		}
+		return carry
 	}
 
 	crashed := make(map[int]bool)
@@ -631,16 +682,7 @@ func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace)
 
 	windowStart := -1
 	applyBoundary := func(pos int, at int64, kind string, node, a, b *int, line int) {
-		if !faultActive() {
-			checkWindow(windowStart, pos, line)
-		}
-		windowSeen = make(map[int]*sim.Op)
-		windowAcked = make(map[int]bool)
-		// In-flight writes do not stay concurrent across a fault boundary;
-		// otherwise one unacked accept during a fault could suppress read
-		// checks forever.
-		pendingWrites = make(map[string]map[int]bool)
-
+		wasClean := !faultActive()
 		switch kind {
 		case "crash":
 			if node != nil {
@@ -659,7 +701,26 @@ func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace)
 				delete(partitioned, [2]int{min(*a, *b), max(*a, *b)})
 			}
 		}
-		if !faultActive() {
+		nowClean := !faultActive()
+		if wasClean {
+			carry := checkWindow(windowStart, pos, line, true)
+			if nowClean {
+				// Delay/drop/duplicate/reorder do not enter a fault-active
+				// window; keep in-flight accepted writes for the next
+				// clean window. Entering fault-active drops them because
+				// the fault may legally justify a refusal.
+				windowSeen = carry
+			} else {
+				windowSeen = make(map[int]*sim.Op)
+			}
+		} else {
+			windowSeen = make(map[int]*sim.Op)
+		}
+		// In-flight writes do not stay concurrent across a fault boundary;
+		// otherwise one unacked accept during a fault could suppress read
+		// checks forever.
+		pendingWrites = make(map[string]map[int]bool)
+		if nowClean {
 			windowStart = pos
 		}
 	}
@@ -706,6 +767,22 @@ func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace)
 		// a promise regardless of faults, and later reads depend on it.
 		updateGlobal(e)
 
+		if op := opFor(ops, e); op != nil {
+			switch e.Kind {
+			case "accept":
+				acceptedOps[op.ID] = true
+			case "ack":
+				ackedOps[op.ID] = true
+			case "reject":
+				rejectedOps[op.ID] = true
+				if clean {
+					rejectedClean[op.ID] = true
+				} else {
+					delete(windowSeen, op.ID)
+				}
+			}
+		}
+
 		if !clean {
 			continue
 		}
@@ -715,11 +792,6 @@ func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace)
 				if _, ok := windowSeen[op.ID]; !ok {
 					windowSeen[op.ID] = op
 				}
-			}
-		}
-		if e.Kind == "ack" {
-			if id, ok := entryOpID(e); ok {
-				windowAcked[id] = true
 			}
 		}
 		if e.Kind == "read" {
@@ -771,7 +843,7 @@ func livenessViolations(schedule sim.Schedule, ops map[int]*sim.Op, trace Trace)
 		nextSynth++
 	}
 	if !faultActive() {
-		checkWindow(windowStart, -1, endLine)
+		checkWindow(windowStart, -1, endLine, false)
 	}
 	return out
 }
