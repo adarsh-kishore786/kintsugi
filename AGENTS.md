@@ -75,6 +75,7 @@ family, never in prompts).
 ```sh
 go test ./...                         # all Go tests
 go run ./agents                       # run the attack/heal harness (needs Nexus key)
+go run ./agents metrics               # agent evaluation snapshot (results/metrics.json)
 go run ./agents/eval -schedules suites/train   # evaluate schedules directly
 ```
 

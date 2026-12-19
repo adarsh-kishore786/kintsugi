@@ -150,6 +150,27 @@ quality gates → build → byte-identical full traces on the whole suite
   `report.json` / `report.html`.
 - `go run ./agents serve` → live dashboard on :8787 (polls /api/state).
 - `go run ./agents reset` → clean demo state (never touches `main`/`store/`).
+- `go run ./agents metrics` → agent evaluation snapshot (`results/metrics.json` + table):
+  - **Attack**: model calls, valid proposals, admitted, ASR (per proposal and
+    per call), outcome breakdown (admitted/near-miss/undiscriminating/
+    duplicate/admit-rejected/invalid), duplicate & near-miss rates, unique
+    failure classes (descriptor cells = invariant × fault kinds × op kinds),
+    invariant coverage, novel-class rate.
+  - **Diversity**: within-loop mean pairwise Jaccard distance of hypothesis
+    text, unique-hypothesis rate, distinct invariants/fault kinds/cells per
+    cycle; across-loop cross-cycle hypothesis distance and cross-cycle
+    novel-cell rate.
+  - **Heal**: heal cycles, success rate, plausible@1 (first-patch acceptance),
+    patch-attempt mean/median, turns-to-fix mean/median/p95 (model turns),
+    tool calls/cycle, rejection breakdown by gate.
+  - **Mitigation**: in-cycle healed/failures from cycles; final-store
+    evaluation of admitted schedules (deterministic `RunSuite` against the
+    latest accepted archive snapshot or branch worktree) → mitigated rate and
+    still-failing list.
+  - **Held-out / growth / efficiency**: last held-out pass, Δ gap mean/max/min,
+    held-out regression events; growth points and last train pass rate;
+    model calls, tokens, cost per cycle / admitted attack / accepted heal /
+    unique failure class, last efficiency metrics.
 
 ## 6. Next steps
 

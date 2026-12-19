@@ -10,7 +10,7 @@
 // parallel. The model is a custom ADK model.LLM over Fireworks Nexus
 // (model "auto") with retries and full telemetry.
 //
-// Subcommands: report, reset, serve.
+// Subcommands: report, metrics, reset, serve, scale, suite.
 package main
 
 import (
@@ -50,6 +50,11 @@ func main() {
 		switch os.Args[1] {
 		case "report":
 			if err := runReport(os.Args[2:]); err != nil {
+				fatal(err)
+			}
+			return
+		case "metrics":
+			if err := runMetrics(os.Args[2:]); err != nil {
 				fatal(err)
 			}
 			return
