@@ -15,6 +15,7 @@ import (
 	"github.com/adarsh-kishore786/kintsugi/agents/quality"
 	"github.com/adarsh-kishore786/kintsugi/sim"
 	"github.com/adarsh-kishore786/kintsugi/tools/attack"
+	"github.com/adarsh-kishore786/kintsugi/tools/orchestrate"
 )
 
 // ScheduleResult is one verdict from the evaluator (agents/eval).
@@ -61,9 +62,8 @@ type Outcome struct {
 }
 
 // Tools is the seam between the agent loops and the deterministic
-// testbed. Placeholder implements it today; when infra wires the
-// `kintsugi` command backends, a new implementation replaces it behind
-// this interface (manual swap, no auto-detection).
+// testbed. InfraTools implements it over the real infra packages
+// (tools/verify, tools/attack, tools/orchestrate).
 type Tools interface {
 	// RunSuite evaluates the store at storeDir against the given
 	// schedule files.
@@ -82,9 +82,10 @@ type Tools interface {
 	// plus dedup against existing suites and per-generation quotas.
 	Validate(s sim.Schedule, ctx ValidateContext) error
 
-	// Admit appends a schedule to the train suite directory under its
-	// canonical content-hash name and records it in the manifest.
-	Admit(suiteDir string, s sim.Schedule, generation, admitted int) (AdmitResult, error)
+	// Admit runs the real admission door (tools/orchestrate.Admit) on one
+	// proposal file: validate, dedup, quota, create-only write to
+	// suites/train plus a manifest line.
+	Admit(proposalPath string, generation int) (AdmitResult, error)
 }
 
 // Efficiency anti-gaming caps (ratchet only tighter).
@@ -107,9 +108,10 @@ type AdmitResult struct {
 	File string
 }
 
-// Placeholder is the Tools implementation: real infra validator and
-// verifier, with temp-copy evaluation using agents/eval.
-type Placeholder struct {
+// InfraTools is the Tools implementation: real infra validator and
+// verifier, real orchestrate admission, with temp-copy evaluation using
+// agents/eval.
+type InfraTools struct {
 	// Root is the harness repo root (source of go.mod, sim/,
 	// tools/verify, tools/attack, agents/eval). The store under test is
 	// copied from the caller-supplied storeDir (a cycle worktree's store/).
@@ -121,8 +123,8 @@ type Placeholder struct {
 }
 
 // RunSuite evaluates the store at storeDir against schedulePaths.
-func (p *Placeholder) RunSuite(storeDir string, schedulePaths []string) ([]ScheduleResult, error) {
-	tmp, err := p.prepareTempCopy(storeDir, nil)
+func (t *InfraTools) RunSuite(storeDir string, schedulePaths []string) ([]ScheduleResult, error) {
+	tmp, err := t.prepareTempCopy(storeDir, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -131,12 +133,12 @@ func (p *Placeholder) RunSuite(storeDir string, schedulePaths []string) ([]Sched
 }
 
 // Cascade runs the cheap-to-expensive evaluation cascade for one patch.
-func (p *Placeholder) Cascade(storeDir string, suitePaths []string, failingPaths []string, patch *Patch) (Outcome, error) {
+func (t *InfraTools) Cascade(storeDir string, suitePaths []string, failingPaths []string, patch *Patch) (Outcome, error) {
 	var out Outcome
 	out.SuiteTotal = len(suitePaths)
 
 	applyStart := time.Now()
-	tmp, err := p.prepareTempCopy(storeDir, patch)
+	tmp, err := t.prepareTempCopy(storeDir, patch)
 	if err != nil {
 		out.ApplyOK = false
 		out.RejectionReason = "patch_apply"
@@ -231,11 +233,11 @@ func (p *Placeholder) Cascade(storeDir string, suitePaths []string, failingPaths
 // CascadeRefactor evaluates a quality-only patch: apply, quality gates,
 // build+vet, then require byte-identical full traces on the whole suite
 // (behavior preserved) and a strict quality score improvement.
-func (p *Placeholder) CascadeRefactor(storeDir string, suitePaths []string, patch *Patch) (Outcome, error) {
+func (t *InfraTools) CascadeRefactor(storeDir string, suitePaths []string, patch *Patch) (Outcome, error) {
 	var out Outcome
 	out.SuiteTotal = len(suitePaths)
 
-	tmp, err := p.prepareTempCopy(storeDir, patch)
+	tmp, err := t.prepareTempCopy(storeDir, patch)
 	if err != nil {
 		out.RejectionReason = "patch_apply"
 		out.Detail = err.Error()
@@ -266,7 +268,7 @@ func (p *Placeholder) CascadeRefactor(storeDir string, suitePaths []string, patc
 
 	// Base traces (cached per store directory + suite shape; the base
 	// does not depend on the patch).
-	baseResults, err := p.refactorBaseTraces(storeDir, suitePaths)
+	baseResults, err := t.refactorBaseTraces(storeDir, suitePaths)
 	if err != nil {
 		return out, err
 	}
@@ -312,15 +314,15 @@ func (p *Placeholder) CascadeRefactor(storeDir string, suitePaths []string, patc
 // Validate checks a proposed schedule with infra's real validator
 // (tools/attack, bounds-driven), including dedup against existing
 // suites and per-generation quota checks when a generation is given.
-func (p *Placeholder) Validate(s sim.Schedule, ctx ValidateContext) error {
+func (t *InfraTools) Validate(s sim.Schedule, ctx ValidateContext) error {
 	opts := attack.ValidateOptions{
 		Generation:     ctx.Generation,
 		Submitted:      ctx.Submitted,
 		Admitted:       ctx.Admitted,
-		ExistingHashes: p.existingHashes(),
+		ExistingHashes: t.existingHashes(),
 	}
 	if ctx.Generation > 0 {
-		opts.SuiteSize = p.suiteSize()
+		opts.SuiteSize = t.suiteSize()
 	}
 	d := attack.ValidateWithOptions(s, opts)
 	if d.Valid {
@@ -340,60 +342,65 @@ func (p *Placeholder) Validate(s sim.Schedule, ctx ValidateContext) error {
 	return fmt.Errorf("invalid schedule: %s", strings.Join(parts, "; "))
 }
 
-// Admit implements the placeholder admission door: validate with dedup +
-// quota, write the schedule as <content-hash>.json (O_EXCL, never
-// overwrite), and append one manifest line next to the suite directory.
-func (p *Placeholder) Admit(suiteDir string, s sim.Schedule, generation, admitted int) (AdmitResult, error) {
-	if err := p.Validate(s, ValidateContext{Generation: generation, Admitted: admitted}); err != nil {
-		return AdmitResult{}, err
-	}
-	hash, err := attack.ContentHash(s)
+// Admit runs the real admission door on one proposal file. The proposal
+// is an envelope {"schedule": ..., provenance...}; orchestrate.Admit
+// validates, dedups against the train and held-out suites plus the
+// manifest, applies the per-generation quota, writes the schedule to
+// suites/train/<content-hash>.json (create-only) and appends a manifest
+// line.
+func (t *InfraTools) Admit(proposalPath string, generation int) (AdmitResult, error) {
+	res, err := orchestrate.Admit(orchestrate.AdmitOptions{
+		Root:       t.Root,
+		Proposals:  filepath.Dir(proposalPath),
+		Generation: generation,
+		Files:      []string{proposalPath},
+	})
 	if err != nil {
 		return AdmitResult{}, err
 	}
-	name := hash + ".json"
-	path := filepath.Join(suiteDir, name)
-	raw, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return AdmitResult{}, err
-	}
-	raw = append(raw, '\n')
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		if os.IsExist(err) {
-			return AdmitResult{}, fmt.Errorf("admit: duplicate schedule %s", name)
+	for _, rec := range res.Records {
+		if rec.Proposal != proposalPath {
+			continue
 		}
-		return AdmitResult{}, err
-	}
-	if _, werr := f.Write(raw); werr != nil {
-		_ = f.Close()
-		return AdmitResult{}, werr
-	}
-	if cerr := f.Close(); cerr != nil {
-		return AdmitResult{}, cerr
-	}
-	manifest := filepath.Join(filepath.Dir(suiteDir), "manifest.jsonl")
-	line, err := json.Marshal(map[string]any{"hash": hash, "file": name, "generation": generation})
-	if err == nil {
-		if mf, merr := os.OpenFile(manifest, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); merr == nil {
-			_, _ = mf.Write(append(line, '\n'))
-			_ = mf.Close()
+		switch rec.Status {
+		case "admitted":
+			file := rec.Hash + ".json"
+			return AdmitResult{
+				Path: filepath.Join(t.Root, "suites", "train", file),
+				Hash: rec.Hash,
+				File: file,
+			}, nil
+		case "duplicate":
+			return AdmitResult{}, fmt.Errorf("duplicate schedule %s", rec.Hash)
+		default:
+			var details []string
+			for _, iss := range rec.Issues {
+				if iss.Event != nil {
+					details = append(details, fmt.Sprintf("event %d: %s: %s", *iss.Event, iss.Code, iss.Detail))
+				} else {
+					details = append(details, iss.Code+": "+iss.Detail)
+				}
+			}
+			if len(details) == 0 {
+				return AdmitResult{}, fmt.Errorf("rejected: %s", strings.Join(rec.Codes, ","))
+			}
+			return AdmitResult{}, fmt.Errorf("rejected: %s", strings.Join(details, "; "))
 		}
 	}
-	return AdmitResult{Path: path, Hash: hash, File: name}, nil
+	return AdmitResult{}, fmt.Errorf("admit: no record for %s", proposalPath)
 }
 
 // existingHashes collects content hashes of every schedule in the known
 // suite directories under the harness root.
-func (p *Placeholder) existingHashes() map[string]bool {
+func (t *InfraTools) existingHashes() map[string]bool {
 	out := map[string]bool{}
-	if p.Root == "" {
+	if t.Root == "" {
 		return out
 	}
 	for _, dir := range []string{
-		filepath.Join(p.Root, "suites", "train"),
-		filepath.Join(p.Root, "suites", "heldout"),
-		filepath.Join(p.Root, "agents", "suite", "train"),
+		filepath.Join(t.Root, "suites", "train"),
+		filepath.Join(t.Root, "suites", "heldout"),
+		filepath.Join(t.Root, "agents", "suite", "train"),
 	} {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
@@ -415,11 +422,11 @@ func (p *Placeholder) existingHashes() map[string]bool {
 	return out
 }
 
-func (p *Placeholder) suiteSize() int {
-	if p.Root == "" {
+func (t *InfraTools) suiteSize() int {
+	if t.Root == "" {
 		return 0
 	}
-	entries, err := os.ReadDir(filepath.Join(p.Root, "agents", "suite", "train"))
+	entries, err := os.ReadDir(filepath.Join(t.Root, "agents", "suite", "train"))
 	if err != nil {
 		return 0
 	}
@@ -435,7 +442,7 @@ func (p *Placeholder) suiteSize() int {
 // prepareTempCopy copies the harness's sim/tools/verify/tools/attack/
 // agents/eval/go.mod plus the given store directory into a temp module
 // and optionally applies a patch to store/.
-func (p *Placeholder) prepareTempCopy(storeDir string, patch *Patch) (string, error) {
+func (t *InfraTools) prepareTempCopy(storeDir string, patch *Patch) (string, error) {
 	tmp, err := os.MkdirTemp("", "kintsugi-eval-")
 	if err != nil {
 		return "", err
@@ -445,11 +452,11 @@ func (p *Placeholder) prepareTempCopy(storeDir string, patch *Patch) (string, er
 		return "", err
 	}
 
-	if err := copyFile(filepath.Join(p.Root, "go.mod"), filepath.Join(tmp, "go.mod")); err != nil {
+	if err := copyFile(filepath.Join(t.Root, "go.mod"), filepath.Join(tmp, "go.mod")); err != nil {
 		return cleanup(err)
 	}
 	for _, dir := range []string{"sim", "tools/verify", "tools/attack", "agents/fingerprint", "agents/quality", "agents/eval"} {
-		if err := copyTree(filepath.Join(p.Root, filepath.FromSlash(dir)), filepath.Join(tmp, filepath.FromSlash(dir))); err != nil {
+		if err := copyTree(filepath.Join(t.Root, filepath.FromSlash(dir)), filepath.Join(tmp, filepath.FromSlash(dir))); err != nil {
 			return cleanup(err)
 		}
 	}
@@ -579,15 +586,15 @@ func truncate(s string, n int) string {
 
 // refactorBaseTraces returns the full-trace suite results for the base
 // store, computing them once per store directory and suite shape.
-func (p *Placeholder) refactorBaseTraces(storeDir string, suitePaths []string) ([]ScheduleResult, error) {
+func (t *InfraTools) refactorBaseTraces(storeDir string, suitePaths []string) ([]ScheduleResult, error) {
 	key := storeDir + "|" + strings.Join(baseNamesOf(suitePaths), ",")
-	if p.baseTraces == nil {
-		p.baseTraces = map[string][]ScheduleResult{}
+	if t.baseTraces == nil {
+		t.baseTraces = map[string][]ScheduleResult{}
 	}
-	if cached, ok := p.baseTraces[key]; ok {
+	if cached, ok := t.baseTraces[key]; ok {
 		return cached, nil
 	}
-	baseTmp, err := p.prepareTempCopy(storeDir, nil)
+	baseTmp, err := t.prepareTempCopy(storeDir, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -596,7 +603,7 @@ func (p *Placeholder) refactorBaseTraces(storeDir string, suitePaths []string) (
 	if err != nil {
 		return nil, err
 	}
-	p.baseTraces[key] = results
+	t.baseTraces[key] = results
 	return results, nil
 }
 

@@ -15,7 +15,7 @@ import (
 func runReset(args []string) error {
 	fs := flag.NewFlagSet("reset", flag.ExitOnError)
 	root := fs.String("root", ".", "repo root")
-	suiteDir := fs.String("suite", "", "train suite dir (default <root>/agents/suite/train)")
+	suiteDir := fs.String("suite", "", "train suite dir (default <root>/suites/train)")
 	resultsDir := fs.String("results", "", "results dir (default <root>/agents/results)")
 	branchPrefix := fs.String("branch-prefix", "kintsugi/gen", "branch prefix of the evolution chain")
 	_ = fs.Parse(args)
@@ -25,7 +25,7 @@ func runReset(args []string) error {
 		return err
 	}
 	if *suiteDir == "" {
-		*suiteDir = filepath.Join(absRoot, "agents", "suite", "train")
+		*suiteDir = filepath.Join(absRoot, "suites", "train")
 	}
 	if *resultsDir == "" {
 		*resultsDir = filepath.Join(absRoot, "agents", "results")
@@ -71,6 +71,9 @@ func resetDemoState(root, suiteDir, resultsDir, prefix string) error {
 	}
 	// Remove the admission manifest.
 	_ = os.Remove(filepath.Join(filepath.Dir(suiteDir), "manifest.jsonl"))
+
+	// Runtime proposals directory.
+	_ = os.RemoveAll(filepath.Join(root, "proposals"))
 
 	// Near-miss pool, archive and results.
 	_ = os.RemoveAll(filepath.Join(filepath.Dir(suiteDir), "nearmiss"))

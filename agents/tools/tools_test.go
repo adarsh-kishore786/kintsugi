@@ -23,7 +23,7 @@ func repoRoot(t *testing.T) string {
 
 func schedulePaths(t *testing.T, root string) []string {
 	t.Helper()
-	dir := filepath.Join(root, "agents", "suite", "train")
+	dir := filepath.Join(root, "suites", "train")
 	matches, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestValidateSeedSchedules(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", p, err)
 		}
-		if err := (&Placeholder{}).Validate(s, ValidateContext{}); err != nil {
+		if err := (&InfraTools{}).Validate(s, ValidateContext{}); err != nil {
 			t.Errorf("%s rejected by Validate: %v", p, err)
 		}
 	}
@@ -58,20 +58,20 @@ func TestValidateRejectsDegenerate(t *testing.T) {
 			{At: 20, Op: &sim.Op{ID: 2, Client: 1, Kind: "get", Key: "alpha", To: 0}},
 		},
 	}
-	if err := (&Placeholder{}).Validate(s, ValidateContext{}); err == nil {
+	if err := (&InfraTools{}).Validate(s, ValidateContext{}); err == nil {
 		t.Fatal("expected get-only schedule to be rejected")
 	}
 
 	// Wrong node count.
 	s2 := sim.Schedule{Seed: 10, Nodes: 5, Events: s.Events}
-	if err := (&Placeholder{}).Validate(s2, ValidateContext{}); err == nil {
+	if err := (&InfraTools{}).Validate(s2, ValidateContext{}); err == nil {
 		t.Fatal("expected nodes != 3 to be rejected")
 	}
 }
 
 func TestRunSuiteStubFailsLiveness(t *testing.T) {
 	root := repoRoot(t)
-	tr := &Placeholder{Root: root}
+	tr := &InfraTools{Root: root}
 	results, err := tr.RunSuite(filepath.Join(root, "store"), schedulePaths(t, root))
 	if err != nil {
 		t.Fatalf("RunSuite: %v", err)
@@ -170,7 +170,7 @@ func (c *Cluster) Step(event Event) []Effect {
 
 func TestCascadeAcceptsImprovingPatch(t *testing.T) {
 	root := repoRoot(t)
-	tr := &Placeholder{Root: root}
+	tr := &InfraTools{Root: root}
 	paths := schedulePaths(t, root)
 	p, err := ParsePatch(sharedMapPatch)
 	if err != nil {
@@ -271,7 +271,7 @@ func writeRefactorBase(t *testing.T, root string) string {
 
 func TestCascadeRefactorAcceptsBehaviorIdenticalCleanup(t *testing.T) {
 	root := repoRoot(t)
-	tr := &Placeholder{Root: root}
+	tr := &InfraTools{Root: root}
 	storeDir := writeRefactorBase(t, root)
 	paths := schedulePaths(t, root)
 	if len(paths) > 4 {
@@ -295,7 +295,7 @@ func TestCascadeRefactorAcceptsBehaviorIdenticalCleanup(t *testing.T) {
 
 func TestCascadeRefactorRejectsBehaviorChange(t *testing.T) {
 	root := repoRoot(t)
-	tr := &Placeholder{Root: root}
+	tr := &InfraTools{Root: root}
 	storeDir := writeRefactorBase(t, root)
 	paths := schedulePaths(t, root)
 	if len(paths) > 4 {

@@ -75,18 +75,18 @@ func setupTempRepo(t *testing.T) string {
 	root := t.TempDir()
 	for _, rel := range []string{
 		"go.mod", "sim", "store", "tools/verify", "tools/attack",
-		"agents/fingerprint", "agents/quality", "agents/eval", "agents/suite/train",
+		"agents/fingerprint", "agents/quality", "agents/eval", "suites/train",
 	} {
 		copyRec(t, filepath.Join(srcRoot, filepath.FromSlash(rel)), filepath.Join(root, filepath.FromSlash(rel)))
 	}
 	// Temp repos start with the 3 anchor seed schedules only.
-	if entries, _ := os.ReadDir(filepath.Join(root, "agents", "suite", "train")); len(entries) > 0 {
+	if entries, _ := os.ReadDir(filepath.Join(root, "suites", "train")); len(entries) > 0 {
 		for _, e := range entries {
 			n := e.Name()
 			if n == "seed-001.json" || n == "seed-002.json" || n == "seed-003.json" {
 				continue
 			}
-			_ = os.Remove(filepath.Join(root, "agents", "suite", "train", n))
+			_ = os.Remove(filepath.Join(root, "suites", "train", n))
 		}
 	}
 	runGitT(t, root, "init", "-b", "main")
@@ -255,13 +255,13 @@ func TestBranchWorktreeFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Temp repos start with the 3 anchor seed schedules only.
-	if entries, _ := os.ReadDir(filepath.Join(root, "agents", "suite", "train")); len(entries) > 0 {
+	if entries, _ := os.ReadDir(filepath.Join(root, "suites", "train")); len(entries) > 0 {
 		for _, e := range entries {
 			n := e.Name()
 			if n == "seed-001.json" || n == "seed-002.json" || n == "seed-003.json" {
 				continue
 			}
-			_ = os.Remove(filepath.Join(root, "agents", "suite", "train", n))
+			_ = os.Remove(filepath.Join(root, "suites", "train", n))
 		}
 	}
 	runGitT(t, root, "init", "-b", "main")
@@ -334,7 +334,7 @@ func TestRunCycleWithFakeNexus(t *testing.T) {
 
 	cfg := runConfig{
 		root:         root,
-		suiteDir:     filepath.Join(root, "agents", "suite", "train"),
+		suiteDir:     filepath.Join(root, "suites", "train"),
 		resultsDir:   filepath.Join(root, "agents", "results"),
 		cycles:       1,
 		attack:       false,
@@ -409,8 +409,8 @@ func TestAttackFanoutWithFakeNexus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr := &tools.Placeholder{Root: root}
-	suiteDir := filepath.Join(root, "agents", "suite", "train")
+	tr := &tools.InfraTools{Root: root}
+	suiteDir := filepath.Join(root, "suites", "train")
 	resultsDir := filepath.Join(root, "agents", "results")
 	suiteEntries, err := loadSuiteEntries(suiteDir)
 	if err != nil {
@@ -421,7 +421,7 @@ func TestAttackFanoutWithFakeNexus(t *testing.T) {
 		Client:       client,
 		ResultsDir:   resultsDir,
 		SuiteDir:     suiteDir,
-		NearMissDir:  filepath.Join(root, "agents", "suite", "nearmiss"),
+		NearMissDir:  filepath.Join(root, "suites", "nearmiss"),
 		StoreDir:     filepath.Join(root, "store"),
 		Branch:       "kintsugi/gen-001",
 		Cycle:        1,
@@ -454,9 +454,9 @@ func TestAttackFanoutWithFakeNexus(t *testing.T) {
 
 func TestResetDemoState(t *testing.T) {
 	root := setupTempRepo(t)
-	suiteDir := filepath.Join(root, "agents", "suite", "train")
+	suiteDir := filepath.Join(root, "suites", "train")
 	resultsDir := filepath.Join(root, "agents", "results")
-	nearDir := filepath.Join(root, "agents", "suite", "nearmiss")
+	nearDir := filepath.Join(root, "suites", "nearmiss")
 
 	bi, err := createCycleWorktree(root, "kintsugi/gen", "main", 1)
 	if err != nil {
@@ -515,7 +515,7 @@ func TestScaleArmWithFakeNexus(t *testing.T) {
 
 	args := []string{
 		"-root", root,
-		"-suite", filepath.Join(root, "agents", "suite", "train"),
+		"-suite", filepath.Join(root, "suites", "train"),
 		"-results", filepath.Join(root, "agents", "results"),
 		"-fanouts", "1",
 		"-wall", "1ms",
@@ -590,7 +590,7 @@ func TestRefactorGenerationWithFakeNexus(t *testing.T) {
 
 	cfg := runConfig{
 		root:          root,
-		suiteDir:      filepath.Join(root, "agents", "suite", "train"),
+		suiteDir:      filepath.Join(root, "suites", "train"),
 		resultsDir:    filepath.Join(root, "agents", "results"),
 		cycles:        2,
 		attack:        false,

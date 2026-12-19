@@ -25,6 +25,7 @@ import (
 )
 
 type attackConfig struct {
+	Root            string
 	Tools           tools.Tools
 	Client          *nexusClient
 	ResultsDir      string
@@ -45,6 +46,7 @@ type attackConfig struct {
 	NextSeq         int
 	submitted       *atomic.Int64
 	admitted        *atomic.Int64
+	admitMu         *sync.Mutex
 }
 
 type attackOutcome struct {
@@ -61,6 +63,8 @@ func runAttackFanout(ctx context.Context, cfg attackConfig) attackOutcome {
 	var submitted, admitted atomic.Int64
 	cfg.submitted = &submitted
 	cfg.admitted = &admitted
+	admMu := sync.Mutex{}
+	cfg.admitMu = &admMu
 	results := make([]attackAttemptResult, cfg.Fanout)
 	var wg sync.WaitGroup
 	for i := 0; i < cfg.Fanout; i++ {
@@ -331,13 +335,53 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 		}
 	}
 
-	admCount := int64(0)
-	if cfg.admitted != nil {
-		admCount = cfg.admitted.Load()
+	// Admission goes through the real orchestrate door: write the
+	// proposal envelope (schedule + provenance) into proposals/, then
+	// let orchestrate.Admit validate, dedup, quota-check, write to
+	// suites/train and append the manifest line. Serialized across the
+	// fan-out (the door reads and appends the manifest).
+	root := cfg.Root
+	if root == "" {
+		root = filepath.Dir(filepath.Dir(cfg.SuiteDir))
 	}
-	admitRes, err := cfg.Tools.Admit(cfg.SuiteDir, sched, cfg.Cycle, int(admCount))
-	if err != nil {
+	schedRaw, merr := json.Marshal(sched)
+	if merr != nil {
+		last.Error = "admit: " + merr.Error()
+		return res
+	}
+	envelope := map[string]any{
+		"hypothesis":         last.Hypothesis,
+		"targeted_invariant": last.Invariant,
+		"attempt_id":         rec.AttemptID,
+		"mode":               rec.Mode,
+		"schedule":           json.RawMessage(schedRaw),
+	}
+	envRaw, merr := json.MarshalIndent(envelope, "", "  ")
+	if merr != nil {
+		last.Error = "admit: " + merr.Error()
+		return res
+	}
+	envDir := filepath.Join(root, "proposals")
+	if err := os.MkdirAll(envDir, 0o755); err != nil {
 		last.Error = "admit: " + err.Error()
+		return res
+	}
+	envPath := filepath.Join(envDir, rec.AttemptID+".json")
+	if err := os.WriteFile(envPath, append(envRaw, '\n'), 0o644); err != nil {
+		last.Error = "admit: " + err.Error()
+		return res
+	}
+	var admitRes tools.AdmitResult
+	var admErr error
+	if cfg.admitMu != nil {
+		cfg.admitMu.Lock()
+		admitRes, admErr = cfg.Tools.Admit(envPath, cfg.Cycle)
+		cfg.admitMu.Unlock()
+	} else {
+		admitRes, admErr = cfg.Tools.Admit(envPath, cfg.Cycle)
+	}
+	if admErr != nil {
+		last.Error = "admit: " + admErr.Error()
 		return res
 	}
 	if cfg.admitted != nil {

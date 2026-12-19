@@ -77,7 +77,7 @@ func main() {
 	}
 
 	root := flag.String("root", ".", "repo root")
-	suiteDir := flag.String("suite", "", "train suite dir (default <root>/agents/suite/train)")
+	suiteDir := flag.String("suite", "", "train suite dir (default <root>/suites/train)")
 	resultsDir := flag.String("results", "", "results dir (default <root>/agents/results)")
 	cycles := flag.Int("cycles", 1, "number of generation cycles to run")
 	attack := flag.Bool("attack", true, "run the attack fan-out each cycle")
@@ -117,7 +117,7 @@ func main() {
 		refactorEvery: *refactorEvery,
 	}
 	if cfg.suiteDir == "" {
-		cfg.suiteDir = filepath.Join(absRoot, "agents", "suite", "train")
+		cfg.suiteDir = filepath.Join(absRoot, "suites", "train")
 	}
 	if cfg.resultsDir == "" {
 		cfg.resultsDir = filepath.Join(absRoot, "agents", "results")
@@ -138,7 +138,7 @@ func runCycles(cfg runConfig) error {
 		return err
 	}
 	ctx := context.Background()
-	tr := &tools.Placeholder{Root: cfg.root}
+	tr := &tools.InfraTools{Root: cfg.root}
 
 	rs := &cycleRunState{}
 
@@ -200,7 +200,7 @@ type cycleRunState struct {
 
 // runOneCycle prepares the next generation branch/worktree and runs one
 // ADK cycle workflow.
-func runOneCycle(ctx context.Context, cfg runConfig, client *nexusClient, tr *tools.Placeholder, rs *cycleRunState, attempt int) (*cycleState, int, branchInfo, error) {
+func runOneCycle(ctx context.Context, cfg runConfig, client *nexusClient, tr *tools.InfraTools, rs *cycleRunState, attempt int) (*cycleState, int, branchInfo, error) {
 	latest, latestGen, err := latestGenBranch(cfg.root, cfg.branchPrefix)
 	if err != nil {
 		return nil, 0, branchInfo{}, err
@@ -330,18 +330,18 @@ func runSuiteGen(args []string) error {
 	count := fs.Int("count", 60, "anchor train schedules")
 	heldoutCount := fs.Int("heldout-count", 30, "heldout schedules")
 	seedBase := fs.Int64("seed-base", 2000, "base seed for train; heldout adds 1000000")
-	out := fs.String("out", "", "train suite dir (default <root>/agents/suite/train)")
-	heldoutOut := fs.String("heldout-out", "", "heldout suite dir (default <root>/agents/suite/heldout)")
+	out := fs.String("out", "", "train suite dir (default <root>/suites/train)")
+	heldoutOut := fs.String("heldout-out", "", "heldout suite dir (default <root>/suites/heldout)")
 	_ = fs.Parse(args)
 	absRoot, err := filepath.Abs(*root)
 	if err != nil {
 		return err
 	}
 	if *out == "" {
-		*out = filepath.Join(absRoot, "agents", "suite", "train")
+		*out = filepath.Join(absRoot, "suites", "train")
 	}
 	if *heldoutOut == "" {
-		*heldoutOut = filepath.Join(absRoot, "agents", "suite", "heldout")
+		*heldoutOut = filepath.Join(absRoot, "suites", "heldout")
 	}
 	if err := generateSuite(*out, *count, *seedBase, false); err != nil {
 		return err

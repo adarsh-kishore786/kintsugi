@@ -53,7 +53,7 @@ func runScale(args []string) error {
 		return err
 	}
 	if *suiteDir == "" {
-		*suiteDir = filepath.Join(absRoot, "agents", "suite", "train")
+		*suiteDir = filepath.Join(absRoot, "suites", "train")
 	}
 	if *resultsDir == "" {
 		*resultsDir = filepath.Join(absRoot, "agents", "results")
@@ -80,7 +80,7 @@ func runScale(args []string) error {
 		return err
 	}
 	ctx := context.Background()
-	tr := &tools.Placeholder{Root: absRoot}
+	tr := &tools.InfraTools{Root: absRoot}
 
 	scaleDir := filepath.Join(*resultsDir, "scale")
 	if err := os.MkdirAll(scaleDir, 0o755); err != nil {

@@ -34,12 +34,13 @@ Two adversarial loops around the frozen testbed:
   tool declarations). Exact telemetry (served model, tokens, cost,
   latency, retries) travels in `LLMResponse.CustomMetadata` and is logged
   by `AfterModelCallbacks`.
-- **Tools layer** — `agents/tools` seam: temp-copy evaluation using the
-  **real** verifier (`tools/verify`: `verify.Run`) and the **real**
-  validator (`tools/attack`: `attack.ValidateWithOptions` with canonical
-  `ContentHash` dedup + quota context). `Admit` is a placeholder hash
-  door: validates with dedup/quota, writes `<content-hash>.json` (O_EXCL)
-  and appends `agents/suite/manifest.jsonl` until `orchestrate admit` lands.
+- **Tools layer** — `agents/tools` seam (`InfraTools`): temp-copy
+  evaluation using the **real** verifier (`tools/verify`: `verify.Run`),
+  the **real** validator (`tools/attack`: `attack.ValidateWithOptions`
+  with canonical `ContentHash` dedup + quota context), and the **real**
+  admission door (`tools/orchestrate.Admit`): attack proposals are
+  written as envelopes to `proposals/`, admitted schedules land in
+  `suites/train/<content-hash>.json` with a `suites/manifest.jsonl` line.
 - **Signals** — heal failures carry the failing schedule JSON, full trace
   (capped) + `Truncated`, and a `read_schedule` tool. Attack context
   carries current suite verdicts, previous attack attempts, and
@@ -109,10 +110,12 @@ agents/
   limits.go          snapshot of tools/attack/internal/bounds limits
   fingerprint/       deterministic protocol-state atom set from schedule+trace
   quality/           static quality gates + quality score for store/
-  suite/train/       train suite schedules (3 anchors + generated seeds + admitted attacks)
-  suite/heldout/     sealed held-out schedules (runtime only, gitignored)
   results/           runtime only, gitignored
   workspaces/        runtime only, gitignored
+suites/
+  train/             train suite schedules (3 anchors + generated seeds + admitted attacks)
+  heldout/           sealed held-out schedules (never enter prompts)
+proposals/           runtime attack proposal envelopes, gitignored
 ```
 
 ## 4. Evaluation cascade (agents/tools)
@@ -150,7 +153,5 @@ quality gates → build → byte-identical full traces on the whole suite
 
 ## 6. Next steps
 
-- Swap `Admit` placeholder when `orchestrate admit` backend lands.
 - Feedback atoms (`orchestrate feedback`) for attack steering.
-- Scaling runner (attack fan-out {1,5,25} arms, isolated `scale-*` chains).
 - Wire the live demo flow (see `demo/`, human-facing).

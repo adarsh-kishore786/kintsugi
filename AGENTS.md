@@ -37,7 +37,8 @@ web/        TypeScript dashboard
 - `store/` started as an honest stub floor. After the loop starts, no
   human edits `store/` — only accepted harness patches do.
 - Harness code lives in `agents/` (gitignored runtime dirs:
-  `agents/results/`, `agents/suite/nearmiss/`, `agents/workspaces/`).
+  `agents/results/`, `agents/workspaces/`, `suites/nearmiss/`,
+  `suites/manifest.jsonl`, `proposals/`).
 
 ## Determinism (non-negotiable in `sim/` and `store/`)
 
@@ -54,21 +55,27 @@ web/        TypeScript dashboard
   `coordination-uniqueness`, `history-prefix-agreement`,
   `durable-write-survive-restart`, `liveness-floor`.
 
-## Harness and placeholders
+## Harness
 
 The harness in `agents/` is built on **Google ADK Go v2**
 (`google.golang.org/adk/v2`): heal/attack agents are `LlmAgent`s with
-typed function tools, and a cycle is an ADK workflow graph. Verdicts and
-validation come from the real infra packages (`tools/verify`,
-`tools/attack`). Only schedule admission (`Admit`) is still a placeholder
-(writes to `agents/suite/train/`) until `orchestrate admit` lands.
+typed function tools, and a cycle is an ADK workflow graph. Verdicts,
+validation, and admission all come from the real infra packages:
+`tools/verify` (verdicts), `tools/attack` (validation, dedup, quota),
+and `tools/orchestrate` (`Admit`: proposal files in `proposals/` →
+`suites/train/<hash>.json` + `suites/manifest.jsonl`). No placeholder
+doors remain.
+
+Suites live under `suites/`: `suites/train/` (3 anchor seeds + generated
+seeds + admitted attack schedules), `suites/heldout/` (sealed held-out
+family, never in prompts).
 
 ## Commands
 
 ```sh
 go test ./...                         # all Go tests
 go run ./agents                       # run the attack/heal harness (needs Nexus key)
-go run ./agents/eval -schedules agents/suite/train   # evaluate schedules directly
+go run ./agents/eval -schedules suites/train   # evaluate schedules directly
 ```
 
 If `go` is not on PATH on this machine, use

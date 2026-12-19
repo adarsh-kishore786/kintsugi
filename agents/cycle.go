@@ -20,7 +20,7 @@ import (
 // cycle: suite -> attack -> heal -> route -> commit | cleanup.
 type cycleState struct {
 	Cfg            *runConfig
-	Tools          *tools.Placeholder
+	Tools          *tools.InfraTools
 	Branch         branchInfo
 	SuitePaths     []string
 	Results        []tools.ScheduleResult
@@ -46,7 +46,7 @@ type cycleState struct {
 // runCycleWorkflow builds and runs the ADK workflow graph for one cycle.
 // Nodes are explicit: suite, attack fan-out, heal agent, route (emitting
 // conditional node), commit, cleanup.
-func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, tr *tools.Placeholder, bi branchInfo, gen int, accepted []acceptedNote, failed []failedNote, attackSeq int, attackHistory []string, forceRewrite, refactorDue bool) (*cycleState, error) {
+func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, tr *tools.InfraTools, bi branchInfo, gen int, accepted []acceptedNote, failed []failedNote, attackSeq int, attackHistory []string, forceRewrite, refactorDue bool) (*cycleState, error) {
 	nearMissDir := filepath.Join(filepath.Dir(cfg.suiteDir), "nearmiss")
 	suitePaths, err := suiteFiles(cfg.suiteDir)
 	if err != nil {
@@ -110,6 +110,7 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 		}
 		nearMissEntries, _ := loadSuiteEntries(nearMissDir)
 		aout := runAttackFanout(ctx, attackConfig{
+			Root:            cfg.root,
 			Tools:           tr,
 			Client:          client,
 			ResultsDir:      cfg.resultsDir,
@@ -355,7 +356,7 @@ func heldoutPaths(cfg runConfig) []string {
 	return paths
 }
 
-func evalHeldout(tr *tools.Placeholder, storeDir string, paths []string) (int, int) {
+func evalHeldout(tr *tools.InfraTools, storeDir string, paths []string) (int, int) {
 	if len(paths) == 0 {
 		return 0, 0
 	}
