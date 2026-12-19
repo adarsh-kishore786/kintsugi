@@ -2,6 +2,7 @@
 // agents/results/report.json, cycles.jsonl and attempts.jsonl, plus the
 // worked examples from sim/contract.md.
 window.KINTSUGI = {
+  _live: false,
   generatedAt: "2026-12-18T16:34:56Z",
   invariants: [
     { slug: "no-lost-acknowledged-write", key: "no-lost-acknowledged-write", short: "No lost acked write", icon: "🔒",
@@ -131,6 +132,7 @@ window.loadLive = async function () {
     const live = await res.json();
     if (live && live.report && Array.isArray(live.report.cycles) && live.report.cycles.length) {
       const merged = Object.assign({}, window.KINTSUGI, live.report);
+      merged._live = true;
       if (Array.isArray(live.suite) && live.suite.length) merged.liveSuite = live.suite;
       return merged;
     }

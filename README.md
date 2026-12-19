@@ -13,7 +13,7 @@ building and why), then `sim/contract.md`, `store/contract.md`,
 `research/kintsugi.md` (design/plan), `research/lessons.md` (design
 knowledge), `research/questions.md` (open study questions).
 
-## Status (Dec 18 2026)
+## Status (Dec 19 2026)
 
 - **Store:** `main` is still the honest stub floor (`Put`/`Get`/`Delete`
   refuse; frozen client API). The protocol evolves only through accepted
@@ -29,17 +29,23 @@ knowledge), `research/questions.md` (open study questions).
   delivered to the store. Drops for crashed/partitioned links are emitted
   when delivery is attempted, not at fault time.
 - **Checker (`tools/verify`):** implemented. `Check` enforces all five
-  safety invariants plus the liveness floor over fault-free windows;
-  `Run`, `Replay`, `ParseTrace`, `LoadTrace` are wired.
+  safety invariants plus the liveness floor over fault-free windows,
+  including schedule fault boundaries that emit no trace entry
+  (`duplicate`, `reorder`, no-op `drop`/`delay`) and same-tick fault/op
+  ordering; `Run`, `Replay`, `ParseTrace`, `LoadTrace` are wired.
   `store/tests/invariants_test.go` remains as illustrative checker
   examples, not the production checker.
 - **CLI (`tools/` + `main.go`):** real backends wired through
   `tools/cli/adapters`:
-  - `attack generate`, `attack validate` (generator + bounds validator)
+  - `attack generate`, `attack validate` (generator + bounds validator;
+    `--seed` is required, `--generation` enforces the manifest quota,
+    and batch validation deduplicates within the dry-run batch)
   - `verify run`, `verify check`, `verify replay` (trace/verdict/determinism)
   - `orchestrate admit`, `feedback`, `patch`, `loop`, `serve` (admission
     door + manifest, feedback records, scored patch evaluation,
-    deterministic generation loop, read-only dashboard API)
+    LLM-backed heal/attack dispatch in the live generation loop,
+    candidate-diff dedup across generations, configurable
+    `--attack-fanout`, read-only dashboard API)
 - **Harness (`agents/`):** v3 implemented per `agents/DESIGN.md` —
   Google ADK Go v2 `LlmAgent`s + workflow graph, `nexusModel` adapter
   over Fireworks Nexus (`auto`), real verifier/validator via
@@ -112,7 +118,7 @@ go run . attack validate --proposal <file|dir|stdin>
 go run . orchestrate admit --proposals <dir> --generation N
 go run . orchestrate feedback --generation N
 go run . orchestrate patch --diff <file> --suite train
-go run . orchestrate loop --budget generations=2 --admission live
+go run . orchestrate loop --budget generations=2 --admission live --attack-fanout 3
 go run . orchestrate serve --port 8080
 
 go run ./agents -cycles 2                       # ADK attack/heal harness (needs Nexus key)
@@ -124,7 +130,7 @@ go run ./agents/eval -schedules agents/suite/train   # evaluate schedules direct
 cd web && npm run dev                           # web stats page (proxies /api to :8080)
 
 make viz                                        # visualization gallery hub (:8091)
-make viz-village                                # gamified views: village, fortress, kintsugi,
+make viz-village                                # gamified views: 2.5D isometric TH10 village, fortress, kintsugi,
 make viz-fortress                               # trace-replay, evolution-tree, war-room,
 make viz-kintsugi                               # network, forge (see demo/README.md)
 ```
@@ -136,6 +142,12 @@ running. `make serve`, `make serve-testbed`, `make demo-reset`, and
 
 See `demo/README.md` for the full demo runbook (testbed demo, live dashboard, presentation).
 
-The harness resolves the Nexus key from `FIREWORKS_API_KEY` /
+The agents harness resolves the Nexus key from `FIREWORKS_API_KEY` /
 `NEXUS_API_KEY`, falling back to the local OpenCode Nexus provider
 config for development.
+
+The CLI `orchestrate loop` dispatch layer uses explicit environment
+configuration only: set `NEXUS_BASE_URL` (optional; defaults to
+Fireworks) and `FIREWORKS_API_KEY` or `NEXUS_API_KEY` to enable heal /
+attack model calls. Without them, the loop stays deterministic and
+consumes the on-disk `proposals/` and `proposals/patches/` queues.

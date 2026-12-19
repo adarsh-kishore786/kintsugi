@@ -77,13 +77,17 @@ code → byte-identical trace, N times in-process. Any mismatch exits
 it is fixed. Also verifies a stored trace matches a fresh run
 (`--against <file>`).
 
-### `kintsugi attack validate --proposal <file|dir|stdin> [--json]`
+### `kintsugi attack validate --proposal <file|dir|stdin> [--generation N] [--json]`
 
 The dry-run door. Full validation pipeline (schema → limits → ops →
-physics legality → R3 non-degeneracy → dedup), quota check only if
-`--generation` is given. Emits the decision record with sorted
-machine-readable reason codes. Never writes. This is what the harness
-pre-checks with so it does not waste proposals.
+physics legality → R3 non-degeneracy → dedup vs train + held-out +
+manifest + earlier entries in the batch), with the per-generation
+quota/suite-ceiling check enabled only when `--generation N` is given.
+The quota counts already-admitted manifest entries for generation N
+(and batch validation advances the counter as proposals would be
+admitted). Emits the decision record with sorted machine-readable
+reason codes. Never writes. This is what the harness pre-checks with so
+it does not waste proposals.
 
 ### `kintsugi orchestrate admit --proposals <dir> --generation N`
 
@@ -113,15 +117,24 @@ regression gate → results record (schedules survived, regressions,
 per-verdict breakdown). Never merges; selection is not this command's
 job.
 
-### `kintsugi orchestrate loop [--heal-concurrency N] [--budget …] [--admission frozen|bank|live] [--attack-rate …]`
+### `kintsugi orchestrate loop [--heal-concurrency N] [--attack-fanout N] [--budget …] [--admission frozen|bank|live] [--attack-rate …]`
 
 The orchestrator from `cmd/kintsugi/main.go`, made real: run suite →
-cluster failures by (invariant, prefix shape) → dispatch heal agents →
-`patch` each candidate → select best → merge into `store/` (the only
-writer) → consume proposals → `admit` → next generation.
-`--admission` exists so the scaling runs can pin the suite (`frozen`)
-or consume a pre-harvested bank deterministically, while demo runs use
-`live`.
+cluster failures by (invariant, prefix shape) → dispatch heal agents
+(one per cluster, bounded by `--heal-concurrency`) → write candidate
+diffs to `proposals/patches/` → score each unseen candidate with
+`patch` → select best → merge into `store/` (the only writer) → in
+`live` mode dispatch `--attack-fanout` attack agents (default 3) and
+write proposals → consume proposals → `admit` → next generation.
+Candidates already scored in an earlier generation are not rescored;
+a passing suite skips patch scoring. `--admission` exists so the
+scaling runs can pin the suite (`frozen`) or consume a pre-harvested
+bank deterministically, while demo runs use `live`.
+
+LLM dispatch is configured explicitly through the environment
+(`NEXUS_BASE_URL` optional, `FIREWORKS_API_KEY` or `NEXUS_API_KEY`).
+If unset, the loop falls back to the deterministic on-disk candidate
+and proposal queues.
 
 ### `kintsugi orchestrate serve [--port …]`
 
@@ -133,12 +146,15 @@ writes anything, anywhere.
 1. **`runs/` path keying.** `contract.md` §3 says
    `runs/<seed>/trace.jsonl`, but that predates the loop: the same
    schedule against an evolved store produces a *different* trace, and
-   create-only writes would collide. Proposed: key by
-   `(schedule-id, store code hash)` — but that is a deviation from a
-   frozen doc, so it needs an explicit team decision, not a quiet fix.
+   create-only writes would collide. The current implementation keys
+   runs by `runs/<schedule-hash>/<store-hash>/` (`trace.jsonl`,
+   `verdict.json`, `meta.json`) — still a deviation from the frozen doc
+   that needs explicit team sign-off, not a quiet fix.
 2. **Fault-state legality in `validate`** — crash-only-when-up,
-   restart-only-when-down, heal-only-when-partitioned: in, or does the
-   simulator treat violations as no-ops?
+   restart-only-when-down, heal-only-when-partitioned: implemented in
+   `attack validate` via the simulator-order fault tracker.
 3. **Quota semantics** — is the per-generation quota consumed by
    *submitted* proposals or *admitted* ones (affects how the harness
-   batches).
+   batches). The implementation supports both via
+   `admission.quota_counts`; the built-in bounds currently use
+   `admitted`.

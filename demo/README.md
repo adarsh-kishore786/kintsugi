@@ -79,7 +79,7 @@ local server and opens its page:
 
 ```sh
 make viz                    # gallery hub → http://127.0.0.1:8091/viz-index.html
-make viz-village            # Clash-of-Clans village (towers, wards, bomber planes, magician)
+make viz-village            # 2.5D isometric TH10 village (obsidian lava walls, Town Hall 10, skeleton balloons/troops, builder repairs)
 make viz-fortress           # blueprint fortress with six clickable invariant wards
 make viz-kintsugi           # ceramic vessel: cracks are failures, gold seams are patches
 make viz-trace-replay       # dual-track trace timeline: physics above, store effects below
@@ -92,6 +92,19 @@ make viz-forge              # the store as a blade under hammer blows, re-temper
 Ports are `:8101`–`:8108` for the individual views and `:8091` for the
 gallery. `make viz` / `make viz-*` only read `agents/results/` and serve
 static files from `demo/`; they never mutate repo state.
+
+Each view now shares `demo/shared/viz-shell.js`, `viz-motion.js`, and
+`viz-three.js` (with vendored Three.js + addons in `shared/vendor/`): guided
+tours, before/after compare modal, click-to-inspect evidence drawer,
+live/snapshot badge, speed control, optional procedural audio (muted by
+default), canvas ambient particles, and a page-themed 3D WebGL enhancement
+layer with physical materials, environment lighting, bloom + custom
+holographic post-processing (`EffectComposer`, `UnrealBloomPass`, `ShaderPass`),
+rounded geometry, pointer parallax, GSAP intro/pulse timelines, and reactive
+pulses. Keyboard controls (`Space`, `←`/`→`, `Esc`), reduced-motion support,
+and responsive mobile layout are preserved. Run `make viz-check` to statically
+verify local assets, inline JavaScript syntax, duplicate IDs, and gallery
+links.
 
 ## What to show on screen
 

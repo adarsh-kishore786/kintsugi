@@ -4,7 +4,7 @@ GO ?= $(shell command -v go 2>/dev/null || echo $(HOME)/.local/toolchain/go/bin/
 ARGS ?=
 
 .PHONY: build test run clean demo demo-reset serve serve-testbed \
-	viz viz-village viz-fortress viz-kintsugi viz-trace-replay \
+	viz viz-check viz-village viz-fortress viz-kintsugi viz-trace-replay \
 	viz-evolution-tree viz-war-room viz-network viz-forge
 all: build run
 
@@ -63,6 +63,9 @@ serve-testbed:
 	$(GO) run ./demo/testbed
 
 # --- Visualization gallery (each serves demo/ and opens its page) ---
+
+viz-check:
+	node demo/check-viz.js
 
 viz:
 	$(GO) run ./demo/vizserver -addr :8091 -open /viz-index.html
