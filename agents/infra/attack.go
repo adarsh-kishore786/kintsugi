@@ -335,11 +335,11 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 		}
 	}
 
-	// Admission goes through the real orchestrate door: write the
-	// proposal envelope (schedule + provenance) into proposals/, then
-	// let orchestrate.Admit validate, dedup, quota-check, write to
-	// suites/train and append the manifest line. Serialized across the
-	// fan-out (the door reads and appends the manifest).
+	// Admission goes through the infra door: write the proposal
+	// envelope (schedule + provenance) into proposals/, then let
+	// Tools.Admit validate, dedup, quota-check, write to suites/train and
+	// append the manifest line. Serialized across the fan-out (the door
+	// reads and appends the manifest).
 	root := cfg.Root
 	if root == "" {
 		root = filepath.Dir(filepath.Dir(cfg.SuiteDir))

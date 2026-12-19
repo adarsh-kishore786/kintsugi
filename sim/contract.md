@@ -25,16 +25,20 @@ any store is the experiment.
 
 ## Output
 
-`runs/<seed>/trace.jsonl`, one entry per line. The file line number is
-the entry's identity; `at` inside an entry is descriptive (tick, for
-humans, window segmentation, and the dashboard timeline). Append-only
-and immutable once written. Replay contract: same seed + same store
-code → byte-identical file.
+The simulator returns a `Trace`; its JSONL encoding is one entry per
+line. The file line number is the entry's identity; `at` inside an entry
+is descriptive (tick, for humans, window segmentation, and the dashboard
+timeline). Traces are append-only and immutable once written.
+
+There is no implicit `runs/` directory: `verify run` writes a trace only
+when given an explicit create-only `--out <trace.jsonl>` path, and the
+harness/evaluator consumes the trace in memory. Replay contract: same
+schedule + same store code → byte-identical trace.
 
 Two families of entries, strictly separated by author:
 
 **Store effects** — the store's decisions, emitted through
-`step(state, event) → (state, effects)`. Agent-evolvable. Their kinds
+`(*Cluster).Step(event Event) []Effect`. Agent-evolvable. Their kinds
 and fields are listed in the store's `contract.md`.
 
 **Physics** — the simulator's facts. Frozen; never store-authored.
@@ -84,11 +88,12 @@ Whether the trace responds correctly to the schedule.
 
 | Field | Meaning |
 | --- | --- |
-| `pass` | `true` iff every invariant and the liveness floor held. A passing verdict needs no other fields; its trace is kept as the regression artifact. |
-| `invariant` | the slug from `invariants.md`. The orchestrator clusters failures on (invariant, prefix shape). |
+| `pass` | `true` iff every invariant and the liveness floor held. A passing verdict needs no other fields. |
+| `invariant` | the slug from `invariants.md`. The harness clusters failures on (invariant, prefix shape). |
 | `op` | the operation id whose promise was broken. |
 | `trace_line` | the file line where the violation first became provable. |
 | `detail` | one human-readable sentence. |
+| `truncated` | `verify run` output only: whether the run hit `MaxProcessedEvents` before draining the queue. |
 
 The **prefix** is `trace[0..trace_line]` — everything up to and
 including the convicting line. It is a derived slice, never a stored
@@ -141,9 +146,7 @@ This is a naive DB that acks before replicating. Here, no error occured as the r
 #### Result
 
 ```json
-{ "seed": 42, "schedule": "train/seed-007.json", "pass": true }
-
-
+{ "pass": true }
 ```
 ### Failing
 
@@ -192,24 +195,32 @@ We have the same naive DB as before, but now the failure happened *before* it co
 
 ```json
 {
-  "seed": 108,
-  "schedule": "train/seed-019.json",
   "pass": false,
   "invariant": "no-lost-acknowledged-write",
   "op": 3,
   "trace_line": 16,
-  "detail": "put alpha=2 acked at line 13; read at line 16 returned miss"
+  "detail": "put \"alpha\"=\"2\" acked at line 13; read at line 16 returned (\"\", false)"
 }
 ```
 
-## 6. Derived — liveness expectations (clean windows only)
+## 6. Liveness-floor evaluation (clean windows only)
 
-The checker folds each fault-free window through the synchronous oracle
-(the `oracle` branch) to produce expected values. Two rules keep it
-honest:
+`tools/verify/check.go` segments the trace into fault-free and
+fault-active windows using fault entries (`crash`, `restart`, `partition`,
+`heal`, `drop`, `delay`) as boundaries. A window is fault-active while any
+node is crashed or any link is partitioned; `duplicate` and `reorder` emit
+no trace entry and therefore do not create boundaries.
 
-- expectations are conditioned on the trace's own acks — a put rejected
-  during an earlier fault never happened, so its value must not be
-  expected later;
-- only sequenced operations are diffed — a read concurrent with an
-  in-flight (un-acked) write has two legal answers and is not diffed.
+In each fault-free window:
+
+- every scheduled `put`/`delete` in the window must be acknowledged by the
+  window's end (a store refusal in a clean window is a liveness-floor
+  violation);
+- a `get` is compared against the last acked write/delete for that key in
+  the trace so far: an acked delete requires `found=false`, and an acked
+  put requires `found=true` with the acked value;
+- expectations are conditioned on the trace's own acks/rejects — a put
+  rejected during an earlier fault never happened and never becomes an
+  expected value;
+- a read concurrent with an in-flight (accepted but not yet acked or
+  rejected) write for the same key has two legal answers and is skipped.

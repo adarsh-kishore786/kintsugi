@@ -18,12 +18,19 @@ liveness floor. See `invariants.md`.
 
 ## Store effects (store side of the trace)
 
-The store's decisions are emitted through
-`step(state, event) → (state, effects)`. The simulator records each
-effect as a trace entry; these kinds are agent-evolvable.
+The store's decisions are emitted through the Go seam in `store/`:
+
+```go
+func (c *Cluster) Step(event Event) []Effect
+```
+
+Protocol state lives on `Cluster`/`Node`. The simulator delivers events
+as `PutEvent`, `GetEvent`, `DeleteEvent`, `DeliverEvent`, and
+`RestartEvent` (see `store/event.go`), and records each returned `Effect`
+as a trace entry; these kinds are agent-evolvable.
 
 The simulator may also synthesize a `reject` entry itself when a client
-operation is addressed to a crashed node, without calling `step`; the
+operation is addressed to a crashed node, without calling `Step`; the
 store never sees that operation.
 
 The effect vocabulary is a trace-level contract, not a protocol
@@ -46,12 +53,14 @@ any other design that satisfies the invariants.
 ## Simulator behavior visible to the store
 
 - A client operation addressed to a crashed node is rejected by the
-  simulator and never reaches `step`.
+  simulator and never reaches `Step`.
 - Crash itself is not delivered to the store. Restart is delivered as a
-  `restart` event; the store may emit `recover`.
+  `RestartEvent`; the store may emit `recover`.
 - Store `send` effects are scheduled on links. Partition/heal,
   crash/restart, delay, drop, duplicate, and reorder can affect delivery.
-- Only messages that survive physics reach the store, as `deliver` events.
+- Only messages that survive physics reach the store, as `DeliverEvent`s
+  carrying `Node`, `From`, `To`, `Msg`, and `Op` (extracted from
+  `msg["op"]` when present).
 - Message payloads are copied when emitted and when queued; later mutation
   of a `Msg` map by the store cannot change already-recorded trace entries
   or in-flight deliveries.

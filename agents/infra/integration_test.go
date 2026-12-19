@@ -21,9 +21,9 @@ import (
 // telemetry logs, novelty ledger, archive, and report generation.
 func TestEntrypointEndToEndSanity(t *testing.T) {
 	root := setupTempRepo(t)
-	suiteDir := filepath.Join(root, "agents", "suite", "train")
+	suiteDir := filepath.Join(root, "suites", "train")
 	resultsDir := filepath.Join(root, "agents", "results")
-	manifestPath := filepath.Join(root, "agents", "suite", "manifest.jsonl")
+	manifestPath := filepath.Join(root, "suites", "manifest.jsonl")
 
 	var mu sync.Mutex
 	attackSeq := 0
@@ -90,7 +90,7 @@ func TestEntrypointEndToEndSanity(t *testing.T) {
 	}
 
 	// Admission door: exactly the 2 cycle-1 attacks were admitted, with
-	// content-hash files and manifest lines.
+	// content-hash files, manifest lines, and proposal provenance.
 	manifestRaw, err := os.ReadFile(manifestPath)
 	if err != nil {
 		t.Fatalf("manifest: %v", err)
@@ -102,23 +102,29 @@ func TestEntrypointEndToEndSanity(t *testing.T) {
 	seenHashes := map[string]bool{}
 	for _, line := range manifestLines {
 		var entry struct {
-			Hash       string `json:"hash"`
-			File       string `json:"file"`
-			Generation int    `json:"generation"`
+			Hash       string         `json:"hash"`
+			Generation int            `json:"generation"`
+			Provenance map[string]any `json:"provenance"`
 		}
 		if err := json.Unmarshal([]byte(line), &entry); err != nil {
 			t.Fatalf("manifest line %q: %v", line, err)
 		}
-		if entry.Generation != 1 || entry.Hash == "" || entry.File != entry.Hash+".json" {
+		if entry.Generation != 1 || entry.Hash == "" {
 			t.Fatalf("unexpected manifest entry: %+v", entry)
+		}
+		if entry.Provenance["attempt_id"] == nil || entry.Provenance["mode"] == nil {
+			t.Fatalf("manifest entry missing provenance: %+v", entry)
 		}
 		if seenHashes[entry.Hash] {
 			t.Fatalf("duplicate manifest hash %s", entry.Hash)
 		}
 		seenHashes[entry.Hash] = true
-		if _, err := os.Stat(filepath.Join(suiteDir, entry.File)); err != nil {
+		if _, err := os.Stat(filepath.Join(suiteDir, entry.Hash+".json")); err != nil {
 			t.Fatalf("admitted schedule missing: %v", err)
 		}
+	}
+	if entries, err := os.ReadDir(filepath.Join(root, "proposals")); err != nil || len(entries) != 2 {
+		t.Fatalf("proposals dir entries = %d, err = %v, want 2", len(entries), err)
 	}
 	entries, err := os.ReadDir(suiteDir)
 	if err != nil {
