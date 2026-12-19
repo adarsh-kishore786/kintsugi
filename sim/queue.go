@@ -154,12 +154,11 @@ func (q *eventQueue) reorderLink(l link) []delivery {
 		q.events[idx].at = ats[rev]
 		q.events[idx].seq = seqs[rev]
 	}
-	heap.Init(q)
-
 	affected := make([]delivery, 0, len(idxs))
 	for _, idx := range idxs {
 		affected = append(affected, *q.events[idx].delivery)
 	}
+	heap.Init(q)
 	return affected
 }
 
