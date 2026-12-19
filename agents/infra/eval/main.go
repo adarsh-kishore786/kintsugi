@@ -34,14 +34,35 @@ type result struct {
 	Atoms         []string `json:"atoms,omitempty"`
 	Metrics       metrics  `json:"metrics,omitempty"`
 	MinimizedJSON string   `json:"minimizedJson,omitempty"`
+
+	Linearizable          bool   `json:"linearizable"`
+	LinearizabilityDetail string `json:"linearizabilityDetail,omitempty"`
 }
 
-// metrics are the efficiency measurements for one schedule run.
+// slaTicks is the commit-latency SLA used for throughput-at-SLA. It must
+// match tools.CommitLatencyCapTicks (duplicated to keep the eval temp
+// copy free of the harness tools package).
+const slaTicks = 400
+
+// metrics are the performance measurements for one schedule run.
 type metrics struct {
-	Sends          int     `json:"sends"`
-	CommittedWrite int     `json:"committedWrites"`
-	MsgsPerWrite   float64 `json:"msgsPerWrite,omitempty"`
-	TicksToCommit  int64   `json:"ticksToCommitP95,omitempty"`
+	Sends            int     `json:"sends"`
+	CommittedWrite   int     `json:"committedWrites"`
+	Reads            int     `json:"reads"`
+	SlaCommitted     int     `json:"slaCommitted,omitempty"`
+	ActiveTicks      int64   `json:"activeTicks,omitempty"`
+	MsgsPerWrite     float64 `json:"msgsPerWrite,omitempty"`
+	DurableAmp       float64 `json:"durableAmp,omitempty"`
+	ReadAmp          float64 `json:"readAmp,omitempty"`
+	ThroughputAtSla  float64 `json:"throughputAtSla,omitempty"`
+	TicksToCommit    int64   `json:"ticksToCommitP95,omitempty"`
+	TicksToCommitP50 int64   `json:"ticksToCommitP50,omitempty"`
+	TicksToCommitP99 int64   `json:"ticksToCommitP99,omitempty"`
+	TicksToRead      int64   `json:"ticksToReadP95,omitempty"`
+	TicksToReadP50   int64   `json:"ticksToReadP50,omitempty"`
+	TicksToReadP99   int64   `json:"ticksToReadP99,omitempty"`
+	RecoveryTicksP95 int64   `json:"recoveryTicksP95,omitempty"`
+	RecoveryTicksMax int64   `json:"recoveryTicksMax,omitempty"`
 }
 
 func main() {
@@ -86,6 +107,7 @@ func main() {
 			Atoms:     fingerprint.Atoms(sched, res.Trace),
 			Metrics:   scheduleMetrics(sched, res.Trace),
 		}
+		r.Linearizable, r.LinearizabilityDetail = checkLinearizable(sched, res.Trace)
 		traceEnd := len(res.Trace)
 		if traceEnd > *maxTrace {
 			traceEnd = *maxTrace
@@ -128,48 +150,148 @@ func main() {
 	}
 }
 
-// scheduleMetrics computes sends, committed writes, messages per
-// committed write, and the p95 tick latency from op to ack.
+// scheduleMetrics computes throughput/latency/amplification measurements
+// for one schedule run from the schedule ops and the trace:
+//   - sends, committed writes, reads; msgs/write, durable-write amp,
+//     read amp (sends per read)
+//   - ticks-to-commit and ticks-to-read p50/p95/p99 (op start to ack/read)
+//   - throughput-at-SLA: committed writes within slaTicks / active ticks
+//   - recovery ticks (RTO analogue): restart to first effect by that node
 func scheduleMetrics(sched sim.Schedule, trace verify.Trace) metrics {
 	opAt := map[int]int64{}
 	writeOp := map[int]bool{}
+	readOp := map[int]bool{}
+	var firstOpAt, lastAt int64
+	haveOp := false
 	for _, ev := range sched.Events {
 		if ev.Op != nil {
 			opAt[ev.Op.ID] = ev.At
 			if ev.Op.Kind == "put" || ev.Op.Kind == "delete" {
 				writeOp[ev.Op.ID] = true
 			}
+			if ev.Op.Kind == "get" {
+				readOp[ev.Op.ID] = true
+			}
+			if !haveOp || ev.At < firstOpAt {
+				firstOpAt = ev.At
+			}
+			haveOp = true
+		}
+		if ev.At > lastAt {
+			lastAt = ev.At
 		}
 	}
-	var sends int
-	committed := 0
-	var latencies []int64
+	var sends, durable, committed, reads, slaCommitted int
+	var commitLat, readLat []int64
+	var restarts []struct {
+		node int
+		at   int64
+	}
 	for _, e := range trace {
+		if e.At > lastAt {
+			lastAt = e.At
+		}
 		switch e.Kind {
 		case "send":
 			sends++
+		case "durable-write":
+			durable++
+		case "restart":
+			if e.Node != nil {
+				restarts = append(restarts, struct {
+					node int
+					at   int64
+				}{*e.Node, e.At})
+			}
 		case "ack":
 			if e.Op != nil && writeOp[*e.Op] {
 				committed++
 				if at, ok := opAt[*e.Op]; ok && e.At >= at {
-					latencies = append(latencies, e.At-at)
+					d := e.At - at
+					commitLat = append(commitLat, d)
+					if d <= slaTicks {
+						slaCommitted++
+					}
+				}
+			}
+		case "read":
+			if e.Op != nil && readOp[*e.Op] {
+				reads++
+				if at, ok := opAt[*e.Op]; ok && e.At >= at {
+					readLat = append(readLat, e.At-at)
 				}
 			}
 		}
 	}
-	m := metrics{Sends: sends, CommittedWrite: committed}
+	active := lastAt - firstOpAt
+	if active <= 0 {
+		active = 1
+	}
+	m := metrics{
+		Sends:           sends,
+		CommittedWrite:  committed,
+		Reads:           reads,
+		SlaCommitted:    slaCommitted,
+		ActiveTicks:     active,
+		ThroughputAtSla: float64(slaCommitted) / float64(active),
+	}
 	if committed > 0 {
 		m.MsgsPerWrite = float64(sends) / float64(committed)
+		m.DurableAmp = float64(durable) / float64(committed)
 	}
-	if len(latencies) > 0 {
-		sort.Slice(latencies, func(i, j int) bool { return latencies[i] < latencies[j] })
-		idx := len(latencies) * 95 / 100
-		if idx >= len(latencies) {
-			idx = len(latencies) - 1
+	if reads > 0 {
+		m.ReadAmp = float64(sends) / float64(reads)
+	}
+	sort.Slice(commitLat, func(i, j int) bool { return commitLat[i] < commitLat[j] })
+	sort.Slice(readLat, func(i, j int) bool { return readLat[i] < readLat[j] })
+	m.TicksToCommitP50 = pctl(commitLat, 50)
+	m.TicksToCommit = pctl(commitLat, 95)
+	m.TicksToCommitP99 = pctl(commitLat, 99)
+	m.TicksToReadP50 = pctl(readLat, 50)
+	m.TicksToRead = pctl(readLat, 95)
+	m.TicksToReadP99 = pctl(readLat, 99)
+	// Recovery time: restart to the first effect emitted by that node.
+	var recovery []int64
+	for _, rs := range restarts {
+		recovered := false
+		for _, e := range trace {
+			if e.At < rs.at || e.Node == nil || *e.Node != rs.node {
+				continue
+			}
+			switch e.Kind {
+			case "accept", "ack", "read", "durable-write", "recover":
+				recovery = append(recovery, e.At-rs.at)
+				recovered = true
+			}
+			if recovered {
+				break
+			}
 		}
-		m.TicksToCommit = latencies[idx]
+		if !recovered {
+			recovery = append(recovery, lastAt-rs.at)
+		}
+	}
+	sort.Slice(recovery, func(i, j int) bool { return recovery[i] < recovery[j] })
+	m.RecoveryTicksP95 = pctl(recovery, 95)
+	if len(recovery) > 0 {
+		m.RecoveryTicksMax = recovery[len(recovery)-1]
 	}
 	return m
+}
+
+// pctl returns the given percentile of a sorted slice (0 if empty).
+func pctl(sorted []int64, p int) int64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	idx := (len(sorted)*p + 99) / 100
+	if idx > 0 {
+		idx--
+	}
+	if idx >= len(sorted) {
+		idx = len(sorted) - 1
+	}
+	return sorted[idx]
 }
 
 func expand(flagValue string) ([]string, error) {

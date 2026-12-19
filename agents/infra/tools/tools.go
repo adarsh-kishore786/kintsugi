@@ -33,14 +33,30 @@ type ScheduleResult struct {
 	Atoms         []string        `json:"atoms,omitempty"`
 	Metrics       ScheduleMetrics `json:"metrics,omitempty"`
 	MinimizedJSON string          `json:"minimizedJson,omitempty"`
+
+	Linearizable          bool   `json:"linearizable"`
+	LinearizabilityDetail string `json:"linearizabilityDetail,omitempty"`
 }
 
 // ScheduleMetrics are the efficiency measurements for one schedule.
 type ScheduleMetrics struct {
-	Sends          int     `json:"sends"`
-	CommittedWrite int     `json:"committedWrites"`
-	MsgsPerWrite   float64 `json:"msgsPerWrite,omitempty"`
-	TicksToCommit  int64   `json:"ticksToCommitP95,omitempty"`
+	Sends            int     `json:"sends"`
+	CommittedWrite   int     `json:"committedWrites"`
+	Reads            int     `json:"reads"`
+	SlaCommitted     int     `json:"slaCommitted,omitempty"`
+	ActiveTicks      int64   `json:"activeTicks,omitempty"`
+	MsgsPerWrite     float64 `json:"msgsPerWrite,omitempty"`
+	DurableAmp       float64 `json:"durableAmp,omitempty"`
+	ReadAmp          float64 `json:"readAmp,omitempty"`
+	ThroughputAtSla  float64 `json:"throughputAtSla,omitempty"`
+	TicksToCommit    int64   `json:"ticksToCommitP95,omitempty"`
+	TicksToCommitP50 int64   `json:"ticksToCommitP50,omitempty"`
+	TicksToCommitP99 int64   `json:"ticksToCommitP99,omitempty"`
+	TicksToRead      int64   `json:"ticksToReadP95,omitempty"`
+	TicksToReadP50   int64   `json:"ticksToReadP50,omitempty"`
+	TicksToReadP99   int64   `json:"ticksToReadP99,omitempty"`
+	RecoveryTicksP95 int64   `json:"recoveryTicksP95,omitempty"`
+	RecoveryTicksMax int64   `json:"recoveryTicksMax,omitempty"`
 }
 
 // Outcome is the result of the evaluation cascade for one candidate patch.

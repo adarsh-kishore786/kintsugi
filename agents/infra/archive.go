@@ -9,20 +9,25 @@ import (
 
 // archiveEntry is one generation in the store archive.
 type archiveEntry struct {
-	Generation    int     `json:"generation"`
-	Branch        string  `json:"branch"`
-	Commit        string  `json:"commit"`
-	FullCommit    string  `json:"fullCommit,omitempty"`
-	SnapshotDir   string  `json:"snapshotDir,omitempty"`
-	Passed        int     `json:"passed"`
-	Total         int     `json:"total"`
-	HeldoutPassed int     `json:"heldoutPassed,omitempty"`
-	HeldoutTotal  int     `json:"heldoutTotal,omitempty"`
-	MsgsPerWrite  float64 `json:"msgsPerWrite,omitempty"`
-	TicksP95      int64   `json:"ticksP95,omitempty"`
-	DiffHash      string  `json:"diffHash,omitempty"`
-	Accepted      bool    `json:"accepted"`
-	Detail        string  `json:"detail,omitempty"`
+	Generation      int     `json:"generation"`
+	Branch          string  `json:"branch"`
+	Commit          string  `json:"commit"`
+	FullCommit      string  `json:"fullCommit,omitempty"`
+	SnapshotDir     string  `json:"snapshotDir,omitempty"`
+	Passed          int     `json:"passed"`
+	Total           int     `json:"total"`
+	HeldoutPassed   int     `json:"heldoutPassed,omitempty"`
+	HeldoutTotal    int     `json:"heldoutTotal,omitempty"`
+	MsgsPerWrite    float64 `json:"msgsPerWrite,omitempty"`
+	TicksP95        int64   `json:"ticksP95,omitempty"`
+	TicksReadP95    int64   `json:"ticksReadP95,omitempty"`
+	ThroughputAtSla float64 `json:"throughputAtSla,omitempty"`
+	RecoveryP95     int64   `json:"recoveryTicksP95,omitempty"`
+	DurableAmp      float64 `json:"durableAmp,omitempty"`
+	ReadAmp         float64 `json:"readAmp,omitempty"`
+	DiffHash        string  `json:"diffHash,omitempty"`
+	Accepted        bool    `json:"accepted"`
+	Detail          string  `json:"detail,omitempty"`
 }
 
 type archiveFile struct {

@@ -58,26 +58,31 @@ type attemptRecord struct {
 // cycleRecord is one row of agents/results/cycles.jsonl: the summary of
 // one generation cycle (the growth-curve data).
 type cycleRecord struct {
-	Cycle          int     `json:"cycle"`
-	Branch         string  `json:"branch"`
-	Base           string  `json:"base"`
-	TS             string  `json:"ts"`
-	PassedBefore   int     `json:"passedBefore"`
-	Total          int     `json:"total"`
-	Failures       int     `json:"failures"`
-	AttackAdmitted int     `json:"attackAdmitted"`
-	HealAccepted   bool    `json:"healAccepted"`
-	PassedAfter    int     `json:"passedAfter"`
-	PatchAttempts  int     `json:"patchAttempts"`
-	ToolCalls      int     `json:"toolCalls"`
-	DiffHash       string  `json:"diffHash,omitempty"`
-	Commit         string  `json:"commit,omitempty"`
-	HeldoutPassed  int     `json:"heldoutPassed,omitempty"`
-	HeldoutTotal   int     `json:"heldoutTotal,omitempty"`
-	Refactor       bool    `json:"refactor,omitempty"`
-	MsgsPerWrite   float64 `json:"msgsPerWrite,omitempty"`
-	TicksToCommit  int64   `json:"ticksToCommitP95,omitempty"`
-	Detail         string  `json:"detail,omitempty"`
+	Cycle           int     `json:"cycle"`
+	Branch          string  `json:"branch"`
+	Base            string  `json:"base"`
+	TS              string  `json:"ts"`
+	PassedBefore    int     `json:"passedBefore"`
+	Total           int     `json:"total"`
+	Failures        int     `json:"failures"`
+	AttackAdmitted  int     `json:"attackAdmitted"`
+	HealAccepted    bool    `json:"healAccepted"`
+	PassedAfter     int     `json:"passedAfter"`
+	PatchAttempts   int     `json:"patchAttempts"`
+	ToolCalls       int     `json:"toolCalls"`
+	DiffHash        string  `json:"diffHash,omitempty"`
+	Commit          string  `json:"commit,omitempty"`
+	HeldoutPassed   int     `json:"heldoutPassed,omitempty"`
+	HeldoutTotal    int     `json:"heldoutTotal,omitempty"`
+	Refactor        bool    `json:"refactor,omitempty"`
+	MsgsPerWrite    float64 `json:"msgsPerWrite,omitempty"`
+	TicksToCommit   int64   `json:"ticksToCommitP95,omitempty"`
+	TicksToReadP95  int64   `json:"ticksToReadP95,omitempty"`
+	ThroughputAtSla float64 `json:"throughputAtSla,omitempty"`
+	RecoveryTicks   int64   `json:"recoveryTicksP95,omitempty"`
+	DurableAmp      float64 `json:"durableAmp,omitempty"`
+	ReadAmp         float64 `json:"readAmp,omitempty"`
+	Detail          string  `json:"detail,omitempty"`
 }
 
 func appendJSONLine(path string, v any) error {

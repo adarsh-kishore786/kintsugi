@@ -102,6 +102,8 @@ type mitigationMetric struct {
 	Mitigated         int      `json:"mitigated"`
 	MitigationRate    float64  `json:"mitigationRate"`
 	StillFailing      []string `json:"stillFailing,omitempty"`
+	LinearizableOK    int      `json:"linearizableOk"`
+	LinearizableTotal int      `json:"linearizableTotal"`
 	InCycleFailures   int      `json:"inCycleFailures"`
 	InCycleHealed     int      `json:"inCycleHealed"`
 	InCycleHealRate   float64  `json:"inCycleHealRate"`
@@ -140,6 +142,14 @@ type efficiencyMetric struct {
 	LastMsgsPerWrite      float64 `json:"lastMsgsPerWrite"`
 	LastTicksToCommitP95  int64   `json:"lastTicksToCommitP95"`
 	MeanMsgsPerWrite      float64 `json:"meanMsgsPerWrite"`
+	LastTicksToReadP95    int64   `json:"lastTicksToReadP95"`
+	LastThroughputAtSla   float64 `json:"lastThroughputAtSla"`
+	MeanThroughputAtSla   float64 `json:"meanThroughputAtSla"`
+	LastRecoveryTicksP95  int64   `json:"lastRecoveryTicksP95"`
+	LastDurableAmp        float64 `json:"lastDurableAmp"`
+	MeanDurableAmp        float64 `json:"meanDurableAmp"`
+	LastReadAmp           float64 `json:"lastReadAmp"`
+	MeanReadAmp           float64 `json:"meanReadAmp"`
 	TotalPatchProposals   int     `json:"totalPatchProposals"`
 	TotalHealToolCalls    int     `json:"totalHealToolCalls"`
 	MeanLatencyMsPerCall  float64 `json:"meanLatencyMsPerCall"`
@@ -584,6 +594,10 @@ func computeMitigationMetrics(m *agentMetrics, root, suiteDir, storeDir string, 
 		if !r.Pass {
 			invOf[r.Schedule] = r.Invariant
 		}
+		if r.Linearizable {
+			m.Mitigation.LinearizableOK++
+		}
+		m.Mitigation.LinearizableTotal++
 	}
 	m.Mitigation.Evaluated = true
 	m.Mitigation.StoreDir = store
@@ -705,15 +719,35 @@ func computeEfficiencyMetrics(m *agentMetrics, attacks, heals []attemptRecord, c
 	if e.ModelCalls > 0 {
 		e.MeanLatencyMsPerCall /= float64(e.ModelCalls)
 	}
+	nEff := 0
 	for _, c := range cycles {
 		e.TotalHealToolCalls += c.ToolCalls
-		if c.MsgsPerWrite > 0 {
+		if c.MsgsPerWrite > 0 || c.ThroughputAtSla > 0 {
+			nEff++
 			e.MeanMsgsPerWrite += c.MsgsPerWrite
+			e.MeanThroughputAtSla += c.ThroughputAtSla
+			e.MeanDurableAmp += c.DurableAmp
+			e.MeanReadAmp += c.ReadAmp
 			e.LastMsgsPerWrite = c.MsgsPerWrite
+			e.LastThroughputAtSla = c.ThroughputAtSla
+			e.LastDurableAmp = c.DurableAmp
+			e.LastReadAmp = c.ReadAmp
 		}
 		if c.TicksToCommit > 0 {
 			e.LastTicksToCommitP95 = c.TicksToCommit
 		}
+		if c.TicksToReadP95 > 0 {
+			e.LastTicksToReadP95 = c.TicksToReadP95
+		}
+		if c.RecoveryTicks > 0 {
+			e.LastRecoveryTicksP95 = c.RecoveryTicks
+		}
+	}
+	if nEff > 0 {
+		e.MeanMsgsPerWrite /= float64(nEff)
+		e.MeanThroughputAtSla /= float64(nEff)
+		e.MeanDurableAmp /= float64(nEff)
+		e.MeanReadAmp /= float64(nEff)
 	}
 	if len(cycles) > 0 {
 		e.CostPerCycle = e.CostUSD / float64(len(cycles))
@@ -766,6 +800,7 @@ func printMetrics(m agentMetrics) {
 		if len(mi.StillFailing) > 0 {
 			fmt.Printf("  still failing: %s\n", strings.Join(mi.StillFailing, ", "))
 		}
+		fmt.Printf("  linearizability: %d/%d schedules linearizable\n", mi.LinearizableOK, mi.LinearizableTotal)
 	} else {
 		fmt.Printf("  final store: not evaluated (admitted=%d)\n", mi.AdmittedSchedules)
 	}
@@ -784,7 +819,8 @@ func printMetrics(m agentMetrics) {
 	fmt.Printf("  cost/admitted attack: $%.4f  cost/accepted heal: $%.4f  cost/unique class: $%.4f\n",
 		e.CostPerAdmittedAttack, e.CostPerAcceptedHeal, e.CostPerUniqueClass)
 	if e.LastMsgsPerWrite > 0 || e.LastTicksToCommitP95 > 0 {
-		fmt.Printf("  efficiency: msgs/write %.2f  p95 ticks-to-commit %d\n", e.LastMsgsPerWrite, e.LastTicksToCommitP95)
+		fmt.Printf("  efficiency: msgs/write %.2f  p95 commit/read ticks %d/%d  writes/tick@SLA %.4f  durable-amp %.1f  read-amp %.1f  recovery p95 %d\n",
+			e.LastMsgsPerWrite, e.LastTicksToCommitP95, e.LastTicksToReadP95, e.LastThroughputAtSla, e.LastDurableAmp, e.LastReadAmp, e.LastRecoveryTicksP95)
 	}
 }
 

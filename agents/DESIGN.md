@@ -75,7 +75,8 @@ Two adversarial loops around the frozen testbed:
 | Feedback compression | Deterministic capping (trace prefix ≤ 60 lines, tool result ≤ 1200 chars, ≤ 3 failures per invariant in prompts); no LLM compression call |
 | Code exploration | Codemap YAML in prompts; heal/attack read files via `read_store_file` (no whole-code dumps) |
 | Schedule generator | Deterministic seeded Go generator; 60 anchor train + 30 sealed held-out (distinct seed lineage); held-out never enters prompts, feeds Δ gap only |
-| Efficiency axis | msgs/committed-write (cap 50) and p95 ticks-to-commit (cap 400); over-cap schedules rejected |
+| Efficiency axis | msgs/committed-write (cap 50) and p95 ticks-to-commit (cap 400) gate rejection; full performance metrics recorded (see Telemetry) |
+| Linearizability | Offline Wing-Gong-style checker on the completed-op history (acknowledged writes + completed reads), per-key backtracking |
 | Minimization | ddmin shrinking of failing schedules (same invariant); minimized JSON feeds heal prompts |
 | Quality gates | Banned imports (time, math/rand, os, net, fmt, sync), comment ban, cyclomatic ≤ 7, funlen ≤ 50 statements, duplicate bodies, go vet |
 | Refactor generations | Every 5th cycle with a green suite: quality-only patch accepted iff byte-identical traces + strict quality score drop |

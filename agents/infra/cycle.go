@@ -249,8 +249,9 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 		if ht > 0 {
 			fmt.Printf("[heldout] %d/%d pass (Δ gap %.0fpp)\n", hp, ht, deltaPP(st.Heal.Outcome.SuitePassed, st.Heal.Outcome.SuiteTotal, hp, ht))
 		}
-		mw, tp := suiteEfficiency(st.Heal.Outcome.Results)
-		fmt.Printf("[efficiency] %.1f msgs/committed-write, p95 ticks-to-commit %d\n", mw, tp)
+		eff := suiteEfficiency(st.Heal.Outcome.Results)
+		fmt.Printf("[efficiency] %.1f msgs/committed-write, p95 ticks commit/read %d/%d, writes/tick@SLA %.4f, durable-amp %.1f, read-amp %.1f, recovery p95 %d\n",
+			eff.MsgsPerWrite, eff.TicksP95, eff.TicksReadP95, eff.ThroughputAtSla, eff.DurableAmp, eff.ReadAmp, eff.RecoveryP95)
 		fullSha, _ := runGit(bi.Worktree, "rev-parse", "HEAD")
 		snapDir, _ := snapshotStore(bi.storeDir(), cfg.resultsDir, gen)
 		arch := loadArchive(cfg.resultsDir)
@@ -258,7 +259,10 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 			Generation: gen, Branch: bi.Branch, Commit: commit, FullCommit: fullSha,
 			SnapshotDir: snapDir, Passed: st.Heal.Outcome.SuitePassed, Total: st.Total,
 			HeldoutPassed: st.HeldoutPassed, HeldoutTotal: st.HeldoutTotal,
-			MsgsPerWrite: mw, TicksP95: tp, DiffHash: st.Heal.Patch.Hash(), Accepted: true,
+			MsgsPerWrite: eff.MsgsPerWrite, TicksP95: eff.TicksP95, TicksReadP95: eff.TicksReadP95,
+			ThroughputAtSla: eff.ThroughputAtSla, RecoveryP95: eff.RecoveryP95,
+			DurableAmp: eff.DurableAmp, ReadAmp: eff.ReadAmp,
+			DiffHash: st.Heal.Patch.Hash(), Accepted: true,
 		})
 		_ = arch.save(cfg.resultsDir)
 		fmt.Printf("[heal] ACCEPTED %s patch=%s changed=%v\n",
@@ -289,6 +293,7 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 		fmt.Printf("[cycle %d] no new branch — cleaning up %s\n", gen, bi.Branch)
 		hp, ht := evalHeldout(tr, bi.storeDir(), heldoutPaths(cfg))
 		st.HeldoutPassed, st.HeldoutTotal = hp, ht
+		eff := suiteEfficiency(st.Results)
 		_ = cleanupFailedCycle(bi)
 		_ = appendCycle(cfg.resultsDir, cycleRecord{
 			Cycle: gen, Branch: bi.Branch, Base: bi.Base,
@@ -296,15 +301,23 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 			AttackAdmitted: st.AttackAdmitted, HealAccepted: false, PassedAfter: st.PassedBefore,
 			PatchAttempts: st.Heal.PatchAttempts, ToolCalls: st.Heal.ToolCalls,
 			HeldoutPassed: st.HeldoutPassed, HeldoutTotal: st.HeldoutTotal,
-			Refactor: st.Refactor,
-			Detail:   st.Heal.LastRejection + ": " + st.Heal.LastDetail,
+			Refactor:        st.Refactor,
+			MsgsPerWrite:    eff.MsgsPerWrite,
+			TicksToCommit:   eff.TicksP95,
+			TicksToReadP95:  eff.TicksReadP95,
+			ThroughputAtSla: eff.ThroughputAtSla,
+			RecoveryTicks:   eff.RecoveryP95,
+			DurableAmp:      eff.DurableAmp,
+			ReadAmp:         eff.ReadAmp,
+			Detail:          st.Heal.LastRejection + ": " + st.Heal.LastDetail,
 		})
 		arch := loadArchive(cfg.resultsDir)
-		mw, tp := suiteEfficiency(st.Results)
 		arch.append(archiveEntry{
 			Generation: gen, Branch: bi.Branch, Passed: st.PassedBefore, Total: st.Total,
 			HeldoutPassed: st.HeldoutPassed, HeldoutTotal: st.HeldoutTotal,
-			MsgsPerWrite: mw, TicksP95: tp, Accepted: false,
+			MsgsPerWrite: eff.MsgsPerWrite, TicksP95: eff.TicksP95, TicksReadP95: eff.TicksReadP95,
+			ThroughputAtSla: eff.ThroughputAtSla, RecoveryP95: eff.RecoveryP95,
+			DurableAmp: eff.DurableAmp, ReadAmp: eff.ReadAmp, Accepted: false,
 			Detail: st.Heal.LastRejection + ": " + st.Heal.LastDetail,
 		})
 		_ = arch.save(cfg.resultsDir)
@@ -367,31 +380,53 @@ func evalHeldout(tr *tools.InfraTools, storeDir string, paths []string) (int, in
 	return countPassed(results), len(paths)
 }
 
-// suiteEfficiency returns suite-level messages per committed write and
-// the max p95 ticks-to-commit across schedules.
-func suiteEfficiency(results []tools.ScheduleResult) (float64, int64) {
-	var sends, committed int
-	var maxP95 int64
-	for _, r := range results {
-		sends += r.Metrics.Sends
-		committed += r.Metrics.CommittedWrite
-		if r.Metrics.TicksToCommit > maxP95 {
-			maxP95 = r.Metrics.TicksToCommit
-		}
-	}
-	if committed == 0 {
-		return 0, maxP95
-	}
-	return float64(sends) / float64(committed), maxP95
+// suiteEff is the suite-level performance summary across schedules.
+type suiteEff struct {
+	MsgsPerWrite    float64
+	TicksP95        int64
+	TicksReadP95    int64
+	ThroughputAtSla float64
+	RecoveryP95     int64
+	DurableAmp      float64
+	ReadAmp         float64
 }
 
-// efficiencyField returns msgsPerWrite (which=0) or maxP95 (which=1).
-func efficiencyField(results []tools.ScheduleResult, which int) any {
-	mw, p95 := suiteEfficiency(results)
-	if which == 0 {
-		return mw
+// suiteEfficiency aggregates performance metrics across a suite:
+// ratio metrics are summed from counts (exact); latency percentiles take
+// the max per-schedule percentile (conservative).
+func suiteEfficiency(results []tools.ScheduleResult) suiteEff {
+	var e suiteEff
+	var sends, committed, reads, durable, slaCommitted int
+	var activeTicks int64
+	for _, r := range results {
+		m := r.Metrics
+		sends += m.Sends
+		committed += m.CommittedWrite
+		reads += m.Reads
+		durable += int(float64(m.DurableAmp)*float64(m.CommittedWrite) + 0.5)
+		slaCommitted += m.SlaCommitted
+		activeTicks += m.ActiveTicks
+		if m.TicksToCommit > e.TicksP95 {
+			e.TicksP95 = m.TicksToCommit
+		}
+		if m.TicksToRead > e.TicksReadP95 {
+			e.TicksReadP95 = m.TicksToRead
+		}
+		if m.RecoveryTicksP95 > e.RecoveryP95 {
+			e.RecoveryP95 = m.RecoveryTicksP95
+		}
 	}
-	return p95
+	if committed > 0 {
+		e.MsgsPerWrite = float64(sends) / float64(committed)
+		e.DurableAmp = float64(durable) / float64(committed)
+	}
+	if reads > 0 {
+		e.ReadAmp = float64(sends) / float64(reads)
+	}
+	if activeTicks > 0 {
+		e.ThroughputAtSla = float64(slaCommitted) / float64(activeTicks)
+	}
+	return e
 }
 
 // deltaPP is the train-vs-heldout gap in percentage points.

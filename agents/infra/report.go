@@ -205,7 +205,7 @@ code{font-family:ui-monospace,monospace;color:#d4a544}.ok{color:#4cc38a}.bad{col
 	}
 	b.WriteString(`</table>`)
 
-	b.WriteString(`<h2>Growth curve (cycles)</h2><table><tr><th>cycle</th><th>branch</th><th>base</th><th>passed before</th><th>failures</th><th>attack admitted</th><th>heal accepted</th><th>kind</th><th>passed after</th><th>heldout</th><th>Δ gap</th><th>msgs/write</th><th>p95 ticks</th><th>patches</th><th>tools</th><th>commit</th></tr>`)
+	b.WriteString(`<h2>Growth curve (cycles)</h2><table><tr><th>cycle</th><th>branch</th><th>base</th><th>passed before</th><th>failures</th><th>attack admitted</th><th>heal accepted</th><th>kind</th><th>passed after</th><th>heldout</th><th>Δ gap</th><th>msgs/write</th><th>p95 ticks</th><th>read p95</th><th>writes/tick@SLA</th><th>durable-amp</th><th>patches</th><th>tools</th><th>commit</th></tr>`)
 	for _, c := range d.Cycles {
 		heal := `<span class="bad">no</span>`
 		if c.HealAccepted {
@@ -231,8 +231,20 @@ code{font-family:ui-monospace,monospace;color:#d4a544}.ok{color:#4cc38a}.bad{col
 		if c.TicksToCommit > 0 {
 			p95 = fmt.Sprintf("%d", c.TicksToCommit)
 		}
-		fmt.Fprintf(&b, `<tr><td>%d</td><td><code>%s</code></td><td><code>%s</code></td><td>%d/%d</td><td>%d</td><td>%d</td><td>%s</td><td>%s</td><td>%d/%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%d</td><td>%d</td><td><code>%s</code></td></tr>`,
-			c.Cycle, html.EscapeString(c.Branch), html.EscapeString(c.Base), c.PassedBefore, c.Total, c.Failures, c.AttackAdmitted, heal, kind, c.PassedAfter, c.Total, held, delta, eff, p95, c.PatchAttempts, c.ToolCalls, html.EscapeString(c.Commit))
+		readP95 := "—"
+		if c.TicksToReadP95 > 0 {
+			readP95 = fmt.Sprintf("%d", c.TicksToReadP95)
+		}
+		tp := "—"
+		if c.ThroughputAtSla > 0 {
+			tp = fmt.Sprintf("%.4f", c.ThroughputAtSla)
+		}
+		damp := "—"
+		if c.DurableAmp > 0 {
+			damp = fmt.Sprintf("%.1f", c.DurableAmp)
+		}
+		fmt.Fprintf(&b, `<tr><td>%d</td><td><code>%s</code></td><td><code>%s</code></td><td>%d/%d</td><td>%d</td><td>%d</td><td>%s</td><td>%s</td><td>%d/%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%d</td><td>%d</td><td><code>%s</code></td></tr>`,
+			c.Cycle, html.EscapeString(c.Branch), html.EscapeString(c.Base), c.PassedBefore, c.Total, c.Failures, c.AttackAdmitted, heal, kind, c.PassedAfter, c.Total, held, delta, eff, p95, readP95, tp, damp, c.PatchAttempts, c.ToolCalls, html.EscapeString(c.Commit))
 	}
 	if len(d.Cycles) == 0 {
 		b.WriteString(`<tr><td colspan="11" class="muted">no cycles logged yet</td></tr>`)
