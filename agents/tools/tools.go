@@ -12,35 +12,52 @@ import (
 	"strings"
 	"time"
 
+	"github.com/adarsh-kishore786/kintsugi/agents/quality"
 	"github.com/adarsh-kishore786/kintsugi/sim"
 	"github.com/adarsh-kishore786/kintsugi/tools/attack"
 )
 
 // ScheduleResult is one verdict from the evaluator (agents/eval).
 type ScheduleResult struct {
-	Schedule  string   `json:"schedule"`
-	Seed      int64    `json:"seed"`
-	Pass      bool     `json:"pass"`
-	Invariant string   `json:"invariant,omitempty"`
-	Op        int      `json:"op,omitempty"`
-	TraceLine int      `json:"traceLine,omitempty"`
-	Detail    string   `json:"detail,omitempty"`
-	Prefix    []string `json:"prefix,omitempty"`
+	Schedule      string          `json:"schedule"`
+	Seed          int64           `json:"seed"`
+	Pass          bool            `json:"pass"`
+	Invariant     string          `json:"invariant,omitempty"`
+	Op            int             `json:"op,omitempty"`
+	TraceLine     int             `json:"traceLine,omitempty"`
+	Detail        string          `json:"detail,omitempty"`
+	Prefix        []string        `json:"prefix,omitempty"`
+	Trace         []string        `json:"trace,omitempty"`
+	Truncated     bool            `json:"truncated,omitempty"`
+	Atoms         []string        `json:"atoms,omitempty"`
+	Metrics       ScheduleMetrics `json:"metrics,omitempty"`
+	MinimizedJSON string          `json:"minimizedJson,omitempty"`
+}
+
+// ScheduleMetrics are the efficiency measurements for one schedule.
+type ScheduleMetrics struct {
+	Sends          int     `json:"sends"`
+	CommittedWrite int     `json:"committedWrites"`
+	MsgsPerWrite   float64 `json:"msgsPerWrite,omitempty"`
+	TicksToCommit  int64   `json:"ticksToCommitP95,omitempty"`
 }
 
 // Outcome is the result of the evaluation cascade for one candidate patch.
 type Outcome struct {
-	ApplyOK         bool
-	CompileOK       bool
-	Results         []ScheduleResult
-	SuitePassed     int
-	SuiteTotal      int
-	RejectionReason string
-	Detail          string
-	ApplyMs         int64
-	BuildMs         int64
-	VerifyMs        int64
-	ChangedFiles    []string
+	ApplyOK           bool
+	CompileOK         bool
+	Results           []ScheduleResult
+	SuitePassed       int
+	SuiteTotal        int
+	RejectionReason   string
+	Detail            string
+	ApplyMs           int64
+	BuildMs           int64
+	VerifyMs          int64
+	ChangedFiles      []string
+	BehaviorIdentical bool
+	QualityBefore     int
+	QualityAfter      int
 }
 
 // Tools is the seam between the agent loops and the deterministic
@@ -56,11 +73,38 @@ type Tools interface {
 	// apply+build -> failing schedules (stage 2) -> full suite (stage 3).
 	Cascade(storeDir string, suitePaths []string, failingPaths []string, patch *Patch) (Outcome, error)
 
-	// Validate checks a proposed schedule against the contract + bounds.
-	Validate(s sim.Schedule) error
+	// CascadeRefactor evaluates a quality-only patch: quality gates,
+	// build, then byte-identical full traces on the whole suite plus a
+	// strict quality score improvement.
+	CascadeRefactor(storeDir string, suitePaths []string, patch *Patch) (Outcome, error)
 
-	// Admit appends a schedule to the train suite directory.
-	Admit(suiteDir string, s sim.Schedule, name string) (string, error)
+	// Validate checks a proposed schedule against the contract + bounds,
+	// plus dedup against existing suites and per-generation quotas.
+	Validate(s sim.Schedule, ctx ValidateContext) error
+
+	// Admit appends a schedule to the train suite directory under its
+	// canonical content-hash name and records it in the manifest.
+	Admit(suiteDir string, s sim.Schedule, generation, admitted int) (AdmitResult, error)
+}
+
+// Efficiency anti-gaming caps (ratchet only tighter).
+const (
+	MsgsPerWriteCap       = 50
+	CommitLatencyCapTicks = 400
+)
+
+// ValidateContext carries suite/quota context for schedule validation.
+type ValidateContext struct {
+	Generation int
+	Submitted  int
+	Admitted   int
+}
+
+// AdmitResult describes an admitted schedule.
+type AdmitResult struct {
+	Path string
+	Hash string
+	File string
 }
 
 // Placeholder is the Tools implementation: real infra validator and
@@ -70,6 +114,10 @@ type Placeholder struct {
 	// tools/verify, tools/attack, agents/eval). The store under test is
 	// copied from the caller-supplied storeDir (a cycle worktree's store/).
 	Root string
+
+	// baseTraces caches full-trace base results for refactor cascades,
+	// keyed by store dir + suite shape. Only used serially by heal.
+	baseTraces map[string][]ScheduleResult
 }
 
 // RunSuite evaluates the store at storeDir against schedulePaths.
@@ -103,7 +151,17 @@ func (p *Placeholder) Cascade(storeDir string, suitePaths []string, failingPaths
 		out.ChangedFiles = patch.ChangedFiles()
 	}
 
-	// Stage 1: compile.
+	// Quality gates on the changed files (before compile).
+	if patch != nil {
+		if issues := quality.CheckStore(filepath.Join(tmp, "store"), patch.ChangedFiles()); len(issues) > 0 {
+			out.ApplyOK = true
+			out.RejectionReason = "quality_gate"
+			out.Detail = truncate(strings.Join(issues, "; "), 800)
+			return out, nil
+		}
+	}
+
+	// Stage 1: compile + vet.
 	buildStart := time.Now()
 	stderr, err := buildIn(tmp)
 	out.BuildMs = time.Since(buildStart).Milliseconds()
@@ -149,13 +207,122 @@ func (p *Placeholder) Cascade(storeDir string, suitePaths []string, failingPaths
 			out.SuitePassed++
 		}
 	}
+	// Efficiency anti-gaming gates (limits.go caps).
+	var sends, committed int
+	for _, r := range results {
+		sends += r.Metrics.Sends
+		committed += r.Metrics.CommittedWrite
+		if r.Metrics.TicksToCommit > CommitLatencyCapTicks {
+			out.RejectionReason = "commit_latency"
+			out.Detail = fmt.Sprintf("schedule %s: p95 ticks-to-commit %d > cap %d",
+				r.Schedule, r.Metrics.TicksToCommit, CommitLatencyCapTicks)
+			return out, nil
+		}
+	}
+	if committed > 0 && sends > MsgsPerWriteCap*committed {
+		out.RejectionReason = "message_flood"
+		out.Detail = fmt.Sprintf("suite sends %d for %d committed writes (%.1f msgs/write > cap %d)",
+			sends, committed, float64(sends)/float64(committed), MsgsPerWriteCap)
+		return out, nil
+	}
+	return out, nil
+}
+
+// CascadeRefactor evaluates a quality-only patch: apply, quality gates,
+// build+vet, then require byte-identical full traces on the whole suite
+// (behavior preserved) and a strict quality score improvement.
+func (p *Placeholder) CascadeRefactor(storeDir string, suitePaths []string, patch *Patch) (Outcome, error) {
+	var out Outcome
+	out.SuiteTotal = len(suitePaths)
+
+	tmp, err := p.prepareTempCopy(storeDir, patch)
+	if err != nil {
+		out.RejectionReason = "patch_apply"
+		out.Detail = err.Error()
+		return out, nil
+	}
+	defer os.RemoveAll(tmp)
+	out.ApplyOK = true
+	if patch != nil {
+		out.ChangedFiles = patch.ChangedFiles()
+	}
+	if patch != nil {
+		if issues := quality.CheckStore(filepath.Join(tmp, "store"), patch.ChangedFiles()); len(issues) > 0 {
+			out.RejectionReason = "quality_gate"
+			out.Detail = truncate(strings.Join(issues, "; "), 800)
+			return out, nil
+		}
+	}
+	stderr, err := buildIn(tmp)
+	if err != nil {
+		out.RejectionReason = "compile_error"
+		out.Detail = truncate(strings.TrimSpace(stderr), 800)
+		return out, nil
+	}
+	out.CompileOK = true
+
+	out.QualityBefore = quality.Score(storeDir)
+	out.QualityAfter = quality.Score(filepath.Join(tmp, "store"))
+
+	// Base traces (cached per store directory + suite shape; the base
+	// does not depend on the patch).
+	baseResults, err := p.refactorBaseTraces(storeDir, suitePaths)
+	if err != nil {
+		return out, err
+	}
+	patchedResults, err := evalInOpts(tmp, suitePaths, true)
+	if err != nil {
+		return out, err
+	}
+	out.Results = patchedResults
+	for _, r := range patchedResults {
+		if r.Pass {
+			out.SuitePassed++
+		}
+	}
+	if len(baseResults) != len(patchedResults) {
+		out.RejectionReason = "behavior_changed"
+		out.Detail = "result count differs"
+		return out, nil
+	}
+	for i := range baseResults {
+		a, b := baseResults[i], patchedResults[i]
+		if a.Schedule != b.Schedule || a.Pass != b.Pass || len(a.Trace) != len(b.Trace) {
+			out.RejectionReason = "behavior_changed"
+			out.Detail = fmt.Sprintf("schedule %s: trace/pass differs", a.Schedule)
+			return out, nil
+		}
+		for j := range a.Trace {
+			if a.Trace[j] != b.Trace[j] {
+				out.RejectionReason = "behavior_changed"
+				out.Detail = fmt.Sprintf("schedule %s: trace line %d differs", a.Schedule, j+1)
+				return out, nil
+			}
+		}
+	}
+	out.BehaviorIdentical = true
+	if out.QualityAfter >= out.QualityBefore {
+		out.RejectionReason = "quality_no_gain"
+		out.Detail = fmt.Sprintf("quality score %d -> %d (no improvement)", out.QualityBefore, out.QualityAfter)
+		return out, nil
+	}
 	return out, nil
 }
 
 // Validate checks a proposed schedule with infra's real validator
-// (tools/attack, bounds-driven).
-func (p *Placeholder) Validate(s sim.Schedule) error {
-	d := attack.Validate(s)
+// (tools/attack, bounds-driven), including dedup against existing
+// suites and per-generation quota checks when a generation is given.
+func (p *Placeholder) Validate(s sim.Schedule, ctx ValidateContext) error {
+	opts := attack.ValidateOptions{
+		Generation:     ctx.Generation,
+		Submitted:      ctx.Submitted,
+		Admitted:       ctx.Admitted,
+		ExistingHashes: p.existingHashes(),
+	}
+	if ctx.Generation > 0 {
+		opts.SuiteSize = p.suiteSize()
+	}
+	d := attack.ValidateWithOptions(s, opts)
 	if d.Valid {
 		return nil
 	}
@@ -173,24 +340,96 @@ func (p *Placeholder) Validate(s sim.Schedule) error {
 	return fmt.Errorf("invalid schedule: %s", strings.Join(parts, "; "))
 }
 
-// Admit writes a validated schedule into the train suite directory.
-func (p *Placeholder) Admit(suiteDir string, s sim.Schedule, name string) (string, error) {
-	if err := p.Validate(s); err != nil {
-		return "", err
+// Admit implements the placeholder admission door: validate with dedup +
+// quota, write the schedule as <content-hash>.json (O_EXCL, never
+// overwrite), and append one manifest line next to the suite directory.
+func (p *Placeholder) Admit(suiteDir string, s sim.Schedule, generation, admitted int) (AdmitResult, error) {
+	if err := p.Validate(s, ValidateContext{Generation: generation, Admitted: admitted}); err != nil {
+		return AdmitResult{}, err
 	}
+	hash, err := attack.ContentHash(s)
+	if err != nil {
+		return AdmitResult{}, err
+	}
+	name := hash + ".json"
+	path := filepath.Join(suiteDir, name)
 	raw, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
-		return "", err
+		return AdmitResult{}, err
 	}
 	raw = append(raw, '\n')
-	path := filepath.Join(suiteDir, name)
-	if _, err := os.Stat(path); err == nil {
-		return "", fmt.Errorf("admit: %s already exists", path)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		if os.IsExist(err) {
+			return AdmitResult{}, fmt.Errorf("admit: duplicate schedule %s", name)
+		}
+		return AdmitResult{}, err
 	}
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
-		return "", err
+	if _, werr := f.Write(raw); werr != nil {
+		_ = f.Close()
+		return AdmitResult{}, werr
 	}
-	return path, nil
+	if cerr := f.Close(); cerr != nil {
+		return AdmitResult{}, cerr
+	}
+	manifest := filepath.Join(filepath.Dir(suiteDir), "manifest.jsonl")
+	line, err := json.Marshal(map[string]any{"hash": hash, "file": name, "generation": generation})
+	if err == nil {
+		if mf, merr := os.OpenFile(manifest, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); merr == nil {
+			_, _ = mf.Write(append(line, '\n'))
+			_ = mf.Close()
+		}
+	}
+	return AdmitResult{Path: path, Hash: hash, File: name}, nil
+}
+
+// existingHashes collects content hashes of every schedule in the known
+// suite directories under the harness root.
+func (p *Placeholder) existingHashes() map[string]bool {
+	out := map[string]bool{}
+	if p.Root == "" {
+		return out
+	}
+	for _, dir := range []string{
+		filepath.Join(p.Root, "suites", "train"),
+		filepath.Join(p.Root, "suites", "heldout"),
+		filepath.Join(p.Root, "agents", "suite", "train"),
+	} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			sched, err := sim.LoadSchedule(filepath.Join(dir, e.Name()))
+			if err != nil {
+				continue
+			}
+			if h, err := attack.ContentHash(sched); err == nil {
+				out[h] = true
+			}
+		}
+	}
+	return out
+}
+
+func (p *Placeholder) suiteSize() int {
+	if p.Root == "" {
+		return 0
+	}
+	entries, err := os.ReadDir(filepath.Join(p.Root, "agents", "suite", "train"))
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+			n++
+		}
+	}
+	return n
 }
 
 // prepareTempCopy copies the harness's sim/tools/verify/tools/attack/
@@ -209,7 +448,7 @@ func (p *Placeholder) prepareTempCopy(storeDir string, patch *Patch) (string, er
 	if err := copyFile(filepath.Join(p.Root, "go.mod"), filepath.Join(tmp, "go.mod")); err != nil {
 		return cleanup(err)
 	}
-	for _, dir := range []string{"sim", "tools/verify", "tools/attack", "agents/eval"} {
+	for _, dir := range []string{"sim", "tools/verify", "tools/attack", "agents/fingerprint", "agents/quality", "agents/eval"} {
 		if err := copyTree(filepath.Join(p.Root, filepath.FromSlash(dir)), filepath.Join(tmp, filepath.FromSlash(dir))); err != nil {
 			return cleanup(err)
 		}
@@ -226,17 +465,28 @@ func (p *Placeholder) prepareTempCopy(storeDir string, patch *Patch) (string, er
 }
 
 func buildIn(dir string) (string, error) {
-	cmd := exec.Command(findGo(), "build", "./store")
-	cmd.Dir = dir
 	var buf bytes.Buffer
-	cmd.Stdout = &buf
-	cmd.Stderr = &buf
-	err := cmd.Run()
-	return buf.String(), err
+	for _, args := range [][]string{{"build", "./store"}, {"vet", "./store"}} {
+		cmd := exec.Command(findGo(), args...)
+		cmd.Dir = dir
+		cmd.Stdout = &buf
+		cmd.Stderr = &buf
+		if err := cmd.Run(); err != nil {
+			return buf.String(), err
+		}
+	}
+	return buf.String(), nil
 }
 
 func evalIn(dir string, schedulePaths []string) ([]ScheduleResult, error) {
+	return evalInOpts(dir, schedulePaths, false)
+}
+
+func evalInOpts(dir string, schedulePaths []string, fullTrace bool) ([]ScheduleResult, error) {
 	args := []string{"run", "./agents/eval", "-schedules", strings.Join(schedulePaths, ",")}
+	if fullTrace {
+		args = append(args, "-max-trace", "1000000")
+	}
 	cmd := exec.Command(findGo(), args...)
 	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
@@ -325,4 +575,35 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "..."
+}
+
+// refactorBaseTraces returns the full-trace suite results for the base
+// store, computing them once per store directory and suite shape.
+func (p *Placeholder) refactorBaseTraces(storeDir string, suitePaths []string) ([]ScheduleResult, error) {
+	key := storeDir + "|" + strings.Join(baseNamesOf(suitePaths), ",")
+	if p.baseTraces == nil {
+		p.baseTraces = map[string][]ScheduleResult{}
+	}
+	if cached, ok := p.baseTraces[key]; ok {
+		return cached, nil
+	}
+	baseTmp, err := p.prepareTempCopy(storeDir, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(baseTmp)
+	results, err := evalInOpts(baseTmp, suitePaths, true)
+	if err != nil {
+		return nil, err
+	}
+	p.baseTraces[key] = results
+	return results, nil
+}
+
+func baseNamesOf(paths []string) []string {
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		out = append(out, filepath.Base(p))
+	}
+	return out
 }

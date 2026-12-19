@@ -1,0 +1,145 @@
+{
+  "seed": 1002013,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 1,
+      "op": {
+        "id": 3,
+        "client": 63,
+        "kind": "put",
+        "key": "k3",
+        "value": "v83",
+        "to": 1
+      }
+    },
+    {
+      "at": 2,
+      "op": {
+        "id": 4,
+        "client": 66,
+        "kind": "delete",
+        "key": "k3",
+        "value": "v29",
+        "to": 0
+      }
+    },
+    {
+      "at": 4,
+      "op": {
+        "id": 5,
+        "client": 17,
+        "kind": "delete",
+        "key": "k3",
+        "value": "v52",
+        "to": 0
+      }
+    },
+    {
+      "at": 6,
+      "op": {
+        "id": 1,
+        "client": 36,
+        "kind": "put",
+        "key": "k3",
+        "value": "v38",
+        "to": 2
+      }
+    },
+    {
+      "at": 18,
+      "op": {
+        "id": 2,
+        "client": 36,
+        "kind": "get",
+        "key": "k3",
+        "to": 0
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 6,
+        "client": 7,
+        "kind": "put",
+        "key": "k4",
+        "value": "v58",
+        "to": 0
+      }
+    },
+    {
+      "at": 24,
+      "op": {
+        "id": 7,
+        "client": 92,
+        "kind": "put",
+        "key": "k2",
+        "value": "v85",
+        "to": 0
+      }
+    },
+    {
+      "at": 28,
+      "fault": {
+        "kind": "partition",
+        "a": 2
+      }
+    },
+    {
+      "at": 31,
+      "fault": {
+        "kind": "partition",
+        "a": 1
+      }
+    },
+    {
+      "at": 35,
+      "op": {
+        "id": 8,
+        "client": 33,
+        "kind": "get",
+        "key": "k3",
+        "to": 0
+      }
+    },
+    {
+      "at": 37,
+      "op": {
+        "id": 9,
+        "client": 50,
+        "kind": "get",
+        "key": "k2",
+        "to": 1
+      }
+    },
+    {
+      "at": 41,
+      "fault": {
+        "kind": "heal",
+        "b": 2
+      }
+    },
+    {
+      "at": 44,
+      "op": {
+        "id": 10,
+        "client": 80,
+        "kind": "delete",
+        "key": "k2",
+        "value": "v80",
+        "to": 0
+      }
+    },
+    {
+      "at": 46,
+      "op": {
+        "id": 11,
+        "client": 45,
+        "kind": "delete",
+        "key": "k4",
+        "value": "v40",
+        "to": 0
+      }
+    }
+  ]
+}

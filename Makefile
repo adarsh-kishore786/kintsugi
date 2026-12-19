@@ -90,3 +90,5 @@ viz-network:
 
 viz-forge:
 	$(GO) run ./demo/vizserver -addr :8108 -open /forge/
+suite:
+	$(GO) run ./agents suite -count 60 -heldout-count 30

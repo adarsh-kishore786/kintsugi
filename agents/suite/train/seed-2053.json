@@ -1,0 +1,145 @@
+{
+  "seed": 2053,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 1,
+      "op": {
+        "id": 3,
+        "client": 99,
+        "kind": "put",
+        "key": "k4",
+        "value": "v94",
+        "to": 2
+      }
+    },
+    {
+      "at": 5,
+      "op": {
+        "id": 4,
+        "client": 78,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v33",
+        "to": 0
+      }
+    },
+    {
+      "at": 6,
+      "op": {
+        "id": 5,
+        "client": 47,
+        "kind": "put",
+        "key": "k1",
+        "value": "v37",
+        "to": 2
+      }
+    },
+    {
+      "at": 8,
+      "op": {
+        "id": 1,
+        "client": 81,
+        "kind": "put",
+        "key": "k1",
+        "value": "v66",
+        "to": 0
+      }
+    },
+    {
+      "at": 26,
+      "op": {
+        "id": 2,
+        "client": 81,
+        "kind": "get",
+        "key": "k1",
+        "to": 1
+      }
+    },
+    {
+      "at": 28,
+      "op": {
+        "id": 6,
+        "client": 36,
+        "kind": "get",
+        "key": "k4",
+        "to": 1
+      }
+    },
+    {
+      "at": 30,
+      "fault": {
+        "kind": "partition",
+        "b": 1
+      }
+    },
+    {
+      "at": 34,
+      "op": {
+        "id": 7,
+        "client": 23,
+        "kind": "delete",
+        "key": "k3",
+        "value": "v62",
+        "to": 0
+      }
+    },
+    {
+      "at": 38,
+      "op": {
+        "id": 8,
+        "client": 40,
+        "kind": "delete",
+        "key": "k2",
+        "value": "v39",
+        "to": 1
+      }
+    },
+    {
+      "at": 42,
+      "fault": {
+        "kind": "partition",
+        "b": 2
+      }
+    },
+    {
+      "at": 45,
+      "op": {
+        "id": 9,
+        "client": 4,
+        "kind": "put",
+        "key": "k4",
+        "value": "v93",
+        "to": 0
+      }
+    },
+    {
+      "at": 49,
+      "op": {
+        "id": 10,
+        "client": 95,
+        "kind": "put",
+        "key": "k4",
+        "value": "v57",
+        "to": 0
+      }
+    },
+    {
+      "at": 53,
+      "op": {
+        "id": 11,
+        "client": 64,
+        "kind": "get",
+        "key": "k4",
+        "to": 2
+      }
+    },
+    {
+      "at": 54,
+      "fault": {
+        "kind": "heal",
+        "b": 2
+      }
+    }
+  ]
+}

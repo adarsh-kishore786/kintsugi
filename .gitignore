@@ -20,3 +20,8 @@ agents/results/
 agents/suite/nearmiss/
 agents/workspaces/
 agents/suite/train/attack-*.json
+agents/archive.json
+agents/archive/
+agents/suite/manifest.jsonl
+agents/suite/heldout/
+agents/suite/train/[0-9a-f]*.json

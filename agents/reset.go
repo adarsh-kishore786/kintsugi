@@ -58,10 +58,10 @@ func resetDemoState(root, suiteDir, resultsDir, prefix string) error {
 		}
 	}
 
-	// Remove admitted attack schedules from the train suite.
+	// Remove admitted schedules from the train suite (keep seed-*.json).
 	if entries, err := os.ReadDir(suiteDir); err == nil {
 		for _, e := range entries {
-			if e.IsDir() || !strings.HasPrefix(e.Name(), "attack-") || !strings.HasSuffix(e.Name(), ".json") {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), "seed-") {
 				continue
 			}
 			if os.Remove(filepath.Join(suiteDir, e.Name())) == nil {
@@ -69,9 +69,13 @@ func resetDemoState(root, suiteDir, resultsDir, prefix string) error {
 			}
 		}
 	}
+	// Remove the admission manifest.
+	_ = os.Remove(filepath.Join(filepath.Dir(suiteDir), "manifest.jsonl"))
 
-	// Near-miss pool and results.
+	// Near-miss pool, archive and results.
 	_ = os.RemoveAll(filepath.Join(filepath.Dir(suiteDir), "nearmiss"))
+	_ = os.Remove(filepath.Join(filepath.Dir(filepath.Dir(suiteDir)), "archive.json"))
+	_ = os.RemoveAll(filepath.Join(filepath.Dir(filepath.Dir(suiteDir)), "archive"))
 	if entries, err := os.ReadDir(resultsDir); err == nil {
 		for _, e := range entries {
 			_ = os.RemoveAll(filepath.Join(resultsDir, e.Name()))

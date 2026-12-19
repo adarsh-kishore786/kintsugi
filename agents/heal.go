@@ -20,6 +20,7 @@ import (
 	"google.golang.org/adk/v2/tool/functiontool"
 	"google.golang.org/genai"
 
+	"github.com/adarsh-kishore786/kintsugi/agents/quality"
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
 )
 
@@ -41,20 +42,23 @@ type healConfig struct {
 	Failed       []failedNote
 	MaxPatches   int
 	MaxToolCalls int
+	ForceRewrite bool
+	Refactor     bool
 	MaxTokens    int
 	Temperature  float64
 }
 
 type healOutcome struct {
-	Accepted      bool
-	Patch         *tools.Patch
-	Outcome       tools.Outcome
-	AcceptedNote  *acceptedNote
-	Failed        []failedNote
-	PatchAttempts int
-	ToolCalls     int
-	LastRejection string
-	LastDetail    string
+	Accepted        bool
+	RefactorAttempt bool
+	Patch           *tools.Patch
+	Outcome         tools.Outcome
+	AcceptedNote    *acceptedNote
+	Failed          []failedNote
+	PatchAttempts   int
+	ToolCalls       int
+	LastRejection   string
+	LastDetail      string
 }
 
 // ---------------------------------------------------------------------
@@ -73,6 +77,17 @@ type replayResult struct {
 	TraceLine int      `json:"trace_line,omitempty"`
 	Detail    string   `json:"detail,omitempty"`
 	Prefix    []string `json:"prefix,omitempty"`
+	Trace     []string `json:"trace,omitempty"`
+	Truncated bool     `json:"truncated,omitempty"`
+}
+
+type readScheduleArgs struct {
+	Schedule string `json:"schedule"`
+}
+
+type readScheduleResult struct {
+	Schedule string `json:"schedule"`
+	Content  string `json:"content"`
 }
 
 type listVerdictsArgs struct{}
@@ -248,6 +263,7 @@ func (s *healSession) replayTool(_ agent.Context, in replayArgs) (replayResult, 
 	out := replayResult{
 		Schedule: r.Schedule, Pass: r.Pass, Invariant: r.Invariant,
 		Op: r.Op, TraceLine: r.TraceLine, Detail: r.Detail, Prefix: r.Prefix,
+		Trace: r.Trace, Truncated: r.Truncated,
 	}
 	raw, _ := json.Marshal(out)
 	s.logTool("replay", string(argsJSON), string(raw), time.Since(start))
@@ -292,6 +308,33 @@ func (s *healSession) readStoreFileTool(_ agent.Context, in readStoreFileArgs) (
 	content := truncate(string(raw), 12000)
 	s.logTool("read_store_file", string(argsJSON), content, time.Since(start))
 	return readStoreFileResult{Path: "store/" + clean, Content: content}, nil
+}
+
+func (s *healSession) readScheduleTool(_ agent.Context, in readScheduleArgs) (readScheduleResult, error) {
+	start := time.Now()
+	argsJSON, _ := json.Marshal(in)
+	sched := filepath.Base(in.Schedule)
+	var path string
+	for _, p := range s.cfg.SuitePaths {
+		if filepath.Base(p) == sched {
+			path = p
+			break
+		}
+	}
+	if path == "" {
+		msg := fmt.Sprintf("error: unknown schedule %q (available: %s)", sched, strings.Join(baseNames(s.cfg.SuitePaths), ", "))
+		s.logTool("read_schedule", string(argsJSON), msg, time.Since(start))
+		return readScheduleResult{Schedule: sched, Content: msg}, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		msg := "error: " + err.Error()
+		s.logTool("read_schedule", string(argsJSON), msg, time.Since(start))
+		return readScheduleResult{Schedule: sched, Content: msg}, nil
+	}
+	content := compactJSON(raw)
+	s.logTool("read_schedule", string(argsJSON), content, time.Since(start))
+	return readScheduleResult{Schedule: sched, Content: content}, nil
 }
 
 func (s *healSession) logTool(name, args, result string, dur time.Duration) {
@@ -375,6 +418,13 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 	if err != nil {
 		return outcome, err
 	}
+	readSchedTool, err := budgetTool(hs, functiontool.Config{
+		Name:        "read_schedule",
+		Description: "Read the JSON of one schedule in the current train suite (client ops and faults).",
+	}, hs.readScheduleTool)
+	if err != nil {
+		return outcome, err
+	}
 
 	genCfg := &genai.GenerateContentConfig{MaxOutputTokens: int32(cfg.MaxTokens)}
 	if cfg.Temperature >= 0 {
@@ -389,7 +439,7 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 		InstructionProvider: func(agent.ReadonlyContext) (string, error) {
 			return healSystemPrompt(), nil
 		},
-		Tools:                 []tool.Tool{replayTool, listTool, readTool},
+		Tools:                 []tool.Tool{replayTool, listTool, readTool, readSchedTool},
 		GenerateContentConfig: genCfg,
 		AfterModelCallbacks: []llmagent.AfterModelCallback{
 			func(_ agent.Context, resp *model.LLMResponse, respErr error) (*model.LLMResponse, error) {
@@ -418,14 +468,18 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 	sessionID := fmt.Sprintf("heal-g%d", cfg.Cycle)
 
 	initial, err := healUserPrompt(healInput{
-		StoreDir:   cfg.StoreDir,
-		Branch:     cfg.Branch,
-		Cycle:      cfg.Cycle,
-		Failures:   cfg.Failures,
-		Accepted:   cfg.Accepted,
-		Failed:     cfg.Failed,
-		PrevPassed: cfg.PrevPassed,
-		Total:      cfg.Total,
+		StoreDir:      cfg.StoreDir,
+		SuiteDir:      cfg.SuiteDir,
+		Branch:        cfg.Branch,
+		Cycle:         cfg.Cycle,
+		Failures:      cfg.Failures,
+		Accepted:      cfg.Accepted,
+		Failed:        cfg.Failed,
+		PrevPassed:    cfg.PrevPassed,
+		Total:         cfg.Total,
+		ForceRewrite:  cfg.ForceRewrite,
+		Refactor:      cfg.Refactor,
+		QualityBefore: quality.Score(cfg.StoreDir),
 	})
 	if err != nil {
 		return outcome, err
@@ -481,7 +535,14 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 		rec.DiffHash = patch.Hash()
 		rec.ChangedFiles = patch.ChangedFiles()
 
-		out, err := cfg.Tools.Cascade(cfg.StoreDir, cfg.SuitePaths, hs.failingPath, patch)
+		var out tools.Outcome
+		var err error
+		if cfg.Refactor {
+			outcome.RefactorAttempt = true
+			out, err = cfg.Tools.CascadeRefactor(cfg.StoreDir, cfg.SuitePaths, patch)
+		} else {
+			out, err = cfg.Tools.Cascade(cfg.StoreDir, cfg.SuitePaths, hs.failingPath, patch)
+		}
 		if err != nil {
 			rec.Error = err.Error()
 			hs.log(rec)
@@ -495,6 +556,40 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 		rec.SuitePassed = out.SuitePassed
 		rec.SuiteTotal = out.SuiteTotal
 		rec.Detail = out.Detail
+
+		if cfg.Refactor {
+			rejection := out.RejectionReason
+			accepted := out.BehaviorIdentical && rejection == ""
+			rec.Rejection = rejection
+			rec.Detail = out.Detail
+			rec.Accepted = accepted
+			hs.log(rec)
+			if accepted {
+				fmt.Printf("[heal] %s model=%s patch=%s quality %d->%d behavior=identical -> ACCEPTED (refactor)\n",
+					rec.AttemptID, rec.ModelServed, patch.Hash(), out.QualityBefore, out.QualityAfter)
+				outcome.Accepted = true
+				outcome.Patch = patch
+				outcome.Outcome = out
+				outcome.AcceptedNote = &acceptedNote{
+					AttemptID: rec.AttemptID,
+					Invariant: "refactor",
+					Summary:   fmt.Sprintf("quality %d -> %d, behavior identical (patch %s)", out.QualityBefore, out.QualityAfter, patch.Hash()),
+				}
+				outcome.PatchAttempts = patchAttempts
+				outcome.ToolCalls = hs.toolCalls
+				return outcome, nil
+			}
+			fmt.Printf("[heal] %s model=%s patch=%s -> REJECTED (%s: %s)\n",
+				rec.AttemptID, rec.ModelServed, patch.Hash(), rejection, truncateDetail(out.Detail))
+			outcome.LastRejection = rejection
+			outcome.LastDetail = out.Detail
+			outcome.Failed = append(outcome.Failed, failedNote{
+				Summary: fmt.Sprintf("refactor patch %s", patch.Hash()),
+				Reason:  rejection + ": " + out.Detail,
+			})
+			feedback = formatRefactorFeedback(out, rejection, out.Detail)
+			continue
+		}
 
 		regressionOK := true
 		rejection := out.RejectionReason

@@ -36,9 +36,18 @@ Two adversarial loops around the frozen testbed:
   by `AfterModelCallbacks`.
 - **Tools layer** — `agents/tools` seam: temp-copy evaluation using the
   **real** verifier (`tools/verify`: `verify.Run`) and the **real**
-  validator (`tools/attack`: `attack.Validate`). Only `Admit` (writing a
-  violating schedule into the placeholder train suite `agents/suite/train`)
-  is still a placeholder until `orchestrate admit` lands.
+  validator (`tools/attack`: `attack.ValidateWithOptions` with canonical
+  `ContentHash` dedup + quota context). `Admit` is a placeholder hash
+  door: validates with dedup/quota, writes `<content-hash>.json` (O_EXCL)
+  and appends `agents/suite/manifest.jsonl` until `orchestrate admit` lands.
+- **Signals** — heal failures carry the failing schedule JSON, full trace
+  (capped) + `Truncated`, and a `read_schedule` tool. Attack context
+  carries current suite verdicts, previous attack attempts, and
+  fingerprint atoms + a novelty ledger (`agents/results/fingerprint.json`,
+  new atoms capped at 32) — harness-side R7 stand-in. Limits snapshot in
+  `agents/limits.go` mirrors `tools/attack/internal/bounds`.
+- **Scaling runner** — `agents scale -fanouts 1,5,25 -wall 10m` runs
+  isolated `scale-c<N>` arms and writes `agents/results/scale/summary.jsonl`.
 - **Telemetry** — one row per model call or tool call in
   `agents/results/attempts.jsonl`; one row per cycle in
   `agents/results/cycles.jsonl`; `agents report` / `agents serve` derive
@@ -59,7 +68,18 @@ Two adversarial loops around the frozen testbed:
 | Scaling experiment | Attack fan-out {1, 5, 25}, fixed wall clock, one run per point |
 | Reliability | 10m HTTP timeout, 3 attempts with exponential backoff on timeout/transport/429/5xx; length retry doubles token budget once |
 | Failure history | Accepted patches (one-liners) + failed patches with mechanical reasons, across cycles and turns |
-| Feedback compression | Deterministic capping (trace prefix ≤ 60 lines, tool result ≤ 1200 chars); no LLM compression call |
+| Feedback compression | Deterministic capping (trace prefix ≤ 60 lines, tool result ≤ 1200 chars, ≤ 3 failures per invariant in prompts); no LLM compression call |
+| Code exploration | Codemap YAML in prompts; heal/attack read files via `read_store_file` (no whole-code dumps) |
+| Schedule generator | Deterministic seeded Go generator; 60 anchor train + 30 sealed held-out (distinct seed lineage); held-out never enters prompts, feeds Δ gap only |
+| Efficiency axis | msgs/committed-write (cap 50) and p95 ticks-to-commit (cap 400); over-cap schedules rejected |
+| Minimization | ddmin shrinking of failing schedules (same invariant); minimized JSON feeds heal prompts |
+| Quality gates | Banned imports (time, math/rand, os, net, fmt, sync), comment ban, cyclomatic ≤ 7, funlen ≤ 50 statements, duplicate bodies, go vet |
+| Refactor generations | Every 5th cycle with a green suite: quality-only patch accepted iff byte-identical traces + strict quality score drop |
+| Archive | `agents/archive.json` + store snapshots per generation; stagnation (2 no-accept cycles) forces full-rewrite prompt and branches from best ancestor |
+| Discriminating admission | A proposed schedule must be passed by ≥ 1 archived variant (not-too-hard); current store fails it by construction |
+| Autonomy stop rules | `-spend-cap` USD, `-plateau` N cycles without accept/admit (default 5), `-max-errors` consecutive model errors; idle cycles continue the loop (same generation slot retried) |
+| Δ gap freeze | Suite growth (attack admission) pauses while the last 2 archive generations have train − heldout > 15pp |
+| Refactor cadence | Attempt-indexed across runs (persisted via cycles.jsonl count), fires only on a green suite |
 
 ## 3. Layout
 
@@ -73,6 +93,9 @@ agents/
   adkmodel.go        nexusModel: model.LLM over our OpenAI-compatible client
   nexus.go           Fireworks Nexus HTTP client (timeout, retries, length retry, cost)
   prompt.go          system/user prompt builders (heal + attack modes)
+  codemap.go         go/ast -> YAML structure map for agent prompts
+  generator.go       seeded deterministic schedule generator (train/held-out)
+  archive.go         generation archive (archive.json, snapshots, best ancestor)
   branch.go          branch chain kintsugi/gen-NNN + per-cycle worktrees
   tools/             Tools seam (RunSuite, Cascade, Validate, Admit, Patch)
   eval/              evaluator program run inside temp copies (uses tools/verify)
@@ -81,7 +104,13 @@ agents/
   serve.go           live dashboard server (/ and /api/state)
   dashboard.html     embedded live dashboard UI
   reset.go           clean demo state (worktrees, branches, admitted attacks, results)
-  suite/train/       placeholder train suite schedules (seed-001..003)
+  scaling.go         scaling experiment runner (attack fan-out arms, fixed wall clock)
+  novelty.go         atom ledger (novelty signal, persisted fingerprint.json)
+  limits.go          snapshot of tools/attack/internal/bounds limits
+  fingerprint/       deterministic protocol-state atom set from schedule+trace
+  quality/           static quality gates + quality score for store/
+  suite/train/       train suite schedules (3 anchors + generated seeds + admitted attacks)
+  suite/heldout/     sealed held-out schedules (runtime only, gitignored)
   results/           runtime only, gitignored
   workspaces/        runtime only, gitignored
 ```
@@ -90,13 +119,20 @@ agents/
 
 For each proposed patch:
 1. apply patch in temp copy (fails → `patch_apply`)
-2. `go build ./store` (fails → `compile_error`)
-3. evaluate failing schedules with `tools/verify` — at least one must now
-   pass (fails → `no_improvement`)
-4. evaluate full train suite with `tools/verify`
-5. regression gate in heal loop: every previously passing schedule still
+2. quality gates on changed files (fails → `quality_gate`)
+3. `go build` + `go vet ./store` (fails → `compile_error`)
+4. evaluate failing schedules with `tools/verify` (minimized by ddmin) —
+   at least one must now pass (fails → `no_improvement`)
+5. evaluate full train suite with `tools/verify` (efficiency caps:
+   msgs/write ≤ 50, p95 ticks-to-commit ≤ 400)
+6. regression gate in heal loop: every previously passing schedule still
    passes (fails → `regression`)
-6. accept iff zero regressions + `suite_passed` increased
+7. accept iff zero regressions + `suite_passed` increased
+
+Refactor cascade (`CascadeRefactor`, quality-only generations): apply →
+quality gates → build → byte-identical full traces on the whole suite
+(fails → `behavior_changed`) → strict quality score drop (fails →
+`quality_no_gain`).
 
 ## 5. Telemetry & insights
 

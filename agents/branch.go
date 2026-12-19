@@ -56,9 +56,14 @@ func latestGenBranch(root, prefix string) (string, int, error) {
 // createCycleWorktree creates branch <prefix>-NNN from base and checks
 // it out in a fresh worktree under agents/workspaces/gen-NNN. The user's
 // checkout is never touched.
+func worktreeDirName(branch string) string {
+	r := strings.NewReplacer("/", "-", " ", "-")
+	return r.Replace(branch)
+}
+
 func createCycleWorktree(root, prefix, base string, gen int) (branchInfo, error) {
 	branch := fmt.Sprintf("%s-%03d", prefix, gen)
-	wt := filepath.Join(root, "agents", "workspaces", fmt.Sprintf("gen-%03d", gen))
+	wt := filepath.Join(root, "agents", "workspaces", worktreeDirName(branch))
 	if _, err := os.Stat(wt); err == nil {
 		return branchInfo{}, fmt.Errorf("worktree %s already exists (remove it or pick another generation)", wt)
 	}
