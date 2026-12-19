@@ -87,7 +87,7 @@ func commitStore(b branchInfo, attemptID, invariants string, passed, total int) 
 	}
 	sha, err := runGit(b.Worktree, "rev-parse", "--short", "HEAD")
 	if err != nil {
-		return "committed", nil
+		return "", nil
 	}
 	return sha, nil
 }

@@ -3,6 +3,7 @@ package infra
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 
@@ -32,6 +33,7 @@ type cycleState struct {
 	Accepted       []acceptedNote
 	Failed         []failedNote
 	AttackSeq      int
+	Attempt        int
 	ForceRewrite   bool
 	Refactor       bool
 	NearMissDir    string
@@ -46,7 +48,7 @@ type cycleState struct {
 // runCycleWorkflow builds and runs the ADK workflow graph for one cycle.
 // Nodes are explicit: suite, attack fan-out, heal agent, route (emitting
 // conditional node), commit, cleanup.
-func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, tr *tools.InfraTools, bi branchInfo, gen int, accepted []acceptedNote, failed []failedNote, attackSeq int, attackHistory []string, forceRewrite, refactorDue bool) (*cycleState, error) {
+func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, tr *tools.InfraTools, bi branchInfo, gen, attempt int, accepted []acceptedNote, failed []failedNote, attackSeq int, attackHistory []string, forceRewrite, refactorDue bool) (*cycleState, error) {
 	nearMissDir := filepath.Join(filepath.Dir(cfg.suiteDir), "nearmiss")
 	suitePaths, err := suiteFiles(cfg.suiteDir)
 	if err != nil {
@@ -64,6 +66,7 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 		Accepted:      accepted,
 		Failed:        failed,
 		AttackSeq:     attackSeq,
+		Attempt:       attempt,
 		ForceRewrite:  forceRewrite,
 		NearMissDir:   nearMissDir,
 		AttackHistory: attackHistory,
@@ -74,7 +77,7 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 	latest := st
 
 	nodeSuite := workflow.NewFunctionNode("suite", func(_ agent.Context, _ string) (*cycleState, error) {
-		fmt.Printf("\n=== cycle %d: branch %s (from %s) ===\n", gen, bi.Branch, bi.Base)
+		fmt.Printf("\n=== cycle %d (attempt %d): branch %s (from %s) ===\n", gen, attempt, bi.Branch, bi.Base)
 		fmt.Printf("-- phase 0: run suite on %s --\n", bi.storeDir())
 		results, err := tr.RunSuite(bi.storeDir(), st.SuitePaths)
 		if err != nil {
@@ -118,7 +121,7 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 			NearMissDir:     nearMissDir,
 			StoreDir:        bi.storeDir(),
 			Branch:          bi.Branch,
-			Cycle:           gen,
+			Cycle:           attempt,
 			Fanout:          cfg.attackFanout,
 			MaxTokens:       cfg.maxTokens,
 			Temperature:     cfg.temperature,
@@ -189,7 +192,7 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 			SuitePaths:   st.SuitePaths,
 			StoreDir:     bi.storeDir(),
 			Branch:       bi.Branch,
-			Cycle:        gen,
+			Cycle:        attempt,
 			Failures:     failures,
 			PrevPassing:  passingSet(st.Results),
 			PrevPassed:   countPassed(st.Results),
@@ -269,14 +272,21 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 			st.Heal.AcceptedNote.AttemptID, st.Heal.Patch.Hash(), st.Heal.Patch.ChangedFiles())
 		fmt.Printf("[heal] suite %d/%d pass; committed %s on %s\n", st.Heal.Outcome.SuitePassed, st.Heal.Outcome.SuiteTotal, commit, bi.Branch)
 		_ = appendCycle(cfg.resultsDir, cycleRecord{
-			Cycle: gen, Branch: bi.Branch, Base: bi.Base,
+			Cycle: attempt, Branch: bi.Branch, Base: bi.Base,
 			PassedBefore: st.PassedBefore, Total: st.Total, Failures: len(st.Failures),
 			AttackAdmitted: st.AttackAdmitted, HealAccepted: true,
 			PassedAfter:   st.Heal.Outcome.SuitePassed,
 			PatchAttempts: st.Heal.PatchAttempts, ToolCalls: st.Heal.ToolCalls,
 			DiffHash: st.Heal.Patch.Hash(), Commit: commit,
 			HeldoutPassed: st.HeldoutPassed, HeldoutTotal: st.HeldoutTotal,
-			Refactor: st.Refactor,
+			Refactor:        st.Refactor,
+			MsgsPerWrite:    eff.MsgsPerWrite,
+			TicksToCommit:   eff.TicksP95,
+			TicksToReadP95:  eff.TicksReadP95,
+			ThroughputAtSla: eff.ThroughputAtSla,
+			RecoveryTicks:   eff.RecoveryP95,
+			DurableAmp:      eff.DurableAmp,
+			ReadAmp:         eff.ReadAmp,
 		})
 		latest = st
 		return st, nil
@@ -294,9 +304,14 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 		hp, ht := evalHeldout(tr, bi.storeDir(), heldoutPaths(cfg))
 		st.HeldoutPassed, st.HeldoutTotal = hp, ht
 		eff := suiteEfficiency(st.Results)
-		_ = cleanupFailedCycle(bi)
+		if cerr := cleanupFailedCycle(bi); cerr != nil {
+			fmt.Printf("[cleanup] warning: cleanupFailedCycle: %v; forcing worktree prune\n", cerr)
+			_ = os.RemoveAll(bi.Worktree)
+			_, _ = runGit(bi.Root, "worktree", "prune")
+			_, _ = runGit(bi.Root, "branch", "-D", bi.Branch)
+		}
 		_ = appendCycle(cfg.resultsDir, cycleRecord{
-			Cycle: gen, Branch: bi.Branch, Base: bi.Base,
+			Cycle: attempt, Branch: bi.Branch, Base: bi.Base,
 			PassedBefore: st.PassedBefore, Total: st.Total, Failures: len(st.Failures),
 			AttackAdmitted: st.AttackAdmitted, HealAccepted: false, PassedAfter: st.PassedBefore,
 			PatchAttempts: st.Heal.PatchAttempts, ToolCalls: st.Heal.ToolCalls,
@@ -334,7 +349,7 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 	)
 
 	wfAgent, err := workflowagent.New(workflowagent.Config{
-		Name:        fmt.Sprintf("cycle_%d", gen),
+		Name:        fmt.Sprintf("cycle_%d_%d", gen, attempt),
 		Description: "Kintsugi cycle: suite -> attack fan-out -> heal agent -> commit or cleanup",
 		Edges:       edges,
 	})
@@ -350,7 +365,7 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 	if err != nil {
 		return st, err
 	}
-	for _, runErr := range r.Run(ctx, "kintsugi", fmt.Sprintf("cycle-%d", gen),
+	for _, runErr := range r.Run(ctx, "kintsugi", fmt.Sprintf("cycle-%d-%d", gen, attempt),
 		genai.NewContentFromText("run", "user"), agent.RunConfig{MaxLLMCalls: 1000}) {
 		if runErr != nil {
 			return latest, runErr
@@ -403,7 +418,11 @@ func suiteEfficiency(results []tools.ScheduleResult) suiteEff {
 		sends += m.Sends
 		committed += m.CommittedWrite
 		reads += m.Reads
-		durable += int(float64(m.DurableAmp)*float64(m.CommittedWrite) + 0.5)
+		if m.DurableWrites > 0 {
+			durable += m.DurableWrites
+		} else {
+			durable += int(float64(m.DurableAmp)*float64(m.CommittedWrite) + 0.5)
+		}
 		slaCommitted += m.SlaCommitted
 		activeTicks += m.ActiveTicks
 		if m.TicksToCommit > e.TicksP95 {

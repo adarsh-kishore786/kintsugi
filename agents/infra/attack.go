@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,7 +58,8 @@ type attackOutcome struct {
 
 // runAttackFanout runs `Fanout` attack attempts in parallel, modes
 // round-robin (hypothesis, mutation, swarm). Each attempt is an ADK
-// LlmAgent with no tools; orchestration of the cycle lives in cycle.go.
+// LlmAgent with the read_store_file tool; orchestration of the cycle
+// lives in cycle.go.
 func runAttackFanout(ctx context.Context, cfg attackConfig) attackOutcome {
 	modes := []string{"hypothesis", "mutation", "swarm"}
 	var submitted, admitted atomic.Int64
@@ -166,6 +168,7 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 	var sched sim.Schedule
 	found := false
 	var rec attemptRecord
+	modelSeq := 0
 
 	for round := 0; round < 2 && !found; round++ {
 		rec = baseRec
@@ -174,6 +177,7 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 
 		var captured *model.LLMResponse
 		var captureErr error
+		var finalRec attemptRecord
 		readTool, toolErr := functiontool.New(functiontool.Config{
 			Name:        "read_store_file",
 			Description: "Read one file under store/ (e.g. store/step.go).",
@@ -196,8 +200,21 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 			GenerateContentConfig: genCfg,
 			AfterModelCallbacks: []llmagent.AfterModelCallback{
 				func(_ agent.Context, resp *model.LLMResponse, respErr error) (*model.LLMResponse, error) {
+					if respErr != nil {
+						captured = resp
+						captureErr = respErr
+						return resp, respErr
+					}
+					modelSeq++
+					filled := fillModelRecord(baseRec, resp)
+					filled.AttemptID = fmt.Sprintf("attack-g%d-%d-m%d", cfg.Cycle, idx+1, modelSeq)
+					filled.Turn = modelSeq
+					if len(filled.ToolNames) > 0 {
+						res.Records = append(res.Records, filled)
+						return resp, respErr
+					}
 					captured = resp
-					captureErr = respErr
+					finalRec = filled
 					return resp, respErr
 				},
 			},
@@ -240,11 +257,18 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 			res.Records = append(res.Records, rec)
 			break
 		}
-		rec = fillModelRecord(rec, captured)
+		rec = finalRec
+		rec.AttemptID = fmt.Sprintf("attack-g%d-%d-r%d", cfg.Cycle, idx+1, round)
+		rec.Turn = round + 1
 		text := responseText(captured)
 		rec.Patch = text
 
 		p, s, perr := parseProposalAndValidate(text, cfg.Tools, cfg.Cycle, cfg.submitted, cfg.admitted)
+		if perr == nil && mode == "swarm" && len(allowed) > 0 {
+			if bad := outsideSubset(s, allowed); bad != "" {
+				perr = fmt.Errorf("swarm mode allows only fault kinds %v; schedule uses %q", allowed, bad)
+			}
+		}
 		if perr == nil {
 			sched, found = s, true
 			rec.Hypothesis = p.Hypothesis
@@ -297,6 +321,9 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 				sched = minSched
 				if rawMin, err := json.MarshalIndent(sched, "", "  "); err == nil {
 					raw = append(rawMin, '\n')
+					// Persist the minimized form so the discrimination
+					// filter below evaluates exactly what gets admitted.
+					_ = os.WriteFile(propPath, raw, 0o644)
 				}
 			}
 		}
@@ -451,6 +478,21 @@ func parseProposalAndValidate(content string, tr tools.Tools, generation int, su
 	return prop, sched, nil
 }
 
+// outsideSubset returns the first fault kind in sched not present in
+// allowed (empty string when all faults are allowed).
+func outsideSubset(sched sim.Schedule, allowed []string) string {
+	set := map[string]bool{}
+	for _, k := range allowed {
+		set[k] = true
+	}
+	for _, ev := range sched.Events {
+		if ev.Fault != nil && !set[ev.Fault.Kind] {
+			return ev.Fault.Kind
+		}
+	}
+	return ""
+}
+
 func swarmFaultSubset(faultKinds []string, cycle, idx int) []string {
 	if len(faultKinds) == 0 {
 		return nil
@@ -463,16 +505,8 @@ func swarmFaultSubset(faultKinds []string, cycle, idx int) []string {
 		n = 1
 	}
 	out := append([]string(nil), kinds[:n]...)
-	sortStrings(out)
+	sort.Strings(out)
 	return out
-}
-
-func sortStrings(s []string) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j] < s[j-1]; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
-	}
 }
 
 func attackSummary(rec attemptRecord) string {

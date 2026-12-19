@@ -43,6 +43,7 @@ type ScheduleMetrics struct {
 	Sends            int     `json:"sends"`
 	CommittedWrite   int     `json:"committedWrites"`
 	Reads            int     `json:"reads"`
+	DurableWrites    int     `json:"durableWrites,omitempty"`
 	SlaCommitted     int     `json:"slaCommitted,omitempty"`
 	ActiveTicks      int64   `json:"activeTicks,omitempty"`
 	MsgsPerWrite     float64 `json:"msgsPerWrite,omitempty"`
@@ -136,6 +137,7 @@ type InfraTools struct {
 	// baseTraces caches full-trace base results for refactor cascades,
 	// keyed by store dir + suite shape. Only used serially by heal.
 	baseTraces map[string][]ScheduleResult
+	baseOrder  []string
 }
 
 // RunSuite evaluates the store at storeDir against schedulePaths.
@@ -195,7 +197,7 @@ func (t *InfraTools) Cascade(storeDir string, suitePaths []string, failingPaths 
 	// improvement pre-check). Partial fixes are allowed.
 	verifyStart := time.Now()
 	if len(failingPaths) > 0 {
-		failingResults, err := evalIn(tmp, failingPaths)
+		failingResults, err := evalInOpts(tmp, failingPaths, false, false)
 		if err != nil {
 			return out, err
 		}
@@ -214,7 +216,7 @@ func (t *InfraTools) Cascade(storeDir string, suitePaths []string, failingPaths 
 	}
 
 	// Stage 3: full suite.
-	results, err := evalIn(tmp, suitePaths)
+	results, err := evalInOpts(tmp, suitePaths, false, false)
 	if err != nil {
 		return out, err
 	}
@@ -288,7 +290,7 @@ func (t *InfraTools) CascadeRefactor(storeDir string, suitePaths []string, patch
 	if err != nil {
 		return out, err
 	}
-	patchedResults, err := evalInOpts(tmp, suitePaths, true)
+	patchedResults, err := evalInOpts(tmp, suitePaths, true, false)
 	if err != nil {
 		return out, err
 	}
@@ -526,6 +528,11 @@ func (t *InfraTools) prepareTempCopy(storeDir string, patch *Patch) (string, err
 	if err := copyFile(filepath.Join(t.Root, "go.mod"), filepath.Join(tmp, "go.mod")); err != nil {
 		return cleanup(err)
 	}
+	if _, err := os.Stat(filepath.Join(t.Root, "go.sum")); err == nil {
+		if err := copyFile(filepath.Join(t.Root, "go.sum"), filepath.Join(tmp, "go.sum")); err != nil {
+			return cleanup(err)
+		}
+	}
 	for _, dir := range []string{"sim", "tools/verify", "tools/attack", "agents/infra/fingerprint", "agents/infra/quality", "agents/infra/eval"} {
 		if err := copyTree(filepath.Join(t.Root, filepath.FromSlash(dir)), filepath.Join(tmp, filepath.FromSlash(dir))); err != nil {
 			return cleanup(err)
@@ -557,13 +564,16 @@ func buildIn(dir string) (string, error) {
 }
 
 func evalIn(dir string, schedulePaths []string) ([]ScheduleResult, error) {
-	return evalInOpts(dir, schedulePaths, false)
+	return evalInOpts(dir, schedulePaths, false, true)
 }
 
-func evalInOpts(dir string, schedulePaths []string, fullTrace bool) ([]ScheduleResult, error) {
+func evalInOpts(dir string, schedulePaths []string, fullTrace, minimize bool) ([]ScheduleResult, error) {
 	args := []string{"run", "./agents/infra/eval", "-schedules", strings.Join(schedulePaths, ",")}
 	if fullTrace {
 		args = append(args, "-max-trace", "1000000")
+	}
+	if !minimize {
+		args = append(args, "-minimize=false")
 	}
 	cmd := exec.Command(findGo(), args...)
 	cmd.Dir = dir
@@ -576,7 +586,7 @@ func evalInOpts(dir string, schedulePaths []string, fullTrace bool) ([]ScheduleR
 
 	var out []ScheduleResult
 	sc := bufio.NewScanner(&stdout)
-	sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	sc.Buffer(make([]byte, 0, 64*1024), 64*1024*1024)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -670,11 +680,17 @@ func (t *InfraTools) refactorBaseTraces(storeDir string, suitePaths []string) ([
 		return nil, err
 	}
 	defer os.RemoveAll(baseTmp)
-	results, err := evalInOpts(baseTmp, suitePaths, true)
+	results, err := evalInOpts(baseTmp, suitePaths, true, false)
 	if err != nil {
 		return nil, err
 	}
 	t.baseTraces[key] = results
+	t.baseOrder = append(t.baseOrder, key)
+	const maxCached = 4
+	for len(t.baseOrder) > maxCached {
+		delete(t.baseTraces, t.baseOrder[0])
+		t.baseOrder = t.baseOrder[1:]
+	}
 	return results, nil
 }
 

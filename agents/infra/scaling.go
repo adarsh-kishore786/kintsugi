@@ -2,7 +2,6 @@ package infra
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -80,7 +79,6 @@ func runScale(args []string) error {
 		return err
 	}
 	ctx := context.Background()
-	tr := &tools.InfraTools{Root: absRoot}
 
 	scaleDir := filepath.Join(*resultsDir, "scale")
 	if err := os.MkdirAll(scaleDir, 0o755); err != nil {
@@ -94,10 +92,30 @@ func runScale(args []string) error {
 	var rows []scaleArmResult
 	for _, fanout := range arms {
 		armDir := filepath.Join(scaleDir, fmt.Sprintf("c%d", fanout))
+		// Each arm runs in its own clone of the repo so branches, worktrees,
+		// suites/train, proposals/ and the manifest are fully isolated.
+		armRoot := filepath.Join(armDir, "repo")
+		_ = os.RemoveAll(armRoot)
+		if _, err := runGit(absRoot, "clone", "--quiet", absRoot, armRoot); err != nil {
+			return fmt.Errorf("scale: clone arm root: %w", err)
+		}
+		for _, key := range []string{"user.email", "user.name"} {
+			if v, err := runGit(absRoot, "config", key); err == nil && v != "" {
+				_, _ = runGit(armRoot, "config", key, v)
+			}
+		}
+		armSuite := filepath.Join(armRoot, "suites", "train")
+		if *suiteDir != filepath.Join(absRoot, "suites", "train") {
+			if err := copyDirSimple(*suiteDir, armSuite); err != nil {
+				return fmt.Errorf("scale: copy suite into arm: %w", err)
+			}
+		}
+		armResults := filepath.Join(armRoot, "agents", "results")
+		armTools := &tools.InfraTools{Root: armRoot}
 		armCfg := runConfig{
-			root:         absRoot,
-			suiteDir:     *suiteDir,
-			resultsDir:   armDir,
+			root:         armRoot,
+			suiteDir:     armSuite,
+			resultsDir:   armResults,
 			attack:       *attack,
 			attackFanout: fanout,
 			maxPatches:   *maxPatches,
@@ -115,7 +133,7 @@ func runScale(args []string) error {
 			if c > 0 && time.Since(start) >= *wall {
 				break
 			}
-			st, gen, _, err := runOneCycle(ctx, armCfg, client, tr, rs, c+1)
+			st, _, _, err := runOneCycle(ctx, armCfg, client, armTools, rs, c+1)
 			if err != nil {
 				row.Error = err.Error()
 				break
@@ -129,13 +147,12 @@ func runScale(args []string) error {
 				row.FinalPassed = st.Heal.Outcome.SuitePassed
 			}
 			row.FinalTotal = st.Total
-			_ = gen
 			if !st.Heal.Accepted {
 				break
 			}
 		}
 		row.WallElapsed = time.Since(start).Round(time.Millisecond).String()
-		if data, err := loadReportData(armDir); err == nil {
+		if data, err := loadReportData(armResults); err == nil {
 			row.ModelCalls = data.TotalCalls
 			row.CostUSD = data.TotalCostUSD
 		}
@@ -150,6 +167,31 @@ func runScale(args []string) error {
 	return nil
 }
 
+// copyDirSimple copies regular files from src to dst (used to seed a
+// custom suite into a cloned scaling arm).
+func copyDirSimple(src, dst string) error {
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(src, e.Name()))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dst, e.Name()), raw, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func printScaleRow(r scaleArmResult) {
 	status := fmt.Sprintf("passed=%d/%d cycles=%d admitted=%d fixes=%d wall=%s calls=%d cost=$%.4f",
 		r.FinalPassed, r.FinalTotal, r.Cycles, r.Admitted, r.AcceptedFixes, r.WallElapsed, r.ModelCalls, r.CostUSD)
@@ -158,5 +200,3 @@ func printScaleRow(r scaleArmResult) {
 	}
 	fmt.Printf("[arm fanout=%d] %s\n", r.Fanout, status)
 }
-
-var _ = json.Marshal

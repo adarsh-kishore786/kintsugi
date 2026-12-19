@@ -124,7 +124,6 @@ type healSession struct {
 	modelSeq     int
 	toolCalls    int
 	pending      *modelPending
-	pendingErr   error
 	patchAttempt int
 }
 
@@ -169,9 +168,6 @@ func (s *healSession) afterModel(resp *model.LLMResponse, respErr error) {
 		base.Error = respErr.Error()
 		s.log(base)
 		fmt.Printf("[heal] %s ERROR: %s\n", base.AttemptID, respErr.Error())
-		s.mu.Lock()
-		s.pendingErr = respErr
-		s.mu.Unlock()
 		return
 	}
 	rec := fillModelRecord(base, resp)
@@ -339,7 +335,6 @@ func (s *healSession) readScheduleTool(_ agent.Context, in readScheduleArgs) (re
 
 func (s *healSession) logTool(name, args, result string, dur time.Duration) {
 	s.mu.Lock()
-	s.toolCalls++
 	n := s.toolCalls
 	s.mu.Unlock()
 	rec := attemptRecord{
@@ -363,12 +358,13 @@ func (s *healSession) logTool(name, args, result string, dur time.Duration) {
 func budgetTool[TArgs, TRes any](s *healSession, cfg functiontool.Config, fn func(agent.Context, TArgs) (TRes, error)) (tool.Tool, error) {
 	return functiontool.New(cfg, func(ctx agent.Context, in TArgs) (TRes, error) {
 		s.mu.Lock()
-		used := s.toolCalls
-		s.mu.Unlock()
-		if used >= s.cfg.MaxToolCalls {
+		if s.toolCalls >= s.cfg.MaxToolCalls {
+			s.mu.Unlock()
 			var zero TRes
 			return zero, fmt.Errorf("tool call budget exhausted (%d calls); propose a patch", s.cfg.MaxToolCalls)
 		}
+		s.toolCalls++
+		s.mu.Unlock()
 		return fn(ctx, in)
 	})
 }
@@ -487,11 +483,13 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 
 	feedback := initial
 	patchAttempts := 0
+	if cfg.Refactor {
+		outcome.RefactorAttempt = true
+	}
 	for patchAttempts < cfg.MaxPatches {
 		patchAttempts++
 		hs.mu.Lock()
 		hs.pending = nil
-		hs.pendingErr = nil
 		hs.mu.Unlock()
 
 		var runErr error
@@ -538,7 +536,6 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 		var out tools.Outcome
 		var err error
 		if cfg.Refactor {
-			outcome.RefactorAttempt = true
 			out, err = cfg.Tools.CascadeRefactor(cfg.StoreDir, cfg.SuitePaths, patch)
 		} else {
 			out, err = cfg.Tools.Cascade(cfg.StoreDir, cfg.SuitePaths, hs.failingPath, patch)

@@ -152,6 +152,9 @@ func runReport(args []string) error {
 		return err
 	}
 
+	if err := os.MkdirAll(*resultsDir, 0o755); err != nil {
+		return err
+	}
 	// Write JSON.
 	jsonPath := filepath.Join(*resultsDir, "report.json")
 	raw, err := json.MarshalIndent(data, "", "  ")
@@ -247,7 +250,7 @@ code{font-family:ui-monospace,monospace;color:#d4a544}.ok{color:#4cc38a}.bad{col
 			c.Cycle, html.EscapeString(c.Branch), html.EscapeString(c.Base), c.PassedBefore, c.Total, c.Failures, c.AttackAdmitted, heal, kind, c.PassedAfter, c.Total, held, delta, eff, p95, readP95, tp, damp, c.PatchAttempts, c.ToolCalls, html.EscapeString(c.Commit))
 	}
 	if len(d.Cycles) == 0 {
-		b.WriteString(`<tr><td colspan="11" class="muted">no cycles logged yet</td></tr>`)
+		b.WriteString(`<tr><td colspan="19" class="muted">no cycles logged yet</td></tr>`)
 	}
 	b.WriteString(`</table></body></html>`)
 	return b.String()

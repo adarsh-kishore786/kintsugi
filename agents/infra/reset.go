@@ -77,8 +77,8 @@ func resetDemoState(root, suiteDir, resultsDir, prefix string) error {
 
 	// Near-miss pool, archive and results.
 	_ = os.RemoveAll(filepath.Join(filepath.Dir(suiteDir), "nearmiss"))
-	_ = os.Remove(filepath.Join(filepath.Dir(filepath.Dir(suiteDir)), "archive.json"))
-	_ = os.RemoveAll(filepath.Join(filepath.Dir(filepath.Dir(suiteDir)), "archive"))
+	_ = os.Remove(archivePath(resultsDir))
+	_ = os.RemoveAll(filepath.Join(filepath.Dir(resultsDir), "archive"))
 	if entries, err := os.ReadDir(resultsDir); err == nil {
 		for _, e := range entries {
 			_ = os.RemoveAll(filepath.Join(resultsDir, e.Name()))

@@ -2,6 +2,7 @@ package infra
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -64,7 +65,7 @@ func (a *archiveFile) append(entry archiveEntry) {
 // directory so archived variants can be evaluated later (discrimination
 // checks, stepping-stone branching).
 func snapshotStore(storeDir, resultsDir string, gen int) (string, error) {
-	dir := filepath.Join(filepath.Dir(resultsDir), "archive", "testdata", "gen-"+pad3(gen))
+	dir := filepath.Join(filepath.Dir(resultsDir), "archive", "testdata", fmt.Sprintf("gen-%03d", gen))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
@@ -88,23 +89,6 @@ func snapshotStore(storeDir, resultsDir string, gen int) (string, error) {
 		}
 	}
 	return dir, nil
-}
-
-func pad3(n int) string {
-	s := "000" + itoa(n)
-	return s[len(s)-3:]
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b []byte
-	for n > 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	return string(b)
 }
 
 // archiveStoreDirsForBase returns existing snapshot directories (most

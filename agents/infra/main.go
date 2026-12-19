@@ -143,9 +143,12 @@ func runCycles(cfg runConfig) error {
 	ctx := context.Background()
 	tr := &tools.InfraTools{Root: cfg.root}
 
-	rs := &cycleRunState{}
+	rs := &cycleRunState{AttackSeq: countProposalFiles(cfg.resultsDir)}
 
 	fmt.Printf("== Kintsugi harness v3 (Google ADK Go v2) ==\nroot: %s\nsuite: %s\n", cfg.root, cfg.suiteDir)
+	if filepath.Clean(cfg.suiteDir) != filepath.Join(cfg.root, "suites", "train") {
+		fmt.Printf("[warning] custom -suite dir: admission always writes <root>/suites/train; use the default layout for admissions\n")
+	}
 	costStart := resultsCost(cfg.resultsDir)
 	plateauCount, errorCount := 0, 0
 	stopReason := ""
@@ -224,7 +227,7 @@ func runOneCycle(ctx context.Context, cfg runConfig, client *nexusClient, tr *to
 		return nil, gen, branchInfo{}, err
 	}
 	refactorDue := cfg.refactorEvery > 0 && attempt%cfg.refactorEvery == 0
-	st, err := runCycleWorkflow(ctx, cfg, client, tr, bi, gen, rs.Accepted, rs.Failed, rs.AttackSeq, rs.AttackHistory, rs.NoAcceptStreak >= 2, refactorDue)
+	st, err := runCycleWorkflow(ctx, cfg, client, tr, bi, gen, attempt, rs.Accepted, rs.Failed, rs.AttackSeq, rs.AttackHistory, rs.NoAcceptStreak >= 2, refactorDue)
 	if err != nil {
 		_ = cleanupFailedCycle(bi)
 		return nil, gen, bi, err
@@ -364,5 +367,22 @@ func countCycles(resultsDir string) int {
 		n++
 		return nil
 	})
+	return n
+}
+
+// countProposalFiles returns the number of attack proposal files already
+// in the results proposals directory (continues attack sequence numbering
+// across resumed runs).
+func countProposalFiles(resultsDir string) int {
+	entries, err := os.ReadDir(filepath.Join(resultsDir, "proposals"))
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasPrefix(e.Name(), "attack-") && strings.HasSuffix(e.Name(), ".json") {
+			n++
+		}
+	}
 	return n
 }

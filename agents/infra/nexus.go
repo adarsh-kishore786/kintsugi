@@ -225,7 +225,9 @@ func (e *urlError) Unwrap() error { return e.err }
 func (c *nexusClient) Chat(ctx context.Context, messages []chatMessage, toolDefs []toolDef, maxTokens int, temperature float64) (chatResult, error) {
 	var lastErr error
 	attempts := c.attempts()
+	made := 0
 	for attempt := 1; attempt <= attempts; attempt++ {
+		made = attempt
 		res, err := c.chatWithLengthRetry(ctx, messages, toolDefs, maxTokens, temperature)
 		if err == nil {
 			res.Attempts = attempt
@@ -242,7 +244,7 @@ func (c *nexusClient) Chat(ctx context.Context, messages []chatMessage, toolDefs
 		case <-time.After(wait):
 		}
 	}
-	return chatResult{}, fmt.Errorf("nexus: %d attempt(s) failed: %w", attempts, lastErr)
+	return chatResult{}, fmt.Errorf("nexus: %d attempt(s) failed: %w", made, lastErr)
 }
 
 func (c *nexusClient) chatWithLengthRetry(ctx context.Context, messages []chatMessage, toolDefs []toolDef, maxTokens int, temperature float64) (chatResult, error) {

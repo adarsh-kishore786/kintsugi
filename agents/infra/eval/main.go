@@ -49,6 +49,7 @@ type metrics struct {
 	Sends            int     `json:"sends"`
 	CommittedWrite   int     `json:"committedWrites"`
 	Reads            int     `json:"reads"`
+	DurableWrites    int     `json:"durableWrites,omitempty"`
 	SlaCommitted     int     `json:"slaCommitted,omitempty"`
 	ActiveTicks      int64   `json:"activeTicks,omitempty"`
 	MsgsPerWrite     float64 `json:"msgsPerWrite,omitempty"`
@@ -231,6 +232,7 @@ func scheduleMetrics(sched sim.Schedule, trace verify.Trace) metrics {
 		Sends:           sends,
 		CommittedWrite:  committed,
 		Reads:           reads,
+		DurableWrites:   durable,
 		SlaCommitted:    slaCommitted,
 		ActiveTicks:     active,
 		ThroughputAtSla: float64(slaCommitted) / float64(active),

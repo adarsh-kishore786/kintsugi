@@ -1,7 +1,6 @@
 // Package fingerprint derives a deterministic, presence-set fingerprint of
-// protocol states touched by one schedule run. It is a harness-side
-// implementation of the R7 feedback atoms (research/loop.md) until the
-// infra `orchestrate feedback` backend lands.
+// protocol states touched by one schedule run (harness-side novelty
+// atoms for attack steering).
 package fingerprint
 
 import (
@@ -47,11 +46,9 @@ func Atoms(sched sim.Schedule, trace verify.Trace) []string {
 		}
 	}
 
-	seenAck := map[int]bool{}
-	seenConfirm := map[int]bool{}
+	confirmed := map[int]bool{}
 	sawRestart := false
 	partitioned := map[[2]int]bool{}
-	crashed := map[int]bool{}
 
 	for _, e := range trace {
 		if e.Kind != "" {
@@ -61,10 +58,6 @@ func Atoms(sched sim.Schedule, trace verify.Trace) []string {
 		switch e.Kind {
 		case "restart":
 			sawRestart = true
-		case "crash":
-			if e.Node != nil {
-				crashed[*e.Node] = true
-			}
 		case "partition":
 			if e.A != nil && e.B != nil {
 				partitioned[pair(*e.A, *e.B)] = true
@@ -75,11 +68,11 @@ func Atoms(sched sim.Schedule, trace verify.Trace) []string {
 			}
 		case "confirm":
 			if e.Op != nil {
-				seenConfirm[*e.Op] = true
+				confirmed[*e.Op] = true
 			}
 		case "ack":
-			if e.Op != nil {
-				seenAck[*e.Op] = true
+			if e.Op != nil && !confirmed[*e.Op] {
+				set["ack-without-prior-confirm"] = true
 			}
 		case "read":
 			if e.Op != nil {
@@ -104,7 +97,7 @@ func Atoms(sched sim.Schedule, trace verify.Trace) []string {
 				set["durable-write-during-fault-window"] = true
 			}
 		case "ballot":
-			if len(partitioned) > 0 || len(crashed) > 0 {
+			if len(partitioned) > 0 {
 				set["ballot-during-partition"] = true
 			}
 		}
@@ -121,14 +114,6 @@ func Atoms(sched sim.Schedule, trace verify.Trace) []string {
 					set[fmt.Sprintf("op:%s:%s:reject", meta.kind, win)] = true
 				}
 			}
-		}
-	}
-
-	// Correlation: ack without a prior confirm for the same op.
-	for opID := range seenAck {
-		if !seenConfirm[opID] {
-			set["ack-without-prior-confirm"] = true
-			break
 		}
 	}
 

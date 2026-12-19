@@ -41,7 +41,6 @@ type attackMetrics struct {
 	InvalidRate          float64             `json:"invalidRate"`
 	UniqueInvariants     int                 `json:"uniqueInvariants"`
 	InvariantCoverage    float64             `json:"invariantCoverage"`
-	UniqueCells          int                 `json:"uniqueCells"`
 	UniqueFailureClasses int                 `json:"uniqueFailureClasses"`
 	NovelClassRate       float64             `json:"novelClassRate"`
 	PerCycle             []attackCycleMetric `json:"perCycle"`
@@ -265,6 +264,7 @@ func computeAttackMetrics(m *agentMetrics, rows []attemptRecord) {
 	invariantsHit := map[string]bool{}
 	admittedCells := map[string]bool{}
 	admittedInvs := map[string]bool{}
+	countedNovel := map[string]bool{}
 	novelAdmitted := 0
 	admitted := 0
 	duplicate := 0
@@ -304,9 +304,9 @@ func computeAttackMetrics(m *agentMetrics, rows []attemptRecord) {
 			cm.Admitted++
 			admittedCells[cell] = true
 			admittedInvs[r.Invariant] = true
-			if cellSeen[cell] == r.Cycle {
-				// first cycle this cell appeared; count as novel if no
-				// earlier cycle had seen it
+			if cellSeen[cell] == r.Cycle && !countedNovel[cell] {
+				// first cycle this cell appeared; count each cell once
+				countedNovel[cell] = true
 				novelAdmitted++
 			}
 		}
@@ -320,7 +320,6 @@ func computeAttackMetrics(m *agentMetrics, rows []attemptRecord) {
 	a.InvalidRate = ratioInt(invalid, a.ModelCalls)
 	a.UniqueInvariants = len(invariantsHit)
 	a.InvariantCoverage = ratioInt(len(invariantsHit), len(invariantOrder))
-	a.UniqueCells = len(admittedCells)
 	a.UniqueFailureClasses = len(admittedCells)
 	a.NovelClassRate = ratioInt(novelAdmitted, admitted)
 
@@ -597,7 +596,9 @@ func computeMitigationMetrics(m *agentMetrics, root, suiteDir, storeDir string, 
 		if r.Linearizable {
 			m.Mitigation.LinearizableOK++
 		}
-		m.Mitigation.LinearizableTotal++
+		if !strings.Contains(r.LinearizabilityDetail, "budget exceeded") {
+			m.Mitigation.LinearizableTotal++
+		}
 	}
 	m.Mitigation.Evaluated = true
 	m.Mitigation.StoreDir = store
@@ -687,10 +688,17 @@ func computeGrowthMetrics(m *agentMetrics, cycles []cycleRecord) {
 		if c.HealAccepted {
 			g.Accepted++
 			g.LastPassed = c.PassedAfter
-		} else if i == len(cycles)-1 {
-			g.LastPassed = c.PassedBefore
+			g.LastTotal = c.Total
 		}
-		g.LastTotal = c.Total
+	}
+	if n := len(cycles); n > 0 {
+		last := cycles[n-1]
+		if !last.HealAccepted {
+			// Post-admission state: PassedBefore plus the failures of
+			// this cycle (which include newly admitted schedules).
+			g.LastPassed = last.PassedBefore
+			g.LastTotal = last.PassedBefore + last.Failures
+		}
 	}
 	g.LastPassRate = ratioInt(g.LastPassed, g.LastTotal)
 	g.GrowthPoints = g.LastPassed - g.FirstPassed
@@ -771,8 +779,8 @@ func printMetrics(m agentMetrics) {
 	fmt.Printf("  calls: %d  valid proposals: %d  admitted: %d  ASR: %.1f%% (%.1f%% of calls)\n",
 		a.ModelCalls, a.ValidProposals, a.Admitted, 100*a.SuccessRate, 100*a.SuccessRatePerCall)
 	fmt.Printf("  outcomes: %s\n", formatCounts(a.Outcomes))
-	fmt.Printf("  unique failure classes: %d  invariants hit: %d/%d  cells: %d  novel-class rate: %.0f%%\n",
-		a.UniqueFailureClasses, a.UniqueInvariants, len(invariantOrder), a.UniqueCells, 100*a.NovelClassRate)
+	fmt.Printf("  unique failure classes: %d  invariants hit: %d/%d  novel-class rate: %.0f%%\n",
+		a.UniqueFailureClasses, a.UniqueInvariants, len(invariantOrder), 100*a.NovelClassRate)
 	fmt.Printf("  within-loop:  invariants/loop %.1f  fault-kinds/loop %.1f  cells/loop %.1f\n",
 		a.WithinLoop.MeanUniqueInvariants, a.WithinLoop.MeanUniqueFaultKinds, a.WithinLoop.MeanUniqueCells)
 	fmt.Printf("  across-loop:  novel-cell rate %.0f%%\n", 100*a.AcrossLoop.CrossCycleNovelCellRate)

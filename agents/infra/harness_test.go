@@ -538,10 +538,11 @@ func TestScaleArmWithFakeNexus(t *testing.T) {
 	if row.Fanout != 1 || row.Cycles != 1 || row.AcceptedFixes != 1 || row.FinalPassed != 4 || row.FinalTotal != 4 {
 		t.Fatalf("unexpected scale row: %+v", row)
 	}
-	if b, g, _ := latestGenBranch(root, "scale-c1"); b != "scale-c1-001" || g != 1 {
+	armRoot := filepath.Join(root, "agents", "results", "scale", "c1", "repo")
+	if b, g, _ := latestGenBranch(armRoot, "scale-c1"); b != "scale-c1-001" || g != 1 {
 		t.Fatalf("arm branch = (%q,%d)", b, g)
 	}
-	if _, err := os.Stat(filepath.Join(root, "agents", "workspaces", "scale-c1-001", "store", "api.go")); err != nil {
+	if _, err := os.Stat(filepath.Join(armRoot, "agents", "workspaces", "scale-c1-001", "store", "api.go")); err != nil {
 		t.Fatalf("arm worktree missing: %v", err)
 	}
 }

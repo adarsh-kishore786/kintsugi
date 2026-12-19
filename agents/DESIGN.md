@@ -24,10 +24,13 @@ Two adversarial loops around the frozen testbed:
   runs the tool loop; an outer Go loop bounds patch proposals (default 8)
   and sends each cascade result back as the next user message in the same
   session. Tool calls are capped (default 16) inside the handlers.
-- **Attack agents** — ADK `LlmAgent`s with a read-only `read_store_file`
-  tool, three per cycle in parallel, modes round-robin: M1
-  hypothesis-from-invariant, M2 near-miss mutation, M3 swarm-toggle. One
-  self-repair round on validator rejection.
+- **Attack agents** — ADK `LlmAgent`s with one read-only tool
+  (`read_store_file`), three per cycle in parallel, modes round-robin:
+  M1 hypothesis-from-invariant, M2 near-miss mutation, M3 swarm-toggle
+  (fault-kind subset enforced after parsing). One self-repair round on
+  validator rejection. The attack prompt renders current failures, novel
+  atoms, previous attempts (all capped), and the tail of the existing
+  suite / near-miss pool.
 - **Cycle graph** — ADK `workflow`: `suite` → `attack` → `heal` →
   emitting `route` node (conditional edges) → `commit` or `cleanup`,
   executed via `workflowagent` + `runner`.
@@ -44,18 +47,23 @@ Two adversarial loops around the frozen testbed:
   admission door (`Admit`): attack proposals are written as envelopes to
   `proposals/`, admitted schedules land in `suites/train/<content-hash>.json`
   with a `suites/manifest.jsonl` line.
-- **Signals** — heal failures carry the failing schedule JSON, full trace
-  (capped) + `Truncated`, and a `read_schedule` tool. Attack context
-  carries current suite verdicts, previous attack attempts, and
-  fingerprint atoms + a novelty ledger (`agents/results/fingerprint.json`,
-  new atoms capped at 32). Limits snapshot in `agents/infra/limits.go`
+- **Signals** — heal failures carry the failing schedule JSON, failing
+  trace prefix (capped) + `Truncated`, and a `read_schedule` tool. Attack
+  context carries current suite verdicts (failures), previous attack
+  attempts, and fingerprint atoms + a novelty ledger
+  (`agents/results/fingerprint.json`, new atoms capped at 32) —
+  harness-side R7 stand-in. Limits snapshot in `agents/infra/limits.go`
   mirrors `tools/attack/internal/bounds`.
-- **Scaling runner** — `go run . scale -fanouts 1,5,25 -wall 10m` runs
-  isolated `scale-c<N>` arms and writes `agents/results/scale/summary.jsonl`.
-- **Telemetry** — one row per model call or tool call in
-  `agents/results/attempts.jsonl`; one row per cycle in
-  `agents/results/cycles.jsonl`; `go run . report` / `go run . serve`
-  derive the routing table, growth curve, HTML report and live dashboard.
+- **Scaling runner** — `go run . scale -fanouts 1,5,25 -wall 10m` clones
+  the repo per arm (`results/scale/c<N>/repo`) so branches, worktrees,
+  suites, proposals and manifest are isolated; writes
+  `agents/results/scale/summary.jsonl`.
+- **Telemetry** — one row per model call or tool call (heal and attack
+  tool loops included) in `agents/results/attempts.jsonl`; one row per
+  cycle in `agents/results/cycles.jsonl` (cycle identity = attempt
+  number, so retries do not collide; branch column carries the
+  generation); `go run . report` / `go run . serve` derive the routing
+  table, growth curve, HTML report and live dashboard.
 
 ## 2. Locked decisions (Dec 16–17)
 
@@ -94,19 +102,20 @@ cmd/kintsugi/      agent-facing kintsugi tool binary (verify, attack)
 agents/
   DESIGN.md        this file
   infra/
-    main.go        CLI + cycle loop + subcommands (report, reset, serve, scale, suite)
+    main.go        CLI + cycle loop + subcommands (run, report, metrics, reset, serve, scale, suite)
     cycle.go       ADK workflow graph for one cycle (suite/attack/heal/route/commit/cleanup)
     heal.go        ADK LlmAgent heal loop + function tools + telemetry callbacks
     attack.go      ADK LlmAgent attack attempts + parallel fan-out
     adkmodel.go    nexusModel: model.LLM over our OpenAI-compatible client
     nexus.go       Fireworks Nexus HTTP client (timeout, retries, length retry, cost)
     prompt.go      system/user prompt builders (heal + attack modes)
+    metrics.go     agent evaluation snapshot (attack/heal/diversity/mitigation/efficiency)
     codemap.go     go/ast -> YAML structure map for agent prompts
     generator.go   seeded deterministic schedule generator (train/held-out)
     archive.go     generation archive (archive.json, snapshots, best ancestor)
     branch.go      branch chain kintsugi/gen-NNN + per-cycle worktrees
     tools/         Tools seam (RunSuite, Cascade, CascadeRefactor, Validate, Admit, Patch)
-    eval/          evaluator program run inside temp copies (uses tools/verify)
+    eval/          evaluator program run inside temp copies (tools/verify verdicts, performance metrics, linearizability check)
     log.go         attempts.jsonl + cycles.jsonl records
     report.go      report.json + report.html (routing table, growth curve)
     serve.go       live dashboard server (/ and /api/state)
@@ -155,9 +164,11 @@ quality gates → build → byte-identical full traces on the whole suite
   attemptId, cycle, branch, turn, mode, modelServed, tokens, cost,
   latency, toolCallsRequested, patch/diffHash, cascade outcome, rejection,
   detail) and per tool call (toolName, toolArgs, toolResult, toolMs).
-- `agents/results/cycles.jsonl`: cycle, branch, base, passedBefore,
-  total, failures, attackAdmitted, healAccepted, passedAfter,
-  patchAttempts, toolCalls, diffHash, commit, detail.
+- `agents/results/cycles.jsonl`: cycle (attempt), branch, base,
+  passedBefore, total, failures, attackAdmitted, healAccepted,
+  passedAfter, patchAttempts, toolCalls, diffHash, commit, heldout,
+  refactor, msgsPerWrite, ticksToCommitP95, ticksToReadP95,
+  throughputAtSla, recoveryTicksP95, durableAmp, readAmp, detail.
 - `go run . report` → routing table + growth curve in
   `report.json` / `report.html`.
 - `go run . serve` → live dashboard on :8787 (polls /api/state).
@@ -180,7 +191,19 @@ quality gates → build → byte-identical full traces on the whole suite
   - **Held-out / growth / efficiency**: last held-out pass, Δ gap mean/max/min,
     held-out regression events; growth points and last train pass rate;
     model calls, tokens, cost per cycle / admitted attack / accepted heal /
-    unique failure class, last efficiency metrics.
+    unique failure class, last performance metrics.
+
+Per-schedule performance metrics (agents/infra/eval, YCSB/TPC-style
+conventions in virtual ticks): sends, committed writes, reads;
+msgs/committed-write, durable-write amplification (durable-writes per
+committed write), read amplification (sends per read); p50/p95/p99
+ticks-to-commit and ticks-to-read; throughput-at-SLA (committed writes
+within the 400-tick SLA per active tick — open-loop, so no coordinated
+omission); recovery ticks (RTO analogue: restart to first effect by that
+node). Suites aggregate ratios from exact counts and take the max
+per-schedule percentile. The linearizability checker verdict rides on
+every eval result; `go run . metrics` reports linearizable schedules out
+of the final-suite evaluation.
 
 ## 6. Next steps
 

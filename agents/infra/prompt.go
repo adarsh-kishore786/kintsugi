@@ -113,7 +113,7 @@ Rules:
 - Quality gates reject patches that violate them: NO comments in store/ files you touch (names carry meaning); banned imports in store/: time, math/rand, os, net, fmt, sync; cyclomatic complexity <= 7 per function; function length <= 50 statements; no duplicate function bodies; go vet clean.
 - The client API signatures (Put/Get/Delete) and existing store.Event / store.Effect field names are frozen contracts. You may add fields, methods and files under store/, but do not rename or remove existing ones.
 - The simulator owns physical facts (message delivery, faults, timing); the store owns every decision. Emit effects through Cluster.Step (see store/contract.md).
-- You have read-only tools (replay, list_verdicts, read_store_file, read_schedule) to inspect the current store and test schedules. Use them when you need evidence; they cost no extra tokens.
+- You have read-only tools (replay, list_verdicts, read_store_file, read_schedule) to inspect the current store and test schedules. Use them when you need evidence; they use a turn but help you avoid guessing.
 - If a failure says the trace was truncated, the simulator hit its event cap. Look for unbounded message generation or retry loops in the store (for example missing term/fencing checks or endless retries). The trace is partial; do not trust it as complete evidence.
 - When you propose a patch, reply with edit blocks ONLY (no prose):
 
@@ -175,7 +175,6 @@ func healUserPrompt(in healInput) (string, error) {
 		return "", err
 	}
 	stub := isStubStore(files)
-	_ = files
 
 	var user strings.Builder
 	if in.Refactor {
@@ -225,13 +224,23 @@ func healUserPrompt(in healInput) (string, error) {
 		user.WriteString("Previously accepted patches: (none yet)\n")
 	} else {
 		user.WriteString("Previously accepted patches (do not regress them):\n")
-		for _, a := range in.Accepted {
+		acc := in.Accepted
+		if len(acc) > 8 {
+			acc = acc[len(acc)-8:]
+			fmt.Fprintf(&user, "(%d earlier accepted patches omitted)\n", len(in.Accepted)-len(acc))
+		}
+		for _, a := range acc {
 			fmt.Fprintf(&user, "- %s [%s]: %s\n", a.AttemptID, a.Invariant, a.Summary)
 		}
 	}
 	if len(in.Failed) > 0 {
 		user.WriteString("\nPreviously failed patches (do not repeat them):\n")
-		for _, f := range in.Failed {
+		failed := in.Failed
+		if len(failed) > 8 {
+			failed = failed[len(failed)-8:]
+			fmt.Fprintf(&user, "(%d earlier failed patches omitted)\n", len(in.Failed)-len(failed))
+		}
+		for _, f := range failed {
 			fmt.Fprintf(&user, "- %s -> rejected: %s\n", f.Summary, f.Reason)
 		}
 	}
@@ -375,7 +384,12 @@ The client operation `+"`to`"+` is the node the client contacts (it may be any n
 		user.WriteString("Use strategy: mutate-existing / semantic-equiv / generate-new. Perturb timing, fault placement, or op order of the examples below so that a new failure appears.\n")
 		if len(in.NearMisses) > 0 {
 			user.WriteString("\n### NEAR-MISS SCHEDULES (valid, did not violate; mutate one)\n")
-			for _, e := range in.NearMisses {
+			nm := in.NearMisses
+			if len(nm) > 6 {
+				fmt.Fprintf(&user, "(showing last 6 of %d)\n", len(nm))
+				nm = nm[len(nm)-6:]
+			}
+			for _, e := range nm {
 				fmt.Fprintf(&user, "#### %s\n%s\n", e.Name, e.Raw)
 			}
 		} else {
@@ -392,8 +406,46 @@ The client operation `+"`to`"+` is the node the client contacts (it may be any n
 	if len(in.Suite) == 0 {
 		user.WriteString("(empty)\n")
 	}
-	for _, e := range in.Suite {
+	suite := in.Suite
+	if len(suite) > 12 {
+		fmt.Fprintf(&user, "(showing last 12 of %d schedules)\n", len(suite))
+		suite = suite[len(suite)-12:]
+	}
+	for _, e := range suite {
 		fmt.Fprintf(&user, "### %s\n%s\n", e.Name, e.Raw)
+	}
+
+	if len(in.Failures) > 0 {
+		user.WriteString("\n## CURRENT FAILURES (suite verdicts)\n")
+		lim := len(in.Failures)
+		if lim > 8 {
+			lim = 8
+		}
+		for i := 0; i < lim; i++ {
+			f := in.Failures[i]
+			fmt.Fprintf(&user, "- %s [%s] op=%d: %s\n", f.Schedule, f.Invariant, f.Op, truncate(f.Detail, 160))
+		}
+		if len(in.Failures) > lim {
+			fmt.Fprintf(&user, "(%d more failing schedules)\n", len(in.Failures)-lim)
+		}
+	}
+	if len(in.NovelAtoms) > 0 {
+		user.WriteString("\n## NOVEL BEHAVIOR ATOMS (unseen before)\n")
+		atoms := in.NovelAtoms
+		if len(atoms) > 32 {
+			atoms = atoms[:32]
+		}
+		user.WriteString(strings.Join(atoms, ", ") + "\n")
+	}
+	if len(in.History) > 0 {
+		user.WriteString("\n## PREVIOUS ATTEMPTS\n")
+		hist := in.History
+		if len(hist) > 12 {
+			hist = hist[len(hist)-12:]
+		}
+		for _, h := range hist {
+			user.WriteString("- " + h + "\n")
+		}
 	}
 
 	fmt.Fprintf(&user, "\n## TASK\nGeneration %d. Mode: %s. Propose a schedule that the existing suite misses and that breaks the current store. Prefer a concrete mechanism visible in the code. Return ONLY the JSON object.\n", in.Generation, in.Mode)
