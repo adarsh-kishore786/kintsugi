@@ -23,7 +23,7 @@ clean:
 	rm -f kintsugi bin/kintsugi-agents
 
 demo-reset:
-	$(GO) run ./agents reset
+	$(GO) run . reset
 
 demo:
 	@set -e; \
@@ -96,4 +96,4 @@ viz-network:
 viz-forge:
 	$(GO) run ./demo/vizserver -addr :8108 -open /forge/
 suite:
-	$(GO) run ./agents suite -count 60 -heldout-count 30
+	$(GO) run . suite -count 60 -heldout-count 30

@@ -10,13 +10,10 @@ import (
 )
 
 // scheduleSearchDirs are the suite locations searched when --schedule is
-// given a schedule id rather than a file path. The spec locations come
-// first; agents/suite/train is kept as a compatibility fallback for the
-// harness placeholder suite.
+// given a schedule id rather than a file path.
 var scheduleSearchDirs = []string{
 	"suites/train",
 	"suites/heldout",
-	filepath.Join("agents", "suite", "train"),
 }
 
 // loadScheduleArg resolves a schedule file path or schedule id and loads

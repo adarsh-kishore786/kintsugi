@@ -1,9 +1,6 @@
 package adapters
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +11,7 @@ import (
 	"github.com/adarsh-kishore786/kintsugi/sim"
 	"github.com/adarsh-kishore786/kintsugi/tools/attack"
 	"github.com/adarsh-kishore786/kintsugi/tools/cli"
+	"github.com/adarsh-kishore786/kintsugi/tools/suite"
 )
 
 type validateEntry struct {
@@ -43,8 +41,12 @@ func Validate(ctx *cli.Context, args []string) int {
 		ExistingHashes: existingScheduleHashes(),
 	}
 	if generation > 0 {
+		manifest, err := suite.LoadManifest(suite.ManifestPath("."))
+		if err != nil {
+			return cli.WriteError(ctx, err)
+		}
 		priorAdmitted := 0
-		for _, entry := range loadManifestEntries() {
+		for _, entry := range manifest {
 			if entry.Generation == generation {
 				priorAdmitted++
 			}
@@ -147,26 +149,16 @@ func Validate(ctx *cli.Context, args []string) int {
 }
 
 func parseProposal(data []byte) (sim.Schedule, error) {
-	var envelope struct {
-		Schedule json.RawMessage `json:"schedule"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return sim.Schedule{}, fmt.Errorf("parse proposal: %w", err)
-	}
-	raw := bytes.TrimSpace(envelope.Schedule)
-	if len(raw) > 0 && !bytes.Equal(raw, []byte("null")) {
-		data = raw
-	}
-	s, err := sim.ParseSchedule(data)
+	raw, _, err := suite.ParseProposal(data)
 	if err != nil {
 		return sim.Schedule{}, err
 	}
-	return s, nil
+	return sim.ParseSchedule(raw)
 }
 
 func existingScheduleHashes() map[string]bool {
 	out := make(map[string]bool)
-	for _, dir := range []string{"suites/train", "suites/heldout", filepath.Join("agents", "suite", "train")} {
+	for _, dir := range []string{"suites/train", "suites/heldout"} {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -186,41 +178,12 @@ func existingScheduleHashes() map[string]bool {
 			out[h] = true
 		}
 	}
-	for _, entry := range loadManifestEntries() {
-		if entry.Hash != "" {
-			out[entry.Hash] = true
-		}
-	}
-	return out
-}
-
-type manifestEntry struct {
-	Hash       string `json:"hash"`
-	Generation int    `json:"generation"`
-}
-
-// loadManifestEntries reads the suite manifests if present. The tool
-// works blindly over explicit suite state; missing manifests are fine.
-func loadManifestEntries() []manifestEntry {
-	var out []manifestEntry
-	for _, path := range []string{filepath.Join("suites", "manifest.jsonl"), filepath.Join("agents", "suite", "manifest.jsonl")} {
-		f, err := os.Open(path)
-		if err != nil {
-			continue
-		}
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
-			if line == "" {
-				continue
-			}
-			var e manifestEntry
-			if json.Unmarshal([]byte(line), &e) == nil {
-				out = append(out, e)
+	if manifest, err := suite.LoadManifest(suite.ManifestPath(".")); err == nil {
+		for _, entry := range manifest {
+			if entry.Hash != "" {
+				out[entry.Hash] = true
 			}
 		}
-		_ = f.Close()
 	}
 	return out
 }
