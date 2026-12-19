@@ -2,9 +2,8 @@
 
 Demo folder contents: `presentation.html` (showcase deck), `plan.html`
 (visual plan), `REPORT.md` (harness build report), `testbed/` (simulator
-testbed demo frontend), `kintsugi-overview.pptx`, and eight read-only
-visualization pages under `village/`, `fortress/`, `kintsugi/`,
-`trace-replay/`, `evolution-tree/`, `war-room/`, `network/`, `forge/`.
+testbed demo frontend), `kintsugi-overview.pptx`, and one focused
+read-only visualization page under `kintsugi/` (the Kintsugi Kiln).
 Shared assets live in `shared/`; `vizserver/` serves them. Harness code
 lives in `agents/`; agents ignore this folder (see `AGENTS.md`).
 
@@ -71,36 +70,30 @@ table, routing table and a live attempt feed, refreshed every 2s from
 heal agent calls tools, patches get rejected/accepted, and branches
 appear. The harness dashboard links to the testbed demo page (and back).
 
-## Visualization gallery (gamified views)
+## Visualization (Kintsugi Kiln)
 
-Eight standalone read-only views of the same evidence (`agents/results/`
-with an embedded demo snapshot fallback). Each `make` target starts a
-local server and opens its page:
+One focused read-only view of the evidence (`agents/results/` with an
+embedded demo snapshot fallback): the store is a ceramic vessel on a kiln
+dais, attack schedules are fault hammers, invariant failures are cracks,
+and accepted heal patches are permanent gold seams. One kintsugi artisan
+represents the single heal agent, and the six-gate temper cascade runs from
+patch apply to commit.
 
 ```sh
 make viz                    # gallery hub → http://127.0.0.1:8091/viz-index.html
-make viz-village            # 2.5D isometric TH10 village (obsidian lava walls, Town Hall 10, skeleton balloons/troops, builder repairs)
-make viz-fortress           # blueprint fortress with six clickable invariant wards
-make viz-kintsugi           # ceramic vessel: cracks are failures, gold seams are patches
-make viz-trace-replay       # dual-track trace timeline: physics above, store effects below
-make viz-evolution-tree     # branch chain main → gen-001 → gen-002 with growth + routing
-make viz-war-room           # campaign map of 9 schedule levels, attack modes, cascade gates
-make viz-network            # 3-node ATC radar: messages in flight, crashes, drops
-make viz-forge              # the store as a blade under hammer blows, re-tempered in gold
+make viz-kintsugi           # Kintsugi Kiln → http://127.0.0.1:8103/kintsugi/
 ```
 
-Ports are `:8101`–`:8108` for the individual views and `:8091` for the
-gallery. `make viz` / `make viz-*` only read `agents/results/` and serve
+`make viz` / `make viz-kintsugi` only read `agents/results/` and serve
 static files from `demo/`; they never mutate repo state.
 
-Each view now shares `demo/shared/viz-shell.js`, `viz-motion.js`, and
+The view uses `demo/shared/viz-shell.js`, `viz-motion.js`, and
 `viz-three.js` (with vendored Three.js + addons in `shared/vendor/`): guided
-tours, before/after compare modal, click-to-inspect evidence drawer,
+tour, before/after compare modal, click-to-inspect evidence drawer,
 live/snapshot badge, speed control, optional procedural audio (muted by
-default), canvas ambient particles, and a page-themed 3D WebGL enhancement
-layer with physical materials, environment lighting, bloom + custom
-holographic post-processing (`EffectComposer`, `UnrealBloomPass`, `ShaderPass`),
-rounded geometry, pointer parallax, GSAP intro/pulse timelines, and reactive
+default), canvas ambient particles, and a 3D WebGL enhancement layer with
+physical materials, environment lighting, bloom + custom holographic
+post-processing, pointer parallax, GSAP intro/pulse timelines, and reactive
 pulses. Keyboard controls (`Space`, `←`/`→`, `Esc`), reduced-motion support,
 and responsive mobile layout are preserved. Run `make viz-check` to statically
 verify local assets, inline JavaScript syntax, duplicate IDs, and gallery

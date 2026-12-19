@@ -3,77 +3,360 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Kintsugi — Visualization Gallery</title>
+  <title>Kintsugi Kiln</title>
   <link rel="stylesheet" href="/shared/viz.css" />
   <style>
-    main { max-width: 1080px; margin: 0 auto; padding: 2.2rem 1.25rem 3rem; }
-    .hero { margin-bottom: 1.8rem; }
-    .hero h1 { font-size: 1.9rem; margin: 0 0 .35rem; letter-spacing: -0.02em; }
-    .hero p { color: var(--muted); margin: 0; max-width: 62ch; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 1rem; }
-    .card {
-      position: relative; overflow: hidden;
-      display: flex; flex-direction: column; gap: .55rem;
-      text-decoration: none; color: inherit;
-      border: 1px solid var(--line); border-radius: 16px;
-      background: linear-gradient(160deg, #131b2c, #0c111d);
-      padding: 1.1rem 1.15rem; min-height: 175px;
-      transition: border-color .22s, transform .28s cubic-bezier(.16,1,.3,1), box-shadow .28s;
-      animation: cardIn .58s cubic-bezier(.16,1,.3,1) both;
+    html, body { min-height: 100%; }
+    body {
+      background:
+        radial-gradient(70% 60% at 72% 42%, rgba(242, 193, 78, .12), transparent 62%),
+        radial-gradient(55% 50% at 16% 10%, rgba(181, 140, 255, .12), transparent 65%),
+        linear-gradient(160deg, #0a0d16 0%, #080b12 48%, #0c0a12 100%);
+      overflow-x: hidden;
     }
-    .card::after {
-      content: ""; position: absolute; inset: -40% -20% auto; height: 80%;
-      background: radial-gradient(ellipse at center, rgba(242,193,78,.16), transparent 68%);
-      opacity: 0; transition: opacity .3s; pointer-events: none;
+    .splash {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 1.1rem 1.5rem 1.4rem;
     }
-    .card:hover { border-color: var(--gold); transform: translateY(-4px) scale(1.012); box-shadow: 0 16px 38px rgba(0,0,0,.42), 0 0 24px rgba(242,193,78,.12); }
-    .card:hover::after { opacity: 1; }
-    .card:hover .icon { animation: vizFloat 1.5s ease-in-out infinite; }
-    .card .icon { font-size: 1.7rem; display: inline-block; transform-origin: center; }
-    .card h2 { font-size: 1.02rem; margin: 0; }
-    @keyframes cardIn { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
-    .card p { margin: 0; color: var(--muted); font-size: .84rem; line-height: 1.45; flex: 1; }
-    .card .cmd { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .72rem; color: var(--gold); }
-    .tag { display: inline-block; font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-    footer { margin-top: 2rem; color: var(--muted); font-size: .78rem; }
+    .brandbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid rgba(37, 49, 73, .7);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: .55rem;
+      font-weight: 700;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+      font-size: .78rem;
+    }
+    .brand .dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--gold);
+      box-shadow: 0 0 14px var(--gold);
+    }
+    .brandbar .meta {
+      color: var(--muted);
+      font-size: .72rem;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    .hero {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(340px, .92fr);
+      align-items: center;
+      gap: clamp(1.5rem, 4vw, 4rem);
+      padding: clamp(1.6rem, 4vh, 3.4rem) 0 1.8rem;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: .5rem;
+      color: var(--gold);
+      font-size: .7rem;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+      margin-bottom: .9rem;
+    }
+    .eyebrow::before {
+      content: "";
+      width: 22px; height: 1px;
+      background: var(--gold);
+      box-shadow: 0 0 8px var(--gold);
+    }
+    h1.title {
+      margin: 0;
+      font-size: clamp(3rem, 7vw, 5.4rem);
+      line-height: .92;
+      letter-spacing: -.045em;
+      font-weight: 800;
+      background: linear-gradient(115deg, #f4efe4 12%, #ffdf8a 55%, #d39b2a 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 6px 28px rgba(242, 193, 78, .16));
+    }
+    .tagline {
+      margin: 1rem 0 0;
+      max-width: 54ch;
+      color: #c5cfe0;
+      font-size: clamp(.98rem, 1.4vw, 1.12rem);
+      line-height: 1.55;
+    }
+    .tagline strong { color: var(--gold-2); font-weight: 600; }
+    .cta-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .7rem;
+      margin-top: 1.5rem;
+    }
+    .cta {
+      display: inline-flex;
+      align-items: center;
+      gap: .55rem;
+      text-decoration: none;
+      color: #14100a;
+      font-weight: 700;
+      font-size: .92rem;
+      padding: .78rem 1.15rem;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #ffe49a, #f2c14e 55%, #cf982c);
+      border: 1px solid #fff0b8;
+      box-shadow: 0 10px 28px rgba(242, 193, 78, .22), inset 0 1px 0 rgba(255,255,255,.45);
+      transition: transform .2s cubic-bezier(.2,1.35,.35,1), box-shadow .2s;
+    }
+    .cta:hover {
+      transform: translateY(-2px) scale(1.015);
+      box-shadow: 0 14px 36px rgba(242, 193, 78, .32), inset 0 1px 0 rgba(255,255,255,.5);
+    }
+    .cta .arrow { font-size: 1rem; transition: transform .2s; }
+    .cta:hover .arrow { transform: translateX(3px); }
+    .cmd-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: .45rem;
+      color: var(--muted);
+      font-size: .74rem;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: .62rem .75rem;
+      background: rgba(8, 11, 18, .55);
+    }
+    .cmd-chip code { color: var(--gold); font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: .65rem;
+      margin-top: 1.8rem;
+      max-width: 600px;
+    }
+    .step {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: .7rem .75rem;
+      background: linear-gradient(160deg, rgba(19, 27, 44, .82), rgba(12, 17, 29, .7));
+    }
+    .step .num {
+      font-family: ui-monospace, Menlo, monospace;
+      font-size: .64rem;
+      color: var(--gold);
+      letter-spacing: .08em;
+    }
+    .step h3 { margin: .2rem 0 .25rem; font-size: .82rem; }
+    .step p { margin: 0; color: var(--muted); font-size: .72rem; line-height: 1.4; }
+
+    .art-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 440px;
+    }
+    .art-wrap::before {
+      content: "";
+      position: absolute;
+      width: 78%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(242,193,78,.18), transparent 66%);
+      filter: blur(8px);
+    }
+    .kiln-art {
+      position: relative;
+      width: min(100%, 500px);
+      height: auto;
+      filter: drop-shadow(0 24px 50px rgba(0,0,0,.5));
+      animation: floatArt 6s ease-in-out infinite;
+    }
+    @keyframes floatArt { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+    .art-badge {
+      position: absolute;
+      display: inline-flex;
+      align-items: center;
+      gap: .35rem;
+      padding: .32rem .55rem;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(8, 11, 18, .78);
+      color: var(--muted);
+      font-size: .66rem;
+      letter-spacing: .04em;
+      backdrop-filter: blur(6px);
+    }
+    .art-badge b { color: var(--gold-2); font-weight: 600; }
+    .art-badge.b1 { top: 9%; left: 2%; }
+    .art-badge.b2 { top: 27%; right: 0; }
+    .art-badge.b3 { bottom: 16%; left: 6%; }
+
+    .statbar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: .6rem;
+      border-top: 1px solid rgba(37, 49, 73, .7);
+      padding-top: 1rem;
+    }
+    .stat {
+      padding: .55rem .65rem;
+      border-radius: 10px;
+      background: rgba(13, 19, 32, .55);
+      border: 1px solid rgba(37, 49, 73, .55);
+    }
+    .stat .k {
+      color: var(--muted);
+      font-size: .64rem;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+    .stat .v {
+      color: var(--text);
+      font-size: .86rem;
+      font-weight: 600;
+      margin-top: .12rem;
+    }
+    .stat .v em { color: var(--gold); font-style: normal; }
+    .foot {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin-top: .9rem;
+      color: var(--muted);
+      font-size: .7rem;
+    }
+    .foot code { color: var(--gold); font-family: ui-monospace, Menlo, Consolas, monospace; }
+
+    @media (max-width: 900px) {
+      .hero { grid-template-columns: 1fr; gap: 1rem; padding-top: 1.4rem; }
+      .art-wrap { order: -1; min-height: 280px; }
+      .kiln-art { width: min(78vw, 360px); }
+      .steps { max-width: none; }
+      .statbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 520px) {
+      .splash { padding: .9rem 1rem 1.1rem; }
+      .brandbar .meta { display: none; }
+      .steps { grid-template-columns: 1fr; }
+      .art-badge.b1 { top: 2%; left: 0; }
+      .art-badge.b3 { bottom: 6%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .kiln-art { animation: none; }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <div class="hero">
-      <span class="tag">Kintsugi · deterministic fault simulator · attack/heal loop</span>
-      <h1>Visualization Gallery</h1>
-      <p>Eight read-only views of the same evidence: the stub floor, the attack waves, the gold repairs, and the evolved store branches. Data comes from <code>agents/results/</code>; each page falls back to the embedded demo snapshot.</p>
+  <main class="splash">
+    <div class="brandbar">
+      <div class="brand"><span class="dot"></span>Kintsugi</div>
+      <div class="meta">deterministic fault simulator · attack / heal loop</div>
     </div>
-    <div class="grid" id="grid"></div>
-    <footer>Run a single view with <code>make viz-&lt;name&gt;</code> (ports 8101–8108), or serve this gallery with <code>make viz</code> on :8091.</footer>
+
+    <section class="hero">
+      <div class="copy">
+        <span class="eyebrow">Break · Mend · Temper</span>
+        <h1 class="title">Kintsugi<br />Kiln</h1>
+        <p class="tagline">
+          The store is a ceramic vessel. Fault hammers crack its invariant sites,
+          one kintsugi artisan mends every break with gold lacquer, and each accepted
+          patch becomes a <strong>permanent gold seam</strong> across generations.
+        </p>
+        <div class="cta-row">
+          <a class="cta" href="/kintsugi/">Enter the Kiln <span class="arrow">→</span></a>
+          <span class="cmd-chip">or run <code>make viz-kintsugi</code></span>
+        </div>
+
+        <div class="steps">
+          <div class="step">
+            <div class="num">01 · CRACK</div>
+            <h3>Fault hammers strike</h3>
+            <p>Hypothesis, mutation, and swarm schedules hit invariant crack sites.</p>
+          </div>
+          <div class="step">
+            <div class="num">02 · MEND</div>
+            <h3>One artisan, gold lacquer</h3>
+            <p>One heal agent works all failures in one context; rejected attempts scar and fade.</p>
+          </div>
+          <div class="step">
+            <div class="num">03 · TEMPER</div>
+            <h3>Six gates, permanent gold</h3>
+            <p>Apply, compile, fix, full suite, zero regressions, commit — gold sets for good.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="art-wrap" aria-hidden="true">
+        <svg class="kiln-art" viewBox="0 0 520 520" role="img">
+          <defs>
+            <linearGradient id="sCeramic" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#f4f0e6"/><stop offset=".55" stop-color="#c9c4b8"/><stop offset="1" stop-color="#807c74"/>
+            </linearGradient>
+            <radialGradient id="sGlow">
+              <stop offset="0" stop-color="#ffdf8a" stop-opacity=".55"/><stop offset=".5" stop-color="#f2c14e" stop-opacity=".16"/><stop offset="1" stop-color="#f2c14e" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="sGold" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#fff0b3"/><stop offset=".5" stop-color="#f2c14e"/><stop offset="1" stop-color="#b87c1c"/>
+            </linearGradient>
+            <filter id="sShadow" x="-20%" y="-20%" width="140%" height="150%">
+              <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#02050a" flood-opacity=".55"/>
+            </filter>
+            <filter id="sBlur"><feGaussianBlur stdDeviation="6"/></filter>
+          </defs>
+          <ellipse cx="260" cy="420" rx="230" ry="62" fill="url(#sGlow)"/>
+          <ellipse cx="260" cy="416" rx="196" ry="48" fill="#15111d" stroke="#3b324d" stroke-width="2"/>
+          <ellipse cx="260" cy="416" rx="164" ry="37" fill="#0f0c15" stroke="#4a3c5c" stroke-width="1.5"/>
+          <ellipse cx="260" cy="416" rx="184" ry="43" fill="none" stroke="#f2c14e" stroke-width="2" opacity=".55"/>
+          <ellipse cx="260" cy="416" rx="204" ry="50" fill="none" stroke="#f2c14e" stroke-width="1.6" opacity=".32"/>
+          <g filter="url(#sShadow)">
+            <ellipse cx="260" cy="402" rx="98" ry="13" fill="#000" opacity=".42"/>
+            <path d="M190 112 Q260 92 330 112 L347 138 Q360 190 360 254 Q360 332 314 368 Q260 392 206 368 Q160 332 160 254 Q160 190 173 138 Z"
+                  fill="url(#sCeramic)" stroke="#efe9dc" stroke-width="2"/>
+            <path d="M190 112 Q260 128 330 112 Q322 100 260 98 Q198 100 190 112 Z" fill="#a6a197" stroke="#efe9dc" stroke-width="1.4"/>
+            <path d="M210 146 Q178 214 184 272" fill="none" stroke="#fff" stroke-width="6" opacity=".26" stroke-linecap="round"/>
+            <path d="M200 142 Q236 236 214 292 L238 330 L220 372" fill="none" stroke="#ff6b6b" stroke-width="3" stroke-linecap="round" opacity=".72"/>
+            <path d="M332 152 Q300 216 326 262 L300 306 L318 356" fill="none" stroke="#f2c14e" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(0 0 7px rgba(242,193,78,.85))"/>
+            <path d="M196 142 Q236 236 214 292 L238 330 L220 372" fill="none" stroke="url(#sGold)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(0 0 8px rgba(255,223,138,.8))"/>
+            <path d="M232 286 Q266 302 292 342 L278 372" fill="none" stroke="url(#sGold)" stroke-width="4" stroke-linecap="round" style="filter: drop-shadow(0 0 7px rgba(242,193,78,.75))"/>
+            <text x="260" y="250" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#4a463f">STORE</text>
+            <text x="260" y="266" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="9" fill="#6b675e">repaired · gold seams hold</text>
+          </g>
+          <g opacity=".8">
+            <circle cx="112" cy="182" r="2.4" fill="#ffdf8a"/>
+            <circle cx="424" cy="198" r="2" fill="#ffdf8a"/>
+            <circle cx="402" cy="104" r="1.7" fill="#f2c14e"/>
+            <circle cx="132" cy="320" r="1.8" fill="#ffb15c"/>
+            <circle cx="442" cy="330" r="2.2" fill="#f2c14e"/>
+          </g>
+        </svg>
+        <span class="art-badge b1"><b>6</b> invariant sites</span>
+        <span class="art-badge b2"><b>0/6 → 6/6 → 9/9</b> suite</span>
+        <span class="art-badge b3"><b>gen-001 → gen-002</b> gold rings</span>
+      </div>
+    </section>
+
+    <section class="statbar">
+      <div class="stat"><div class="k">Store</div><div class="v">One ceramic <em>vessel</em></div></div>
+      <div class="stat"><div class="k">Attacks</div><div class="v"><em>3</em> fault hammers</div></div>
+      <div class="stat"><div class="k">Heal</div><div class="v"><em>1</em> kintsugi artisan</div></div>
+      <div class="stat"><div class="k">Determinism</div><div class="v">Same input ⇒ <em>same gold</em></div></div>
+    </section>
+
+    <div class="foot">
+      <span>One focused view · data from <code>agents/results/</code> with embedded snapshot fallback.</span>
+      <span>Serve with <code>make viz</code> · enter at <code>/kintsugi/</code></span>
+    </div>
   </main>
-  <script>
-    const items = [
-      { href: "/village/", icon: "🏰", title: "Clash of Clans Village", cmd: "make viz-village",
-        desc: "A 2.5D isometric Town Hall 10 village: obsidian lava walls, angled Town Hall 10, Gold Storage, Elixir Collector, skeleton balloons, skeleton troops, cannons, ward shields and the builder's repair hammer." },
-      { href: "/fortress/", icon: "🛡️", title: "Fortress Blueprint", cmd: "make viz-fortress",
-        desc: "Blueprint of the 3-node cluster with six named wards. Click any ward to inspect its promise and generation status." },
-      { href: "/kintsugi/", icon: "🏺", title: "Kintsugi Stress Lab", cmd: "make viz-kintsugi",
-        desc: "2.5D isometric kiln dais with a volumetric ceramic vessel under seismic attack; cracks are failures, molten gold seams are accepted patches across generations." },
-      { href: "/trace-replay/", icon: "🧭", title: "Trace Replay Debugger", cmd: "make viz-trace-replay",
-        desc: "Dual-track timeline: simulator physics above, store effects below, convicting trace line pinned with verdict." },
-      { href: "/evolution-tree/", icon: "🌳", title: "Evolution Tree", cmd: "make viz-evolution-tree",
-        desc: "Branch chain main → gen-001 → gen-002 as an upgrade tree with growth curve, patch hashes and model routing." },
-      { href: "/war-room/", icon: "🗺️", title: "War-Room Campaign Map", cmd: "make viz-war-room",
-        desc: "Nine schedule levels across the train suite, attack modes, heal cascade gates and the battle log." },
-      { href: "/network/", icon: "📡", title: "3-Node Network ATC", cmd: "make viz-network",
-        desc: "Air-traffic control view: messages in flight, crashed nodes, severed links, drops and delayed deliveries." },
-      { href: "/forge/", icon: "⚒️", title: "The Forge", cmd: "make viz-forge",
-        desc: "The store as a blade: hammer blows are attack schedules, cracks are bugs, molten gold is the heal patch." }
-    ];
-    document.getElementById("grid").innerHTML = items.map((i, n) => `
-      <a class="card" href="${i.href}" style="animation-delay:${n * 45}ms">
-        <span class="icon">${i.icon}</span>
-        <h2>${i.title}</h2>
-        <p>${i.desc}</p>
-        <span class="cmd">${i.cmd}</span>
-      </a>`).join("");
-  </script>
 </body>
 </html>

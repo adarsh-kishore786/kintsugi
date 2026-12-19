@@ -3,7 +3,7 @@
 //
 // Run one visualization with e.g.:
 //
-//	go run ./demo/vizserver -addr :8101 -open /village/
+//	go run ./demo/vizserver -addr :8103 -open /kintsugi/
 package main
 
 import (

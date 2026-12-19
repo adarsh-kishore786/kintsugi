@@ -3,11 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Kintsugi Stress Lab</title>
+  <title>Kintsugi Kiln</title>
   <link rel="stylesheet" href="../shared/viz.css" />
   <style>
-    .stage { background: radial-gradient(120% 100% at 50% 20%, #1a1622 0%, #0b0d14 65%); }
+    .stage { background: radial-gradient(120% 100% at 50% 18%, #1d1626 0%, #0b0d14 66%); }
     .stage svg { width: 100%; height: 100%; display: block; min-height: 560px; }
+
     .vessel { transition: transform .12s ease; transform-origin: 480px 360px; }
     .vessel.shake { animation: shake .5s linear; }
     @keyframes shake {
@@ -17,32 +18,125 @@
       55% { transform: translate(-5px,3px) rotate(-1deg); }
       75% { transform: translate(4px,-2px) rotate(.8deg); }
     }
+
     .crack { stroke: #ff6b6b; stroke-width: 2.5; fill: none; stroke-linecap: round;
       stroke-dasharray: 240; stroke-dashoffset: 240; opacity: 0; transition: opacity .2s; }
     .crack.on { opacity: .95; animation: crackDraw .9s ease forwards; }
     @keyframes crackDraw { to { stroke-dashoffset: 0; } }
+
     .gold { stroke: #f2c14e; stroke-width: 3.5; fill: none; stroke-linecap: round;
       stroke-dasharray: 300; stroke-dashoffset: 300; filter: drop-shadow(0 0 7px rgba(242,193,78,.85));
-      transition: stroke-dashoffset 1.4s ease; }
-    .gold.on { stroke-dashoffset: 0; }
+      transition: stroke-dashoffset 1.4s cubic-bezier(.16,1,.3,1); }
+    .gold.on { stroke-dashoffset: 0; animation: goldGlow 2.2s ease-in-out infinite; }
+    @keyframes goldGlow { 0%,100% { filter: drop-shadow(0 0 4px rgba(242,193,78,.55)); } 50% { filter: drop-shadow(0 0 13px rgba(255,223,138,.95)); } }
+
+    .scar { stroke: #8b96ad; stroke-width: 2; fill: none; stroke-linecap: round;
+      stroke-dasharray: 8 7; opacity: 0; }
+    .scar.show { animation: scarPulse .62s ease-out forwards; }
+    @keyframes scarPulse {
+      0% { opacity: 0; stroke-dashoffset: 36; }
+      28% { opacity: .75; }
+      100% { opacity: 0; stroke-dashoffset: 0; }
+    }
+
     .seismic { stroke: #5cc8ff; stroke-width: 1.6; fill: none; opacity: .8; }
-    .seismic.wild { stroke: #ff6b6b; }
+    .seismic.wild { stroke: #ff6b6b; animation: seismicWild .32s linear infinite; }
+    @keyframes seismicWild { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+
     .crack-label { fill: #ffb4b4; font-size: 9px; font-family: ui-monospace, Menlo, monospace; opacity: 0; transition: opacity .3s; }
     .crack-label.on { opacity: 1; }
+
     .glow { opacity: 0; transition: opacity .4s; }
     .glow.on { opacity: 1; }
-    .crack-card { cursor: pointer; }
+
+    .gen-ring { fill: none; stroke: #f2c14e; stroke-width: 2; opacity: 0; transition: opacity .6s, filter .6s; }
+    .gen-ring.on { opacity: .75; filter: drop-shadow(0 0 10px rgba(242,193,78,.85)); }
+
+    .hammer-inner { transition: filter .3s; }
+    .hammer.strike .hammer-inner { animation: hammerStrike .56s cubic-bezier(.2,.9,.25,1.1); }
+    @keyframes hammerStrike {
+      0% { transform: translate(0, 0) rotate(0deg); }
+      38% { transform: translate(var(--hx, 0px), var(--hy, 0px)) rotate(var(--hr, 0deg)); }
+      62% { transform: translate(var(--hx, 0px), var(--hy, 0px)) rotate(var(--hr, 0deg)); }
+      100% { transform: translate(0, 0) rotate(0deg); }
+    }
+
+    .artisan .brush-arm { transform-origin: 10px 30px; }
+    .artisan.working .brush-arm { animation: brushStroke .62s ease-in-out infinite; }
+    @keyframes brushStroke {
+      0%,100% { transform: rotate(-7deg); }
+      50% { transform: rotate(9deg); }
+    }
+    .artisan .dust { opacity: 0; }
+    .artisan.working .dust { animation: dustFloat .9s ease-out infinite; }
+    .artisan.working .dust.d1 { animation-delay: -.25s; }
+    .artisan.working .dust.d2 { animation-delay: -.5s; }
+    .artisan.working .dust.d3 { animation-delay: -.72s; }
+    @keyframes dustFloat {
+      0% { opacity: 0; transform: translate(0, 0) scale(.6); }
+      25% { opacity: 1; }
+      100% { opacity: 0; transform: translate(var(--dx, 8px), var(--dy, -16px)) scale(.2); }
+    }
+
+    .gate { font-size: .78rem; }
+
+    /* Keep the whole dashboard on one screen on desktop. */
+    @media (min-width: 981px) {
+      .viz-shell { height: 100vh; overflow: hidden; }
+      .topbar { padding: .45rem .75rem; gap: .45rem; flex-wrap: nowrap; }
+      .topbar h1 { font-size: .95rem; white-space: nowrap; overflow: hidden; }
+      .topbar .sub { max-width: min(25vw, 300px); }
+      .viz-top-actions { flex-wrap: nowrap; gap: .22rem; }
+      .navlink { flex: none; white-space: nowrap; }
+      .layout {
+        flex: 1;
+        min-height: 0;
+        grid-template-columns: minmax(0, 1fr) 360px;
+        gap: .55rem;
+        padding: .55rem .65rem;
+      }
+      .stage { min-height: 0; height: 100%; display: flex; flex-direction: column; }
+      .stage > svg { flex: 1 1 0; min-height: 0; height: 0; width: 100%; }
+      .controls {
+        position: relative;
+        left: auto; right: auto; bottom: auto;
+        z-index: 5;
+        margin: .3rem .45rem .45rem;
+        flex: none;
+      }
+      .side {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        align-content: start;
+        gap: .45rem;
+        min-height: 0;
+        overflow: auto;
+      }
+      .side .panel { padding: .5rem .6rem; border-radius: 11px; }
+      .side .panel:nth-child(1),
+      .side .panel:nth-child(2),
+      .side .panel:nth-child(5) { grid-column: 1 / -1; }
+      .side .panel h2 { font-size: .62rem; margin-bottom: .28rem; letter-spacing: .09em; }
+      .side .row { padding: .1rem 0; font-size: .75rem; }
+      .side .panel p { font-size: .7rem !important; line-height: 1.32; }
+      .side .progress { margin: .15rem 0 .25rem !important; }
+      .side .inv-list { gap: .18rem; }
+      .side .inv-item { padding: .2rem .36rem; font-size: .7rem; gap: .38rem; border-radius: 7px; }
+      .side .gate { padding: .04rem 0; font-size: .66rem; gap: .32rem; }
+      .side .kv { gap: .08rem .4rem; font-size: .66rem; }
+      .side .badge { font-size: .58rem; padding: .06rem .3rem; }
+    }
   </style>
 </head>
 <body>
 <div class="viz-shell">
   <div class="topbar">
-    <h1><span class="dot"></span>Kintsugi Stress Lab <span class="sub">cracks are failures · gold seams are accepted patches · re-tempered each generation</span></h1>
+    <h1><span class="dot"></span>Kintsugi Kiln <span class="sub">store = vessel · cracks = failures · gold seams = patches</span></h1>
     <a class="navlink" href="/viz-index.html">← gallery</a>
   </div>
   <div class="layout">
     <div class="stage">
-      <svg viewBox="0 0 960 620" id="lab">
+      <svg viewBox="0 0 960 620" id="lab" aria-label="Kintsugi kiln: ceramic store vessel under fault attacks, mended with gold seams">
         <defs>
           <linearGradient id="ceramic" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stop-color="#f0eee8"/><stop offset=".55" stop-color="#c9c6bd"/><stop offset="1" stop-color="#8f8d86"/>
@@ -53,40 +147,56 @@
           <radialGradient id="goldPour">
             <stop offset="0" stop-color="#ffdf8a" stop-opacity=".9"/><stop offset="1" stop-color="#f2c14e" stop-opacity="0"/>
           </radialGradient>
+          <radialGradient id="kilnGlow">
+            <stop offset="0" stop-color="#ff9f5a" stop-opacity=".5"/><stop offset=".55" stop-color="#f2c14e" stop-opacity=".16"/><stop offset="1" stop-color="#f2c14e" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="dais" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#2a2436"/><stop offset="1" stop-color="#12101a"/>
+          </linearGradient>
           <filter id="glow"><feGaussianBlur stdDeviation="4"/></filter>
+          <filter id="vShadow" x="-20%" y="-20%" width="140%" height="150%">
+            <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#02050a" flood-opacity=".5"/>
+          </filter>
         </defs>
 
-        <text x="34" y="40" class="mono" fill="#8794ab" font-size="11">KINTSUGI / STRESS LAB — VESSEL = STORE · SEISMIC WAVES = FAULT SCHEDULES</text>
-        <text x="34" y="60" id="labGen" class="mono" fill="#f2c14e" font-size="12">STUB FLOOR · 0/6 · NO PROTOCOL</text>
+        <text x="34" y="38" class="mono" fill="#8794ab" font-size="11">KINTSUGI / KILN — CRACK → MEND → TEMPER · VESSEL = STORE · SEISMIC WAVES = FAULT SCHEDULES</text>
+        <text x="34" y="58" id="labGen" class="mono" fill="#f2c14e" font-size="12">STUB FLOOR · 0/6 · NO PROTOCOL</text>
 
-        <!-- seismic chart at bottom -->
-        <g transform="translate(40 505)">
-          <rect width="880" height="78" rx="10" fill="#0a0f19" stroke="#253149"/>
-          <text x="12" y="17" class="mono" fill="#8794ab" font-size="9">FAULT SEISMIC TRACE (virtual ticks →)</text>
-          <polyline id="seismic" class="seismic" points="10,52 80,52 110,48 140,56 170,52 220,52 250,40 270,64 290,34 310,66 330,46 350,58 380,52 440,52 470,44 490,60 510,36 530,64 550,48 580,54 620,52 680,52 710,38 730,66 750,32 770,64 790,46 810,58 850,52 870,52"/>
-        </g>
+        <!-- kiln dais -->
+        <ellipse cx="480" cy="492" rx="305" ry="74" fill="url(#kilnGlow)"/>
+        <ellipse cx="480" cy="486" rx="266" ry="66" fill="url(#dais)" stroke="#3b324d" stroke-width="2"/>
+        <ellipse cx="480" cy="486" rx="228" ry="52" fill="#15111d" stroke="#4a3c5c" stroke-width="1.5"/>
+        <ellipse id="genRing1" class="gen-ring" cx="480" cy="486" rx="244" ry="58"/>
+        <ellipse id="genRing2" class="gen-ring" cx="480" cy="486" rx="266" ry="66"/>
+        <text x="480" y="548" text-anchor="middle" class="mono" fill="#6f7c93" font-size="9">KILN DAIS · EACH ACCEPTED PATCH ADDS A PERMANENT GOLD RING</text>
 
-        <!-- vessel body -->
-        <g id="vessel" class="vessel">
-          <ellipse cx="480" cy="470" rx="120" ry="16" fill="#000" opacity=".4"/>
+        <!-- ceramic store vessel -->
+        <g id="vessel" class="vessel" filter="url(#vShadow)">
+          <ellipse cx="480" cy="472" rx="120" ry="16" fill="#000" opacity=".45"/>
           <path d="M395 145 Q480 120 565 145 L585 175 Q600 235 600 310 Q600 405 545 450 Q480 478 415 450 Q360 405 360 310 Q360 235 375 175 Z"
                 fill="url(#ceramic)" stroke="#e9e5dc" stroke-width="2"/>
           <path d="M395 145 Q480 165 565 145 Q555 130 480 128 Q405 130 395 145 Z" fill="#a6a39b" stroke="#e9e5dc" stroke-width="1.5"/>
           <path d="M420 180 Q380 260 384 330" fill="none" stroke="#fff" stroke-width="6" opacity=".25" stroke-linecap="round"/>
+          <path d="M560 200 Q588 270 580 340" fill="none" stroke="#6d6a62" stroke-width="4" opacity=".25" stroke-linecap="round"/>
           <text x="480" y="300" text-anchor="middle" class="mono" fill="#4a463f" font-size="12">STORE</text>
           <text x="480" y="318" text-anchor="middle" class="mono" fill="#6b675e" font-size="9" id="vesselLabel">stub · refuses writes</text>
 
-          <!-- cracks -->
+          <!-- cracks: invariant failures -->
           <path class="crack c0" d="M430 200 L452 245 L436 278 L462 322 L444 362"/>
           <path class="crack c1" d="M540 195 L516 232 L534 264 L508 300 L528 340 L512 386"/>
           <path class="crack c2" d="M410 330 L448 350 L470 392 L452 430"/>
           <path class="crack c3" d="M560 340 L532 368 L548 405 L524 438"/>
-          <text class="crack-label l0" x="410" y="250">liveness-floor</text>
-          <text class="crack-label l1" x="550" y="250">no-lost-ack</text>
-          <text class="crack-label l2" x="380" y="410">liveness-floor</text>
-          <text class="crack-label l3" x="560" y="420">no-lost-ack</text>
+          <text class="crack-label l0" x="350" y="240">liveness-floor</text>
+          <text class="crack-label l1" x="548" y="238">no-lost-ack</text>
+          <text class="crack-label l2" x="350" y="424">liveness-floor</text>
+          <text class="crack-label l3" x="562" y="432">no-lost-ack</text>
 
-          <!-- gold seams overlay the cracks -->
+          <!-- rejected patch attempts: dull scars that fade -->
+          <path class="scar s0" d="M540 195 L516 232 L534 264 L508 300 L528 340 L512 386"/>
+          <path class="scar s1" d="M410 330 L448 350 L470 392 L452 430"/>
+          <path class="scar s2" d="M560 340 L532 368 L548 405 L524 438"/>
+
+          <!-- gold seams: accepted patches -->
           <path class="gold g0" d="M430 200 L452 245 L436 278 L462 322 L444 362"/>
           <path class="gold g1" d="M540 195 L516 232 L534 264 L508 300 L528 340 L512 386"/>
           <path class="gold g2" d="M410 330 L448 350 L470 392 L452 430"/>
@@ -99,33 +209,77 @@
           </g>
         </g>
 
-        <!-- attack hammer icons -->
-        <g id="hammers" opacity=".85">
-          <g class="hammer h0" transform="translate(190 220)">
-            <rect x="-34" y="-12" width="68" height="24" rx="6" fill="#6a7387" stroke="#aebbd6"/>
-            <rect x="-6" y="12" width="12" height="52" rx="4" fill="#8a5a3b" stroke="#c08b62"/>
-            <text x="0" y="-24" text-anchor="middle" class="mono" fill="#ffb4b4" font-size="9">M1</text>
+        <!-- kintsugi artisan = the single heal agent -->
+        <g id="artisan" class="artisan" transform="translate(205 415)">
+          <ellipse cx="0" cy="86" rx="46" ry="13" fill="#070b07" opacity=".45"/>
+          <path d="M-28 80 Q-32 34 -14 14 Q0 3 14 14 Q32 34 28 80 Z" fill="#33284a" stroke="#b58cff" stroke-width="1.8"/>
+          <path d="M-18 54 Q0 44 18 54" fill="none" stroke="#f2c14e" stroke-width="2" opacity=".75"/>
+          <circle cx="0" cy="-4" r="13" fill="#e8b991" stroke="#8a5a3e" stroke-width="1.8"/>
+          <path d="M-13 -8 Q-12 -24 0 -24 Q12 -24 13 -8 Q4 -15 -13 -8 Z" fill="#2a1812"/>
+          <circle cx="-10" cy="-20" r="6" fill="#2a1812"/>
+          <circle cx="4" cy="-5" r="1.8" fill="#2a1812"/>
+          <path d="M8 2 Q13 4 16 1" fill="none" stroke="#8a5a3e" stroke-width="1.4" stroke-linecap="round"/>
+          <!-- lacquer bowl in off hand -->
+          <path d="M-36 46 Q-30 60 -18 58 Q-12 56 -12 46 Z" fill="#3a2a2a" stroke="#f2c14e" stroke-width="1.6"/>
+          <ellipse cx="-24" cy="45" rx="12" ry="4.5" fill="#f2c14e" stroke="#ffdf8a" stroke-width="1"/>
+          <!-- brush arm reaches toward the vessel -->
+          <g class="brush-arm">
+            <path d="M10 28 Q34 30 54 18" fill="none" stroke="#e2b08a" stroke-width="9" stroke-linecap="round"/>
+            <line x1="54" y1="18" x2="90" y2="4" stroke="#8a5a3b" stroke-width="3.4" stroke-linecap="round"/>
+            <path d="M90 4 Q102 -2 108 2 Q100 10 90 4 Z" fill="#ffdf8a" stroke="#f2c14e" stroke-width="1.2"/>
           </g>
-          <g class="hammer h1" transform="translate(480 95)">
-            <rect x="-34" y="-12" width="68" height="24" rx="6" fill="#6a7387" stroke="#aebbd6"/>
-            <rect x="-6" y="12" width="12" height="52" rx="4" fill="#8a5a3b" stroke="#c08b62"/>
-            <text x="0" y="-24" text-anchor="middle" class="mono" fill="#ffb4b4" font-size="9">M2</text>
+          <!-- gold dust -->
+          <circle class="dust d0" cx="104" cy="2" r="2.2" fill="#ffdf8a" style="--dx:10px;--dy:-16px"/>
+          <circle class="dust d1" cx="98" cy="8" r="1.8" fill="#f2c14e" style="--dx:-6px;--dy:-18px"/>
+          <circle class="dust d2" cx="110" cy="10" r="1.6" fill="#ffb15c" style="--dx:14px;--dy:-10px"/>
+          <circle class="dust d3" cx="94" cy="0" r="1.5" fill="#ffe49a" style="--dx:-2px;--dy:-20px"/>
+          <text x="0" y="104" text-anchor="middle" class="stage-label">kintsugi artisan · heal agent</text>
+        </g>
+
+        <!-- three attack hammers: hypothesis / mutation / swarm -->
+        <g id="hammers" opacity=".9">
+          <g class="hammer h0" transform="translate(165 215)" style="--hx:118px;--hy:58px;--hr:16deg">
+            <g class="hammer-inner">
+              <rect x="-34" y="-12" width="68" height="24" rx="6" fill="#6a7387" stroke="#aebbd6" stroke-width="1.5"/>
+              <rect x="-6" y="12" width="12" height="50" rx="4" fill="#8a5a3b" stroke="#c08b62" stroke-width="1.2"/>
+              <rect x="-28" y="-8" width="20" height="6" rx="2" fill="#dfe7f5" opacity=".45"/>
+            </g>
+            <text x="0" y="-24" text-anchor="middle" class="mono" fill="#ffb4b4" font-size="9" id="hammerLabel0">M1 hypothesis</text>
           </g>
-          <g class="hammer h2" transform="translate(770 220)">
-            <rect x="-34" y="-12" width="68" height="24" rx="6" fill="#6a7387" stroke="#aebbd6"/>
-            <rect x="-6" y="12" width="12" height="52" rx="4" fill="#8a5a3b" stroke="#c08b62"/>
-            <text x="0" y="-24" text-anchor="middle" class="mono" fill="#ffb4b4" font-size="9">M3</text>
+          <g class="hammer h1" transform="translate(480 92)" style="--hx:0px;--hy:132px;--hr:0deg">
+            <g class="hammer-inner">
+              <rect x="-34" y="-12" width="68" height="24" rx="6" fill="#6a7387" stroke="#aebbd6" stroke-width="1.5"/>
+              <rect x="-6" y="12" width="12" height="50" rx="4" fill="#8a5a3b" stroke="#c08b62" stroke-width="1.2"/>
+              <rect x="-28" y="-8" width="20" height="6" rx="2" fill="#dfe7f5" opacity=".45"/>
+            </g>
+            <text x="0" y="-24" text-anchor="middle" class="mono" fill="#ffb4b4" font-size="9" id="hammerLabel1">M2 mutation</text>
           </g>
+          <g class="hammer h2" transform="translate(795 215)" style="--hx:-118px;--hy:58px;--hr:-16deg">
+            <g class="hammer-inner">
+              <rect x="-34" y="-12" width="68" height="24" rx="6" fill="#6a7387" stroke="#aebbd6" stroke-width="1.5"/>
+              <rect x="-6" y="12" width="12" height="50" rx="4" fill="#8a5a3b" stroke="#c08b62" stroke-width="1.2"/>
+              <rect x="-28" y="-8" width="20" height="6" rx="2" fill="#dfe7f5" opacity=".45"/>
+            </g>
+            <text x="0" y="-24" text-anchor="middle" class="mono" fill="#ffb4b4" font-size="9" id="hammerLabel2">M3 swarm</text>
+          </g>
+        </g>
+
+        <!-- seismic chart at bottom -->
+        <g transform="translate(40 505)">
+          <rect width="880" height="78" rx="10" fill="#0a0f19" stroke="#253149"/>
+          <text x="12" y="17" class="mono" fill="#8794ab" font-size="9">FAULT SEISMIC TRACE (virtual ticks →)</text>
+          <polyline id="seismic" class="seismic" points="10,52 80,52 110,48 140,56 170,52 220,52 250,40 270,64 290,34 310,66 330,46 350,58 380,52 440,52 470,44 490,60 510,36 530,64 550,48 580,54 620,52 680,52 710,38 730,66 750,32 770,64 790,46 810,58 850,52 870,52"/>
         </g>
 
         <text x="34" y="606" class="mono" fill="#6f7c93" font-size="9">same schedule + same store code ⇒ same cracks and same gold seams, byte for byte</text>
       </svg>
+
       <div class="controls">
-        <button class="btn primary" id="playBtn">▶ Strike &amp; repair</button>
+        <button class="btn primary" id="playBtn">▶ Play raid</button>
         <button class="btn" id="resetBtn">↺ Reset</button>
         <button class="btn active" id="gen1Btn">Gen 1</button>
         <button class="btn" id="gen2Btn">Gen 2</button>
-        <span class="phase-label" id="phase">ready</span>
+        <span class="phase-label" id="phase">stub floor ready</span>
       </div>
     </div>
 
@@ -139,17 +293,17 @@
       </div>
 
       <div class="panel">
-        <h2>Cracks (failures)</h2>
-        <div id="crackList" style="display:flex;flex-direction:column;gap:.4rem"></div>
+        <h2>Six invariants (crack sites)</h2>
+        <div class="inv-list" id="invList"></div>
       </div>
 
       <div class="panel">
-        <h2>Gold seams (accepted patches)</h2>
-        <div id="seamList" style="display:flex;flex-direction:column;gap:.4rem"></div>
+        <h2>Temper cascade</h2>
+        <div id="gates"></div>
       </div>
 
       <div class="panel">
-        <h2>Attack → heal ledger</h2>
+        <h2>Cycle ledger</h2>
         <dl class="kv">
           <dt>Attacks admitted</dt><dd id="kAttacks">0</dd>
           <dt>Patch attempts</dt><dd id="kAttempts">0</dd>
@@ -158,128 +312,312 @@
           <dt>Commit</dt><dd id="kCommit" class="mono">—</dd>
         </dl>
       </div>
+
+      <div class="panel">
+        <h2>Attack waves</h2>
+        <div id="attackList" style="display:flex;flex-direction:column;gap:.35rem"></div>
+      </div>
     </aside>
   </div>
 </div>
 
 <script src="../shared/demo-data.js"></script>
+<script src="../shared/viz-motion.js"></script>
+<script src="../shared/viz-shell.js"></script>
+<script src="../shared/vendor/three.min.js"></script>
+<script src="../shared/vendor/gsap.min.js"></script>
+<script src="../shared/viz-three.js"></script>
 <script>
 (async function () {
   const D = await window.loadLive();
   const $ = id => document.getElementById(id);
+  const M = window.VizMotion || {};
+  const inv = D.invariants;
+  const labSvg = $("lab");
   const timers = [];
-  function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+  let activeGen = 1;
+  let selectedInv = 5;
+  let currentStatuses = inv.map((_, i) => i === 5 ? "bad" : "ok");
+
+  function later(fn, ms) {
+    const scaled = window.VizShell && window.VizShell.scale ? window.VizShell.scale(ms) : ms;
+    timers.push(setTimeout(fn, scaled));
+  }
   function clearTimers() { timers.forEach(clearTimeout); timers.length = 0; }
 
-  function crackCards(items, cls) {
-    return items.map((it, i) => `
-      <div class="inv-item ${cls}" data-i="${i}">
+  const gateDefs = ["apply patch", "compile store", "fix ≥1 failing", "full train suite", "zero regressions", "commit branch"];
+  function renderGates(done, failedAt) {
+    $("gates").innerHTML = gateDefs.map((g, i) => {
+      const cls = failedAt === i ? "fail" : i < done ? "done" : "";
+      return `<div class="gate ${cls}"><span class="tick"></span><span>${g}</span><span style="margin-left:auto">${failedAt === i ? "✕" : i < done ? "✓" : "·"}</span></div>`;
+    }).join("");
+  }
+
+  function renderInvList(statuses, selected) {
+    $("invList").innerHTML = inv.map((w, i) => `
+      <div class="inv-item ${statuses[i] === 'ok' ? 'ok' : statuses[i] === 'bad' ? 'bad' : ''} ${selected === i ? 'selected' : ''}" data-i="${i}">
         <span class="ward"></span>
-        <span class="name mono">${it.invariant}</span>
-        <span class="badge ${cls === "bad" ? "red" : "gold"}">${it.tag}</span>
+        <span class="name">${w.icon} ${w.short}</span>
+        <span class="badge ${statuses[i] === 'ok' ? 'green' : statuses[i] === 'bad' ? 'red' : ''}">${statuses[i] || 'idle'}</span>
       </div>`).join("");
   }
 
-  function reset(gen) {
+  function renderAttackList(gen) {
+    const attacks = D.attacks.filter(a => a.cycle === gen);
+    $("attackList").innerHTML = attacks.map((a, i) => `
+      <div class="inv-item" data-attack="${i}" style="cursor:pointer">
+        <span class="ward"></span>
+        <span class="name mono">${a.mode}</span>
+        <span class="badge red">${a.invariant === "liveness-floor" ? "liveness" : "no-lost-ack"}</span>
+      </div>`).join("");
+  }
+
+  function setWards(statuses) {
+    currentStatuses = statuses;
+    renderInvList(statuses, selectedInv);
+  }
+
+  function setCracks(on) {
+    document.querySelectorAll(".crack").forEach(c => c.classList.toggle("on", on));
+    document.querySelectorAll(".crack-label").forEach(c => c.classList.toggle("on", on));
+  }
+
+  function resetScene(gen) {
     clearTimers();
+    activeGen = gen;
+    const c = D.cycles[gen - 1];
     document.querySelectorAll(".crack").forEach(c => c.classList.remove("on"));
     document.querySelectorAll(".crack-label").forEach(c => c.classList.remove("on"));
     document.querySelectorAll(".gold").forEach(g => g.classList.remove("on"));
+    document.querySelectorAll(".scar").forEach(s => s.classList.remove("show"));
+    document.querySelectorAll(".hammer").forEach(h => h.classList.remove("strike"));
     $("pour").classList.remove("on");
     $("vessel").classList.remove("shake");
     $("seismic").classList.remove("wild");
-    if (gen === 1) {
+    $("artisan").classList.remove("working");
+    $("genRing1").classList.remove("on");
+    $("genRing2").classList.remove("on");
+    $("labGen").style.color = "";
+    renderGates(0);
+    renderAttackList(gen);
+
+    if (gen === 2) {
+      document.querySelectorAll(".gold.g0, .gold.g1").forEach(g => g.classList.add("on"));
+      $("genRing1").classList.add("on");
+      setWards(inv.map(() => "ok"));
+      $("genName").textContent = "kintsugi/gen-001";
+      $("labGen").textContent = "GEN-001 · 6/9 · GOLD SEAMS HOLD";
+      $("suiteScore").textContent = "6 / 9";
+      $("scoreBar").style.width = "66%";
+      $("vesselLabel").textContent = "gen-001 · gold seams hold";
+      $("vesselNote").textContent = "First heal patch accepted (4dd1f38bbecd1330). The vessel holds 6/9; a second raid brings 3 new attacks.";
+      $("kAttacks").textContent = 0;
+      $("kAttempts").textContent = 0;
+      $("kTools").textContent = 0;
+      $("kDiff").textContent = D.cycles[0].diffHash;
+      $("kCommit").textContent = D.cycles[0].commit;
+      $("phase").textContent = "gen-001 ready for raid 2";
+    } else {
+      // The honest stub floor refuses writes, so liveness is already cracked.
+      document.querySelectorAll(".crack.c0, .crack.c2").forEach(el => el.classList.add("on"));
+      document.querySelectorAll(".crack-label.l0, .crack-label.l2").forEach(el => el.classList.add("on"));
+      setWards(inv.map(w => w.slug === "liveness-floor" ? "bad" : "ok"));
       $("genName").textContent = "main (stub)";
       $("labGen").textContent = "STUB FLOOR · 0/6 · NO PROTOCOL";
       $("suiteScore").textContent = "0 / 6";
       $("scoreBar").style.width = "0%";
       $("vesselLabel").textContent = "stub · refuses writes";
       $("vesselNote").textContent = "No acks means no broken promises — and a failing liveness floor. The vessel is empty.";
-      $("crackList").innerHTML = crackCards([
-        { invariant: "liveness-floor", tag: "6 schedules" },
-        { invariant: "liveness-floor", tag: "refused put" }
-      ], "bad");
-      $("seamList").innerHTML = `<div class="muted" style="font-size:.8rem">No accepted patch yet.</div>`;
-      $("kAttacks").textContent = 0; $("kAttempts").textContent = 0; $("kTools").textContent = 0;
-      $("kDiff").textContent = "—"; $("kCommit").textContent = "—";
+      $("kAttacks").textContent = 0;
+      $("kAttempts").textContent = 0;
+      $("kTools").textContent = 0;
+      $("kDiff").textContent = "—";
+      $("kCommit").textContent = "—";
       $("phase").textContent = "stub floor ready";
-    } else {
-      $("genName").textContent = "kintsugi/gen-001";
-      $("labGen").textContent = "GEN-001 · 6/6 · FIRST GOLD SEAMS";
-      $("suiteScore").textContent = "6 / 9";
-      $("scoreBar").style.width = "66%";
-      $("vesselLabel").textContent = "repaired · gold seams hold";
-      $("vesselNote").textContent = "First heal patch committed (4dd1f38bbecd1330). The vessel holds 6/6; a second raid brings 3 new attacks.";
-      document.querySelectorAll(".gold.g0, .gold.g1").forEach(g => g.classList.add("on"));
-      $("crackList").innerHTML = crackCards([
-        { invariant: "no-lost-acknowledged-write", tag: "new attack" },
-        { invariant: "liveness-floor", tag: "new attack" }
-      ], "bad");
-      $("seamList").innerHTML = crackCards([
-        { invariant: "4dd1f38bbecd1330", tag: "gen-001" }
-      ], "gold");
-      $("kAttacks").textContent = 0; $("kAttempts").textContent = 0; $("kTools").textContent = 0;
-      $("kDiff").textContent = "4dd1f38bbecd1330"; $("kCommit").textContent = "e05c2ed";
-      $("phase").textContent = "gen-001 ready for raid 2";
     }
   }
 
   function runRaid(gen) {
-    reset(gen);
+    resetScene(gen);
     const c = D.cycles[gen - 1];
-    $("phase").textContent = "seismic wave incoming — attack schedules hit the vessel";
+    const attacks = D.attacks.filter(a => a.cycle === gen);
+    attacks.forEach((a, i) => {
+      const label = $("hammerLabel" + i);
+      if (label) label.textContent = `M${i + 1} ${a.mode}`;
+    });
+
+    $("phase").textContent = "attack fan-out — fault hammers strike the vessel";
     later(() => {
       $("vessel").classList.add("shake");
       $("seismic").classList.add("wild");
+      document.querySelectorAll(".hammer").forEach(h => h.classList.add("strike"));
+      if (M.shake) M.shake(document.querySelector(".stage"), 6, 420);
+      if (M.shockwave) {
+        M.shockwave(labSvg, 480, 310, { color: "#ff6b6b", r0: 18, r1: 170, duration: 760, seed: 17, count: 16 });
+      }
+      if (M.flash) M.flash($("labGen"), "#ff6b6b");
+      if (window.VizShell && VizShell.sound) VizShell.sound("impact");
       $("kAttacks").textContent = c.attackAdmitted;
       if (gen === 1) {
-        document.querySelectorAll(".crack.c0, .crack.c2").forEach(c => c.classList.add("on"));
-        document.querySelectorAll(".crack-label.l0, .crack-label.l2").forEach(c => c.classList.add("on"));
+        document.querySelectorAll(".crack.c0, .crack.c2").forEach(el => el.classList.add("on"));
+        document.querySelectorAll(".crack-label.l0, .crack-label.l2").forEach(el => el.classList.add("on"));
+        setWards(inv.map(w => w.slug === "liveness-floor" ? "bad" : "ok"));
       } else {
-        document.querySelectorAll(".crack").forEach(c => c.classList.add("on"));
-        document.querySelectorAll(".crack-label").forEach(c => c.classList.add("on"));
+        setCracks(true);
+        setWards(inv.map(w => (w.slug === "no-lost-acknowledged-write" || w.slug === "liveness-floor") ? "bad" : "ok"));
       }
       $("suiteScore").textContent = `${c.passedBefore} / ${c.total}`;
       $("scoreBar").style.width = (100 * c.passedBefore / c.total) + "%";
+      $("phase").textContent = "impact — cracks mark broken invariants";
     }, 500);
 
     later(() => {
-      $("phase").textContent = "heal agent pours molten gold — cascade accepted";
+      $("phase").textContent = "kintsugi artisan mends with gold lacquer — temper cascade running";
+      $("artisan").classList.add("working");
       $("pour").classList.add("on");
+      if (M.shockwave) {
+        M.shockwave(labSvg, 480, 230, { color: "#f2c14e", r0: 12, r1: 150, duration: 900, seed: 61, count: 18 });
+      }
+      if (M.beam) M.beam(labSvg, 480, 105, 480, 205, { color: "#ffdf8a", width: 5, duration: 760 });
+      if (window.VizShell && VizShell.sound) VizShell.sound("gold");
       $("kAttempts").textContent = c.patchAttempts;
       $("kTools").textContent = c.toolCalls;
       $("seismic").classList.remove("wild");
-      document.querySelectorAll(".crack").forEach(c => c.classList.remove("on"));
-      document.querySelectorAll(".crack-label").forEach(c => c.classList.remove("on"));
-      if (gen === 1) document.querySelectorAll(".gold.g0, .gold.g1").forEach(g => g.classList.add("on"));
-      else document.querySelectorAll(".gold").forEach(g => g.classList.add("on"));
+      setCracks(false);
+      // Show rejected patch attempts as dull scars that fade before gold sets.
+      const rejected = Math.max(0, Math.min(3, c.patchAttempts - 1));
+      for (let i = 0; i < rejected; i++) {
+        const scar = document.querySelector(".scar.s" + i);
+        if (scar) setTimeout(() => scar.classList.add("show"), (window.VizShell && VizShell.scale ? VizShell.scale(i * 230) : i * 230));
+      }
+      renderGates(0);
     }, 1700);
+
+    const gateTimes = [1900, 2150, 2400, 2650, 2900, 3150];
+    gateTimes.forEach((t, i) => later(() => {
+      renderGates(i + 1);
+      $("phase").textContent = "temper gate: " + gateDefs[i] + " ✓";
+    }, t));
 
     later(() => {
       $("vessel").classList.remove("shake");
       $("pour").classList.remove("on");
+      $("artisan").classList.remove("working");
+      document.querySelectorAll(".hammer").forEach(h => h.classList.remove("strike"));
+      if (M.shockwave) {
+        M.shockwave(labSvg, 480, 320, { color: "#f2c14e", r0: 16, r1: 210, duration: 940, seed: 83, count: 20 });
+      }
+      if (M.flash) M.flash($("labGen"), "#f2c14e");
+      if (gen === 1) document.querySelectorAll(".gold.g0, .gold.g1").forEach(g => g.classList.add("on"));
+      else document.querySelectorAll(".gold").forEach(g => g.classList.add("on"));
+      $("genRing1").classList.add("on");
+      if (gen === 2) $("genRing2").classList.add("on");
       $("genName").textContent = c.branch;
       $("labGen").textContent = `GEN-00${gen} · ${c.passedAfter}/${c.total} · GOLD SEAMS SET`;
       $("suiteScore").textContent = `${c.passedAfter} / ${c.total}`;
       $("scoreBar").style.width = "100%";
       $("vesselLabel").textContent = gen === 1 ? "repaired · 6/6 suite" : "repaired · 9/9 suite";
       $("vesselNote").textContent = gen === 1
-        ? "First heal patch accepted (4dd1f38bbecd1330) after 4 attempts and 16 tool calls."
-        : "Second heal patch accepted (dc9a8e06f9e0f64d) after 1 attempt and 11 tool calls. 9/9 train schedules pass.";
-      $("crackList").innerHTML = `<div class="muted" style="font-size:.8rem">No open cracks for this generation.</div>`;
-      $("seamList").innerHTML = crackCards(
-        gen === 1
-          ? [{ invariant: "4dd1f38bbecd1330", tag: "gen-001" }]
-          : [{ invariant: "4dd1f38bbecd1330", tag: "gen-001" }, { invariant: "dc9a8e06f9e0f64d", tag: "gen-002" }],
-        "gold");
+        ? `First heal patch accepted (${c.diffHash}) after ${c.patchAttempts} attempts and ${c.toolCalls} tool calls.`
+        : `Second heal patch accepted (${c.diffHash}) after ${c.patchAttempts} attempt and ${c.toolCalls} tool calls. ${c.passedAfter}/${c.total} train schedules pass.`;
+      setWards(inv.map(() => "ok"));
+      renderGates(6);
       $("kDiff").textContent = c.diffHash;
       $("kCommit").textContent = c.commit;
+      if (window.VizShell && VizShell.sound) VizShell.sound("success");
       $("phase").textContent = `vessel re-tempered — ${c.branch} committed`;
-    }, 3200);
+    }, 3450);
   }
 
-  $("playBtn").addEventListener("click", () => runRaid(1));
-  $("resetBtn").addEventListener("click", () => reset(1));
+  function showEvidence(title, payload) {
+    if (!window.VizShell) return;
+    VizShell.setEvidence(title, payload);
+    VizShell.openEvidence();
+  }
+
+  $("invList").addEventListener("click", e => {
+    const item = e.target.closest(".inv-item");
+    if (!item) return;
+    selectedInv = Number(item.dataset.i);
+    renderInvList(currentStatuses, selectedInv);
+    const w = inv[selectedInv];
+    $("phase").textContent = w.short + " — " + w.desc;
+    showEvidence("Invariant crack site", {
+      invariant: w.slug, short: w.short, status: currentStatuses[selectedInv],
+      description: w.desc, generation: activeGen
+    });
+  });
+
+  $("attackList").addEventListener("click", e => {
+    const item = e.target.closest(".inv-item");
+    if (!item) return;
+    const attacks = D.attacks.filter(a => a.cycle === activeGen);
+    const attack = attacks[Number(item.dataset.attack)];
+    if (attack) showEvidence("Attack schedule", attack);
+  });
+
+  $("vessel").style.cursor = "pointer";
+  $("vessel").addEventListener("click", () => {
+    const c = D.cycles[activeGen - 1];
+    showEvidence("Store vessel", {
+      generation: c.branch, passedBefore: c.passedBefore, passedAfter: c.passedAfter,
+      total: c.total, attackAdmitted: c.attackAdmitted, patchAttempts: c.patchAttempts,
+      toolCalls: c.toolCalls, commit: c.commit, diffHash: c.diffHash
+    });
+  });
+
+  document.querySelectorAll(".crack").forEach((el, i) => {
+    el.style.cursor = "pointer";
+    el.addEventListener("click", () => {
+      const invs = ["liveness-floor", "no-lost-acknowledged-write", "liveness-floor", "no-lost-acknowledged-write"];
+      showEvidence(`Crack · ${invs[i]}`, {
+        crack: i + 1, invariant: invs[i],
+        attack: D.attacks[i] || null,
+        note: "A red crack is an invariant failure caught by a failing schedule."
+      });
+    });
+  });
+
+  document.querySelectorAll(".gold").forEach((el, i) => {
+    el.style.cursor = "pointer";
+    el.addEventListener("click", () => {
+      const c = D.cycles[i < 2 ? 0 : 1] || D.cycles[0];
+      showEvidence(`Gold seam ${i + 1}`, {
+        seam: i + 1, branch: c.branch, diffHash: c.diffHash, commit: c.commit,
+        healAttempt: D.heals[c.cycle - 1] || null,
+        note: "An accepted patch is permanent: the vessel keeps this gold seam in later generations."
+      });
+    });
+  });
+
+  $("artisan").style.cursor = "pointer";
+  $("artisan").addEventListener("click", () => {
+    const c = D.cycles[activeGen - 1];
+    showEvidence("Kintsugi artisan · heal agent", {
+      generation: c.branch, patchAttempts: c.patchAttempts, toolCalls: c.toolCalls,
+      healAccepted: c.healAccepted, healAttemptId: c.healAttemptId, model: c.model,
+      heal: D.heals[c.cycle - 1] || null,
+      note: "One artisan mends every crack in one context — mirroring one heal agent for all failures."
+    });
+  });
+
+  document.querySelectorAll(".hammer").forEach((el, i) => {
+    el.style.cursor = "pointer";
+    el.addEventListener("click", () => {
+      const attacks = D.attacks.filter(a => a.cycle === activeGen);
+      const attack = attacks[i] || D.attacks.find(a => a.mode === ["hypothesis", "mutation", "swarm"][i]) || null;
+      showEvidence(`Attack hammer ${i + 1}`, attack || { mode: ["hypothesis", "mutation", "swarm"][i] });
+    });
+  });
+
+  $("playBtn").addEventListener("click", () => {
+    $("gen1Btn").classList.add("active"); $("gen2Btn").classList.remove("active");
+    runRaid(1);
+  });
+  $("resetBtn").addEventListener("click", () => {
+    $("gen1Btn").classList.add("active"); $("gen2Btn").classList.remove("active");
+    resetScene(1);
+  });
   $("gen1Btn").addEventListener("click", () => {
     $("gen1Btn").classList.add("active"); $("gen2Btn").classList.remove("active");
     runRaid(1);
@@ -289,7 +627,18 @@
     runRaid(2);
   });
 
-  reset(1);
+  resetScene(1);
+  if (window.VizShell && VizShell.init) {
+    VizShell.init({
+      data: D,
+      particles: "gold",
+      tour: [
+        { title: "Stub floor", text: "The vessel starts at the honest stub floor: writes are refused, so liveness cracks appear and no gold seams exist yet.", go: () => { $("gen1Btn").classList.add("active"); $("gen2Btn").classList.remove("active"); resetScene(1); } },
+        { title: "Cycle 1 raid", text: "Three attack hammers strike the vessel; cracks mark broken invariants, then the kintsugi artisan pours gold and commits gen-001 with 6/6.", go: () => { $("gen1Btn").classList.add("active"); $("gen2Btn").classList.remove("active"); runRaid(1); } },
+        { title: "Cycle 2 raid", text: "gen-001's gold seams hold while a second wave cracks new sites; one more patch sets gen-002, adds a second gold ring, and passes 9/9.", go: () => { $("gen2Btn").classList.add("active"); $("gen1Btn").classList.remove("active"); runRaid(2); } }
+      ]
+    });
+  }
 })();
 </script>
 </body>

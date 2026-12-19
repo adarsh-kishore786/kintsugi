@@ -41,7 +41,7 @@ if (!fs.existsSync(gsapVendor)) fail(`missing vendored GSAP ${rel(gsapVendor)}`)
 
 for (const page of pages) {
   const text = fs.readFileSync(page, "utf8");
-  const isViz = /\/(village|fortress|fortress|kintsugi|trace-replay|evolution-tree|war-room|network|forge)\/index\.html$/.test(page);
+  const isViz = /\/kintsugi\/index\.html$/.test(page);
   const isTestbed = page.includes(`${path.sep}testbed${path.sep}`);
 
   // Resolve local stylesheet/script links.
@@ -94,11 +94,11 @@ for (const page of pages) {
 const gallery = path.join(demoDir, "viz-index.html");
 if (fs.existsSync(gallery)) {
   const gtext = fs.readFileSync(gallery, "utf8");
-  const hrefs = [...gtext.matchAll(/\bhref:\s*"(\/[^"]*\/)"/g)].map(m => m[1]);
-  if (hrefs.length === 0) fail("viz-index.html: no gallery card links found");
+  const hrefs = [...gtext.matchAll(/\bhref="(\/[^"]*\/)"/g)].map(m => m[1]);
+  if (hrefs.length === 0) fail("viz-index.html: no splash link found");
   for (const href of hrefs) {
     const target = path.join(demoDir, href.slice(1), "index.html");
-    if (!fs.existsSync(target)) fail(`viz-index.html: card ${href} has no ${rel(target)}`);
+    if (!fs.existsSync(target)) fail(`viz-index.html: link ${href} has no ${rel(target)}`);
   }
 } else {
   fail("missing demo/viz-index.html");
