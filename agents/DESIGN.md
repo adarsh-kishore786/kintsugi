@@ -1,11 +1,14 @@
 # Agents — attack/heal harness design (v3, Google ADK Go v2)
 
-Status: v3 implemented Dec 17. The harness is built on **Google ADK Go
-v2** (`google.golang.org/adk/v2`): the heal and attack agents are ADK
-`LlmAgent`s with typed function tools, and one generation cycle is an ADK
-workflow graph. Model calls go through a custom ADK `model.LLM`
-(`nexusModel`) over Fireworks Nexus (`auto`), with a 10-minute timeout and
-retry with backoff on transient failures.
+Status: v3 implemented Dec 19. The root `main.go` is the agent-loop
+entry point (`go run . --agents N --loops M`); the agent-facing `kintsugi`
+tool binary lives in `cmd/kintsugi` and exposes only `verify` and
+`attack`. The harness is built on **Google ADK Go v2**
+(`google.golang.org/adk/v2`): heal and attack agents are ADK `LlmAgent`s
+with typed function tools, and one generation cycle is an ADK workflow
+graph. Model calls go through a custom ADK `model.LLM` (`nexusModel`)
+over Fireworks Nexus (`auto`), with a 10-minute timeout and retry with
+backoff on transient failures.
 
 ## 1. What this harness is
 
@@ -16,43 +19,43 @@ Two adversarial loops around the frozen testbed:
   suite -> attack fan-out -> ONE heal agent -> route -> commit | cleanup
 ```
 
-- **Heal agent** — one ADK `LlmAgent` with three read-only function
-  tools (`replay`, `list_verdicts`, `read_store_file`). ADK runs the
-  tool loop; an outer Go loop bounds patch proposals (default 8) and
-  sends each cascade result back as the next user message in the same
+- **Heal agent** — one ADK `LlmAgent` with read-only function tools
+  (`replay`, `list_verdicts`, `read_store_file`, `read_schedule`). ADK
+  runs the tool loop; an outer Go loop bounds patch proposals (default 8)
+  and sends each cascade result back as the next user message in the same
   session. Tool calls are capped (default 16) inside the handlers.
-- **Attack agents** — ADK `LlmAgent`s (no tools), three per cycle in
-  parallel, modes round-robin: M1 hypothesis-from-invariant, M2
-  near-miss mutation, M3 swarm-toggle. One self-repair round on
-  validator rejection.
+- **Attack agents** — ADK `LlmAgent`s with a read-only `read_store_file`
+  tool, three per cycle in parallel, modes round-robin: M1
+  hypothesis-from-invariant, M2 near-miss mutation, M3 swarm-toggle. One
+  self-repair round on validator rejection.
 - **Cycle graph** — ADK `workflow`: `suite` → `attack` → `heal` →
   emitting `route` node (conditional edges) → `commit` or `cleanup`,
   executed via `workflowagent` + `runner`.
-- **Model** — `agents/adkmodel.go`: `nexusModel` implements
+- **Model** — `agents/infra/adkmodel.go`: `nexusModel` implements
   `model.LLM`, converting genai requests/responses to OpenAI chat
   completions (system instruction, contents, function calls/responses,
   tool declarations). Exact telemetry (served model, tokens, cost,
   latency, retries) travels in `LLMResponse.CustomMetadata` and is logged
   by `AfterModelCallbacks`.
-- **Tools layer** — `agents/tools` seam (`InfraTools`): temp-copy
+- **Tools layer** — `agents/infra/tools` seam (`InfraTools`): temp-copy
   evaluation using the **real** verifier (`tools/verify`: `verify.Run`),
   the **real** validator (`tools/attack`: `attack.ValidateWithOptions`
-  with canonical `ContentHash` dedup + quota context), and the **real**
-  admission door (`tools/orchestrate.Admit`): attack proposals are
-  written as envelopes to `proposals/`, admitted schedules land in
-  `suites/train/<content-hash>.json` with a `suites/manifest.jsonl` line.
+  with canonical `ContentHash` dedup + quota context), and the infra
+  admission door (`Admit`): attack proposals are written as envelopes to
+  `proposals/`, admitted schedules land in `suites/train/<content-hash>.json`
+  with a `suites/manifest.jsonl` line.
 - **Signals** — heal failures carry the failing schedule JSON, full trace
   (capped) + `Truncated`, and a `read_schedule` tool. Attack context
   carries current suite verdicts, previous attack attempts, and
   fingerprint atoms + a novelty ledger (`agents/results/fingerprint.json`,
-  new atoms capped at 32) — harness-side R7 stand-in. Limits snapshot in
-  `agents/limits.go` mirrors `tools/attack/internal/bounds`.
-- **Scaling runner** — `agents scale -fanouts 1,5,25 -wall 10m` runs
+  new atoms capped at 32). Limits snapshot in `agents/infra/limits.go`
+  mirrors `tools/attack/internal/bounds`.
+- **Scaling runner** — `go run . scale -fanouts 1,5,25 -wall 10m` runs
   isolated `scale-c<N>` arms and writes `agents/results/scale/summary.jsonl`.
 - **Telemetry** — one row per model call or tool call in
   `agents/results/attempts.jsonl`; one row per cycle in
-  `agents/results/cycles.jsonl`; `agents report` / `agents serve` derive
-  the routing table, growth curve, HTML report and live dashboard.
+  `agents/results/cycles.jsonl`; `go run . report` / `go run . serve`
+  derive the routing table, growth curve, HTML report and live dashboard.
 
 ## 2. Locked decisions (Dec 16–17)
 
@@ -85,40 +88,48 @@ Two adversarial loops around the frozen testbed:
 ## 3. Layout
 
 ```
+main.go            agent-loop entry point (--agents, --loops, subcommands)
+cmd/kintsugi/      agent-facing kintsugi tool binary (verify, attack)
 agents/
-  DESIGN.md          this file
-  main.go            CLI + cycle loop + subcommands (report, reset, serve)
-  cycle.go           ADK workflow graph for one cycle (suite/attack/heal/route/commit/cleanup)
-  heal.go            ADK LlmAgent heal loop + function tools + telemetry callbacks
-  attack.go          ADK LlmAgent attack attempts + parallel fan-out
-  adkmodel.go        nexusModel: model.LLM over our OpenAI-compatible client
-  nexus.go           Fireworks Nexus HTTP client (timeout, retries, length retry, cost)
-  prompt.go          system/user prompt builders (heal + attack modes)
-  codemap.go         go/ast -> YAML structure map for agent prompts
-  generator.go       seeded deterministic schedule generator (train/held-out)
-  archive.go         generation archive (archive.json, snapshots, best ancestor)
-  branch.go          branch chain kintsugi/gen-NNN + per-cycle worktrees
-  tools/             Tools seam (RunSuite, Cascade, Validate, Admit, Patch)
-  eval/              evaluator program run inside temp copies (uses tools/verify)
-  log.go             attempts.jsonl + cycles.jsonl records
-  report.go          report.json + report.html (routing table, growth curve)
-  serve.go           live dashboard server (/ and /api/state)
-  dashboard.html     embedded live dashboard UI
-  reset.go           clean demo state (worktrees, branches, admitted attacks, results)
-  scaling.go         scaling experiment runner (attack fan-out arms, fixed wall clock)
-  novelty.go         atom ledger (novelty signal, persisted fingerprint.json)
-  limits.go          snapshot of tools/attack/internal/bounds limits
-  fingerprint/       deterministic protocol-state atom set from schedule+trace
-  quality/           static quality gates + quality score for store/
-  results/           runtime only, gitignored
-  workspaces/        runtime only, gitignored
+  DESIGN.md        this file
+  infra/
+    main.go        CLI + cycle loop + subcommands (report, reset, serve, scale, suite)
+    cycle.go       ADK workflow graph for one cycle (suite/attack/heal/route/commit/cleanup)
+    heal.go        ADK LlmAgent heal loop + function tools + telemetry callbacks
+    attack.go      ADK LlmAgent attack attempts + parallel fan-out
+    adkmodel.go    nexusModel: model.LLM over our OpenAI-compatible client
+    nexus.go       Fireworks Nexus HTTP client (timeout, retries, length retry, cost)
+    prompt.go      system/user prompt builders (heal + attack modes)
+    codemap.go     go/ast -> YAML structure map for agent prompts
+    generator.go   seeded deterministic schedule generator (train/held-out)
+    archive.go     generation archive (archive.json, snapshots, best ancestor)
+    branch.go      branch chain kintsugi/gen-NNN + per-cycle worktrees
+    tools/         Tools seam (RunSuite, Cascade, CascadeRefactor, Validate, Admit, Patch)
+    eval/          evaluator program run inside temp copies (uses tools/verify)
+    log.go         attempts.jsonl + cycles.jsonl records
+    report.go      report.json + report.html (routing table, growth curve)
+    serve.go       live dashboard server (/ and /api/state)
+    dashboard.html embedded live dashboard UI
+    reset.go       clean demo state (worktrees, branches, admitted attacks, results)
+    scaling.go     scaling experiment runner (attack fan-out arms, fixed wall clock)
+    novelty.go     atom ledger (novelty signal, persisted fingerprint.json)
+    limits.go      snapshot of tools/attack/internal/bounds limits
+    fingerprint/   deterministic protocol-state atom set from schedule+trace
+    quality/       static quality gates + quality score for store/
+  results/         runtime only, gitignored
+  workspaces/      runtime only, gitignored
 suites/
-  train/             train suite schedules (3 anchors + generated seeds + admitted attacks)
-  heldout/           sealed held-out schedules (never enter prompts)
-proposals/           runtime attack proposal envelopes, gitignored
+  train/           train suite schedules (3 anchors + generated seeds + admitted attacks)
+  heldout/         sealed held-out schedules (never enter prompts)
+  nearmiss/        runtime near-miss pool, gitignored
+  manifest.jsonl   admission ledger, gitignored
+proposals/         runtime attack proposal envelopes, gitignored
+tools/verify/      deterministic checker/runner/replay
+tools/attack/      schedule generator + validator + bounds
+tools/cli/         kintsugi tool command tree + adapters
 ```
 
-## 4. Evaluation cascade (agents/tools)
+## 4. Evaluation cascade (agents/infra/tools)
 
 For each proposed patch:
 1. apply patch in temp copy (fails → `patch_apply`)
@@ -146,11 +157,11 @@ quality gates → build → byte-identical full traces on the whole suite
 - `agents/results/cycles.jsonl`: cycle, branch, base, passedBefore,
   total, failures, attackAdmitted, healAccepted, passedAfter,
   patchAttempts, toolCalls, diffHash, commit, detail.
-- `go run ./agents report` → routing table + growth curve in
+- `go run . report` → routing table + growth curve in
   `report.json` / `report.html`.
-- `go run ./agents serve` → live dashboard on :8787 (polls /api/state).
-- `go run ./agents reset` → clean demo state (never touches `main`/`store/`).
-- `go run ./agents metrics` → agent evaluation snapshot (`results/metrics.json` + table):
+- `go run . serve` → live dashboard on :8787 (polls /api/state).
+- `go run . reset` → clean demo state (never touches `main`/`store/`).
+- `go run . metrics` → agent evaluation snapshot (`results/metrics.json` + table):
   - **Attack**: model calls, valid proposals, admitted, ASR (per proposal and
     per call), outcome breakdown (admitted/near-miss/undiscriminating/
     duplicate/admit-rejected/invalid), duplicate & near-miss rates, unique
@@ -172,5 +183,10 @@ quality gates → build → byte-identical full traces on the whole suite
 
 ## 6. Next steps
 
-- Feedback atoms (`orchestrate feedback`) for attack steering.
-- Wire the live demo flow (see `demo/`, human-facing).
+- **Deferred sandbox:** evaluation currently isolates candidates with a
+  git worktree + temp-copy (`agents/infra/tools`). That is VCS/build
+  isolation, not a security boundary; containerizing evaluation is
+  deferred for the hackathon demo. See `tools/spec.md` for the tool/infra
+  split.
+- **Live demo flow:** `make demo` wires reset, two live cycles, report
+  and the dashboard; see `demo/` (human-facing).

@@ -9,16 +9,18 @@ ARGS ?=
 all: build run
 
 build:
-	$(GO) build -o kintsugi .
+	mkdir -p bin
+	$(GO) build -o kintsugi ./cmd/kintsugi
+	$(GO) build -o bin/kintsugi-agents .
 
 test:
 	$(GO) test ./...
 
 run: build
-	./kintsugi $(ARGS)
+	$(GO) run . $(ARGS)
 
 clean:
-	rm -f kintsugi
+	rm -f kintsugi bin/kintsugi-agents
 
 demo-reset:
 	$(GO) run ./agents reset
@@ -26,7 +28,7 @@ demo-reset:
 demo:
 	@set -e; \
 	mkdir -p bin; \
-	$(GO) build -o bin/kintsugi-agents ./agents; \
+	$(GO) build -o bin/kintsugi-agents .; \
 	$(GO) build -o bin/kintsugi-testbed ./demo/testbed; \
 	./bin/kintsugi-agents serve >bin/serve.log 2>&1 & serve_pid=$$!; \
 	./bin/kintsugi-testbed >bin/testbed.log 2>&1 & testbed_pid=$$!; \
@@ -57,7 +59,7 @@ demo:
 	wait || true
 
 serve:
-	$(GO) run ./agents serve
+	$(GO) run . serve
 
 serve-testbed:
 	$(GO) run ./demo/testbed

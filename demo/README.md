@@ -114,18 +114,18 @@ links.
   `git show kintsugi/gen-001` (the accepted store patch).
 - **Evidence** — `agents/results/attempts.jsonl` (one row per model/tool
   call) and `agents/results/cycles.jsonl` (growth data).
-- **Visual report** — the live dashboard (`go run ./agents serve` →
+- **Visual report** — the live dashboard (`go run . serve` →
   `http://127.0.0.1:8787/`), or the static `agents/results/report.html`.
 
 ## Reset only
 
 ```sh
-go run ./agents reset      # or: make demo-reset
+go run . reset      # or: make demo-reset
 ```
 
 ## Useful flags
 
-- `go run ./agents -cycles 2 -attack-fanout 3` — cycles and attack fan-out
+- `go run . --agents 3 --loops 2` — cycles and attack fan-out
 - `-heal-patches 8 -heal-tools 16` — heal agent budgets
 - `-max-tokens 32768` — completion budget per call (a call that burns the whole budget on reasoning is retried once, doubled)
-- `go run ./agents report` — rebuild report from the logs
+- `go run . report` — rebuild report from the logs

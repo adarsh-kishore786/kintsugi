@@ -4,10 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"time"
 
 	"github.com/adarsh-kishore786/kintsugi/tools/cli"
-	"github.com/adarsh-kishore786/kintsugi/tools/orchestrate"
 	"github.com/adarsh-kishore786/kintsugi/tools/verify"
 )
 
@@ -42,12 +40,8 @@ func Run(ctx *cli.Context, args []string) int {
 			return cli.WriteError(ctx, statErr)
 		}
 	}
-	start := time.Now()
 	res, err := verify.Run(schedule)
 	if err != nil {
-		return cli.WriteError(ctx, err)
-	}
-	if _, err := orchestrate.RecordRun(".", schedule, res, start, time.Since(start).Milliseconds()); err != nil {
 		return cli.WriteError(ctx, err)
 	}
 	if outPath != "" {

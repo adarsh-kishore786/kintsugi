@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -13,7 +14,6 @@ import (
 	"github.com/adarsh-kishore786/kintsugi/sim"
 	"github.com/adarsh-kishore786/kintsugi/tools/attack"
 	"github.com/adarsh-kishore786/kintsugi/tools/cli"
-	"github.com/adarsh-kishore786/kintsugi/tools/orchestrate"
 )
 
 type validateEntry struct {
@@ -43,12 +43,8 @@ func Validate(ctx *cli.Context, args []string) int {
 		ExistingHashes: existingScheduleHashes(),
 	}
 	if generation > 0 {
-		manifest, err := orchestrate.LoadManifest(orchestrate.ManifestPath("."))
-		if err != nil {
-			return cli.WriteError(ctx, err)
-		}
 		priorAdmitted := 0
-		for _, entry := range manifest {
+		for _, entry := range loadManifestEntries() {
 			if entry.Generation == generation {
 				priorAdmitted++
 			}
@@ -170,7 +166,7 @@ func parseProposal(data []byte) (sim.Schedule, error) {
 
 func existingScheduleHashes() map[string]bool {
 	out := make(map[string]bool)
-	for _, dir := range []string{"suites/train", "suites/heldout"} {
+	for _, dir := range []string{"suites/train", "suites/heldout", filepath.Join("agents", "suite", "train")} {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -190,12 +186,41 @@ func existingScheduleHashes() map[string]bool {
 			out[h] = true
 		}
 	}
-	if manifest, err := orchestrate.LoadManifest(orchestrate.ManifestPath(".")); err == nil {
-		for _, entry := range manifest {
-			if entry.Hash != "" {
-				out[entry.Hash] = true
+	for _, entry := range loadManifestEntries() {
+		if entry.Hash != "" {
+			out[entry.Hash] = true
+		}
+	}
+	return out
+}
+
+type manifestEntry struct {
+	Hash       string `json:"hash"`
+	Generation int    `json:"generation"`
+}
+
+// loadManifestEntries reads the suite manifests if present. The tool
+// works blindly over explicit suite state; missing manifests are fine.
+func loadManifestEntries() []manifestEntry {
+	var out []manifestEntry
+	for _, path := range []string{filepath.Join("suites", "manifest.jsonl"), filepath.Join("agents", "suite", "manifest.jsonl")} {
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" {
+				continue
+			}
+			var e manifestEntry
+			if json.Unmarshal([]byte(line), &e) == nil {
+				out = append(out, e)
 			}
 		}
+		_ = f.Close()
 	}
 	return out
 }
