@@ -1,0 +1,149 @@
+{
+  "seed": 2052,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 1,
+      "op": {
+        "id": 3,
+        "client": 77,
+        "kind": "put",
+        "key": "k3",
+        "value": "v72",
+        "to": 0
+      }
+    },
+    {
+      "at": 2,
+      "op": {
+        "id": 4,
+        "client": 66,
+        "kind": "put",
+        "key": "k4",
+        "value": "v46",
+        "to": 1
+      }
+    },
+    {
+      "at": 5,
+      "op": {
+        "id": 5,
+        "client": 6,
+        "kind": "delete",
+        "key": "k3",
+        "value": "v85",
+        "to": 1
+      }
+    },
+    {
+      "at": 8,
+      "op": {
+        "id": 1,
+        "client": 24,
+        "kind": "put",
+        "key": "k2",
+        "value": "v96",
+        "to": 0
+      }
+    },
+    {
+      "at": 28,
+      "op": {
+        "id": 2,
+        "client": 24,
+        "kind": "get",
+        "key": "k2",
+        "to": 2
+      }
+    },
+    {
+      "at": 31,
+      "op": {
+        "id": 6,
+        "client": 95,
+        "kind": "put",
+        "key": "k3",
+        "value": "v50",
+        "to": 2
+      }
+    },
+    {
+      "at": 34,
+      "op": {
+        "id": 7,
+        "client": 33,
+        "kind": "put",
+        "key": "k2",
+        "value": "v28",
+        "to": 0
+      }
+    },
+    {
+      "at": 40,
+      "fault": {
+        "kind": "crash"
+      }
+    },
+    {
+      "at": 41,
+      "op": {
+        "id": 8,
+        "client": 61,
+        "kind": "delete",
+        "key": "k2",
+        "value": "v30",
+        "to": 2
+      }
+    },
+    {
+      "at": 45,
+      "op": {
+        "id": 9,
+        "client": 1,
+        "kind": "put",
+        "key": "k1",
+        "value": "v39",
+        "to": 2
+      }
+    },
+    {
+      "at": 49,
+      "op": {
+        "id": 10,
+        "client": 73,
+        "kind": "delete",
+        "key": "k2",
+        "value": "v78",
+        "to": 0
+      }
+    },
+    {
+      "at": 50,
+      "op": {
+        "id": 11,
+        "client": 69,
+        "kind": "put",
+        "key": "k4",
+        "value": "v10",
+        "to": 1
+      }
+    },
+    {
+      "at": 53,
+      "fault": {
+        "kind": "restart"
+      }
+    },
+    {
+      "at": 56,
+      "op": {
+        "id": 12,
+        "client": 1,
+        "kind": "put",
+        "key": "k3",
+        "value": "v95",
+        "to": 2
+      }
+    }
+  ]
+}

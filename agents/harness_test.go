@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
@@ -73,14 +75,18 @@ func setupTempRepo(t *testing.T) string {
 	root := t.TempDir()
 	for _, rel := range []string{
 		"go.mod", "sim", "store", "tools/verify", "tools/attack",
-		"agents/eval", "agents/suite/train",
+		"agents/fingerprint", "agents/quality", "agents/eval", "agents/suite/train",
 	} {
 		copyRec(t, filepath.Join(srcRoot, filepath.FromSlash(rel)), filepath.Join(root, filepath.FromSlash(rel)))
 	}
-	// Temp repos always start with the seed suite only.
-	if matches, _ := filepath.Glob(filepath.Join(root, "agents", "suite", "train", "attack-*.json")); len(matches) > 0 {
-		for _, m := range matches {
-			_ = os.Remove(m)
+	// Temp repos start with the 3 anchor seed schedules only.
+	if entries, _ := os.ReadDir(filepath.Join(root, "agents", "suite", "train")); len(entries) > 0 {
+		for _, e := range entries {
+			n := e.Name()
+			if n == "seed-001.json" || n == "seed-002.json" || n == "seed-003.json" {
+				continue
+			}
+			_ = os.Remove(filepath.Join(root, "agents", "suite", "train", n))
 		}
 	}
 	runGitT(t, root, "init", "-b", "main")
@@ -141,6 +147,19 @@ func fakeContentResponse(model, content string) map[string]any {
 	}
 }
 
+func isHealRequest(req map[string]any) bool {
+	msgs, _ := req["messages"].([]any)
+	if len(msgs) == 0 {
+		return false
+	}
+	m0, ok := msgs[0].(map[string]any)
+	if !ok || m0["role"] != "system" {
+		return false
+	}
+	sys, _ := m0["content"].(string)
+	return strings.Contains(sys, "heal agent")
+}
+
 func sawToolMessage(req map[string]any) bool {
 	msgs, _ := req["messages"].([]any)
 	for _, m := range msgs {
@@ -156,18 +175,15 @@ const testSharedMapPatch = `FILE: store/store.go
 <<<<<<< FULL
 package store
 
-// Node is one replica.
 type Node struct {
 	ID int
 }
 
-// Cluster is the replicated store.
 type Cluster struct {
 	Nodes []*Node
 	data  map[string]string
 }
 
-// New creates an n-node cluster.
 func New(n int) *Cluster {
 	if n < 1 {
 		n = 1
@@ -183,7 +199,6 @@ FILE: store/api.go
 <<<<<<< FULL
 package store
 
-// Put stores key=value and reports whether the write was acknowledged.
 func (c *Cluster) Put(key, value string) bool {
 	if c.data == nil {
 		c.data = make(map[string]string)
@@ -192,13 +207,11 @@ func (c *Cluster) Put(key, value string) bool {
 	return true
 }
 
-// Get returns the value for key and whether it was found.
 func (c *Cluster) Get(key string) (string, bool) {
 	v, ok := c.data[key]
 	return v, ok
 }
 
-// Delete removes the key and reports whether the delete was acknowledged.
 func (c *Cluster) Delete(key string) bool {
 	delete(c.data, key)
 	return true
@@ -208,7 +221,6 @@ FILE: store/step.go
 <<<<<<< FULL
 package store
 
-// Step advances the store by one event and returns the effects it emitted.
 func (c *Cluster) Step(event Event) []Effect {
 	switch event := event.(type) {
 	case PutEvent:
@@ -242,10 +254,14 @@ func TestBranchWorktreeFlow(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "f.txt"), []byte("main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Temp repos always start with the seed suite only.
-	if matches, _ := filepath.Glob(filepath.Join(root, "agents", "suite", "train", "attack-*.json")); len(matches) > 0 {
-		for _, m := range matches {
-			_ = os.Remove(m)
+	// Temp repos start with the 3 anchor seed schedules only.
+	if entries, _ := os.ReadDir(filepath.Join(root, "agents", "suite", "train")); len(entries) > 0 {
+		for _, e := range entries {
+			n := e.Name()
+			if n == "seed-001.json" || n == "seed-002.json" || n == "seed-003.json" {
+				continue
+			}
+			_ = os.Remove(filepath.Join(root, "agents", "suite", "train", n))
 		}
 	}
 	runGitT(t, root, "init", "-b", "main")
@@ -338,7 +354,7 @@ func TestRunCycleWithFakeNexus(t *testing.T) {
 	if b, g, _ := latestGenBranch(root, "kintsugi/gen"); b != "kintsugi/gen-001" || g != 1 {
 		t.Fatalf("latest branch = (%q,%d), want kintsugi/gen-001", b, g)
 	}
-	wtStore := filepath.Join(root, "agents", "workspaces", "gen-001", "store", "api.go")
+	wtStore := filepath.Join(root, "agents", "workspaces", "kintsugi-gen-001", "store", "api.go")
 	raw, err := os.ReadFile(wtStore)
 	if err != nil {
 		t.Fatalf("worktree store: %v", err)
@@ -375,9 +391,17 @@ func TestRunCycleWithFakeNexus(t *testing.T) {
 
 func TestAttackFanoutWithFakeNexus(t *testing.T) {
 	root := setupTempRepo(t)
-	proposal := `{"hypothesis":"stub rejects every write","targeted_invariant":"liveness-floor","schedule":{"seed":7,"nodes":3,"events":[{"at":0,"op":{"id":1,"client":1,"kind":"put","key":"k1","value":"v1","to":0}},{"at":20,"op":{"id":2,"client":1,"kind":"get","key":"k1","to":0}}]}}`
+	proposalFor := func(i int) string {
+		return fmt.Sprintf(`{"hypothesis":"stub rejects every write","targeted_invariant":"liveness-floor","schedule":{"seed":%d,"nodes":3,"events":[{"at":0,"op":{"id":1,"client":1,"kind":"put","key":"k%d","value":"v1","to":0}},{"at":20,"op":{"id":2,"client":1,"kind":"get","key":"k%d","to":0}}]}}`, 7+i, i+1, i+1)
+	}
+	var mu sync.Mutex
+	next := 0
 	srv := fakeNexus(t, func(req map[string]any) map[string]any {
-		return fakeContentResponse("fake-model-attack", proposal)
+		mu.Lock()
+		i := next
+		next++
+		mu.Unlock()
+		return fakeContentResponse("fake-model-attack", proposalFor(i))
 	})
 	t.Setenv("NEXUS_BASE_URL", srv.URL)
 	t.Setenv("FIREWORKS_API_KEY", "test-key")
@@ -410,11 +434,13 @@ func TestAttackFanoutWithFakeNexus(t *testing.T) {
 	if len(out.Admitted) != 2 {
 		t.Fatalf("admitted = %d, want 2; records=%+v", len(out.Admitted), out.Records)
 	}
-	if _, err := os.Stat(filepath.Join(suiteDir, "attack-001.json")); err != nil {
-		t.Fatalf("attack-001.json not admitted: %v", err)
+	if len(out.AdmittedFiles) != 2 {
+		t.Fatalf("admitted files = %v", out.AdmittedFiles)
 	}
-	if _, err := os.Stat(filepath.Join(suiteDir, "attack-002.json")); err != nil {
-		t.Fatalf("attack-002.json not admitted: %v", err)
+	for _, p := range out.AdmittedFiles {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("%s not admitted: %v", p, err)
+		}
 	}
 	for _, rec := range out.Records {
 		if rec.Kind != "attack" || !rec.Violation || !rec.Accepted {
@@ -469,5 +495,140 @@ func TestResetDemoState(t *testing.T) {
 	}
 	if _, err := os.Stat(nearDir); !os.IsNotExist(err) {
 		t.Fatalf("nearmiss dir survived reset")
+	}
+}
+
+func TestScaleArmWithFakeNexus(t *testing.T) {
+	root := setupTempRepo(t)
+	proposal := `{"hypothesis":"stub rejects every write","targeted_invariant":"liveness-floor","schedule":{"seed":7,"nodes":3,"events":[{"at":0,"op":{"id":1,"client":1,"kind":"put","key":"k1","value":"v1","to":0}},{"at":20,"op":{"id":2,"client":1,"kind":"get","key":"k1","to":0}}]}}`
+	srv := fakeNexus(t, func(req map[string]any) map[string]any {
+		if isHealRequest(req) {
+			if !sawToolMessage(req) {
+				return fakeToolCallResponse("replay", `{"schedule":"seed-001.json"}`)
+			}
+			return fakeContentResponse("fake-model-heal", testSharedMapPatch)
+		}
+		return fakeContentResponse("fake-model-attack", proposal)
+	})
+	t.Setenv("NEXUS_BASE_URL", srv.URL)
+	t.Setenv("FIREWORKS_API_KEY", "test-key")
+
+	args := []string{
+		"-root", root,
+		"-suite", filepath.Join(root, "agents", "suite", "train"),
+		"-results", filepath.Join(root, "agents", "results"),
+		"-fanouts", "1",
+		"-wall", "1ms",
+		"-max-tokens", "1000",
+		"-heal-patches", "4",
+		"-heal-tools", "4",
+		"-max-cycles", "2",
+	}
+	if err := runScale(args); err != nil {
+		t.Fatalf("runScale: %v", err)
+	}
+	summary, err := os.ReadFile(filepath.Join(root, "agents", "results", "scale", "summary.jsonl"))
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+	var row scaleArmResult
+	if err := json.Unmarshal([]byte(strings.TrimSpace(string(summary))), &row); err != nil {
+		t.Fatalf("summary row: %v", err)
+	}
+	if row.Fanout != 1 || row.Cycles != 1 || row.AcceptedFixes != 1 || row.FinalPassed != 4 || row.FinalTotal != 4 {
+		t.Fatalf("unexpected scale row: %+v", row)
+	}
+	if b, g, _ := latestGenBranch(root, "scale-c1"); b != "scale-c1-001" || g != 1 {
+		t.Fatalf("arm branch = (%q,%d)", b, g)
+	}
+	if _, err := os.Stat(filepath.Join(root, "agents", "workspaces", "scale-c1-001", "store", "api.go")); err != nil {
+		t.Fatalf("arm worktree missing: %v", err)
+	}
+}
+
+const testRefactorPatch = `FILE: store/step.go
+<<<<<<< FULL
+package store
+
+func (c *Cluster) Step(event Event) []Effect {
+	switch event := event.(type) {
+	case PutEvent:
+		return mutation(event.Node, event.Op, c.Put(event.Key, event.Value))
+	case GetEvent:
+		value, found := c.Get(event.Key)
+		return []Effect{Read{Node: event.Node, Op: event.Op, Value: value, Found: found}}
+	case DeleteEvent:
+		return mutation(event.Node, event.Op, c.Delete(event.Key))
+	default:
+		return nil
+	}
+}
+
+func mutation(node, op int, ok bool) []Effect {
+	if ok {
+		return []Effect{Accept{Node: node, Op: op}, Ack{Node: node, Op: op}}
+	}
+	return []Effect{Reject{Node: node, Op: op, Reason: "refused"}}
+}
+>>>>>>> END
+`
+
+func TestRefactorGenerationWithFakeNexus(t *testing.T) {
+	root := setupTempRepo(t)
+	srv := fakeNexus(t, func(req map[string]any) map[string]any {
+		raw, _ := json.Marshal(req)
+		if strings.Contains(string(raw), "REFACTOR GENERATION") {
+			return fakeContentResponse("fake-model-heal", testRefactorPatch)
+		}
+		if !sawToolMessage(req) {
+			return fakeToolCallResponse("replay", `{"schedule":"seed-001.json"}`)
+		}
+		return fakeContentResponse("fake-model-heal", testSharedMapPatch)
+	})
+	t.Setenv("NEXUS_BASE_URL", srv.URL)
+	t.Setenv("FIREWORKS_API_KEY", "test-key")
+
+	cfg := runConfig{
+		root:          root,
+		suiteDir:      filepath.Join(root, "agents", "suite", "train"),
+		resultsDir:    filepath.Join(root, "agents", "results"),
+		cycles:        2,
+		attack:        false,
+		attackFanout:  0,
+		maxPatches:    4,
+		maxToolCalls:  4,
+		maxTokens:     1000,
+		temperature:   -1,
+		branchPrefix:  "kintsugi/gen",
+		baseBranch:    "main",
+		refactorEvery: 2,
+	}
+	if err := runCycles(cfg); err != nil {
+		t.Fatalf("runCycles: %v", err)
+	}
+	if b, g, _ := latestGenBranch(root, "kintsugi/gen"); b != "kintsugi/gen-002" || g != 2 {
+		t.Fatalf("latest branch = (%q,%d), want kintsugi/gen-002", b, g)
+	}
+	stepRaw, err := os.ReadFile(filepath.Join(root, "agents", "workspaces", "kintsugi-gen-002", "store", "step.go"))
+	if err != nil {
+		t.Fatalf("worktree step.go: %v", err)
+	}
+	if !strings.Contains(string(stepRaw), "func mutation(") {
+		t.Fatalf("refactor patch not committed:\n%s", stepRaw)
+	}
+	raw, err := os.ReadFile(filepath.Join(cfg.resultsDir, "cycles.jsonl"))
+	if err != nil {
+		t.Fatalf("cycles.jsonl: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("want 2 cycle records, got %d:\n%s", len(lines), raw)
+	}
+	var c cycleRecord
+	if err := json.Unmarshal([]byte(lines[1]), &c); err != nil {
+		t.Fatalf("cycle record: %v", err)
+	}
+	if !c.Refactor || !c.HealAccepted || c.PassedAfter != 3 {
+		t.Fatalf("unexpected refactor cycle record: %+v", c)
 	}
 }

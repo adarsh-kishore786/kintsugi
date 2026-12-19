@@ -1,0 +1,134 @@
+{
+  "seed": 2046,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 1,
+      "op": {
+        "id": 3,
+        "client": 3,
+        "kind": "delete",
+        "key": "k4",
+        "value": "v18",
+        "to": 0
+      }
+    },
+    {
+      "at": 2,
+      "op": {
+        "id": 4,
+        "client": 71,
+        "kind": "get",
+        "key": "k4",
+        "to": 2
+      }
+    },
+    {
+      "at": 6,
+      "op": {
+        "id": 1,
+        "client": 47,
+        "kind": "put",
+        "key": "k2",
+        "value": "v19",
+        "to": 1
+      }
+    },
+    {
+      "at": 19,
+      "op": {
+        "id": 2,
+        "client": 47,
+        "kind": "get",
+        "key": "k2",
+        "to": 0
+      }
+    },
+    {
+      "at": 22,
+      "op": {
+        "id": 5,
+        "client": 86,
+        "kind": "get",
+        "key": "k3",
+        "to": 1
+      }
+    },
+    {
+      "at": 23,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "ticks": 4
+      }
+    },
+    {
+      "at": 24,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 27,
+      "fault": {
+        "kind": "delay",
+        "b": 2,
+        "ticks": 11
+      }
+    },
+    {
+      "at": 31,
+      "fault": {
+        "kind": "duplicate",
+        "b": 2
+      }
+    },
+    {
+      "at": 35,
+      "op": {
+        "id": 6,
+        "client": 12,
+        "kind": "delete",
+        "key": "k2",
+        "value": "v69",
+        "to": 1
+      }
+    },
+    {
+      "at": 39,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 41,
+      "op": {
+        "id": 7,
+        "client": 55,
+        "kind": "delete",
+        "key": "k3",
+        "value": "v80",
+        "to": 2
+      }
+    },
+    {
+      "at": 45,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "b": 2,
+        "ticks": 9
+      }
+    },
+    {
+      "at": 49,
+      "fault": {
+        "kind": "delay",
+        "b": 2,
+        "ticks": 1
+      }
+    }
+  ]
+}

@@ -1,10 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
@@ -53,17 +53,17 @@ func storeFiles(storeDir string) (map[string]string, error) {
 	return files, nil
 }
 
-func renderStoreFiles(files map[string]string) string {
-	names := make([]string, 0, len(files))
-	for name := range files {
-		names = append(names, name)
+// compactJSON removes insignificant whitespace from a JSON document.
+func compactJSON(raw []byte) string {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return strings.TrimSpace(string(raw))
 	}
-	sort.Strings(names)
-	var b strings.Builder
-	for _, name := range names {
-		fmt.Fprintf(&b, "### %s\n```\n%s\n```\n\n", name, strings.TrimRight(files[name], "\n"))
+	out, err := json.Marshal(v)
+	if err != nil {
+		return strings.TrimSpace(string(raw))
 	}
-	return b.String()
+	return string(out)
 }
 
 func isStubStore(files map[string]string) bool {
@@ -91,14 +91,18 @@ type failedNote struct {
 }
 
 type healInput struct {
-	StoreDir   string
-	Branch     string
-	Cycle      int
-	Failures   []tools.ScheduleResult
-	Accepted   []acceptedNote
-	Failed     []failedNote
-	PrevPassed int
-	Total      int
+	StoreDir      string
+	SuiteDir      string
+	Branch        string
+	Cycle         int
+	Failures      []tools.ScheduleResult
+	Accepted      []acceptedNote
+	Failed        []failedNote
+	PrevPassed    int
+	Total         int
+	ForceRewrite  bool
+	Refactor      bool
+	QualityBefore int
 }
 
 func healSystemPrompt() string {
@@ -106,9 +110,11 @@ func healSystemPrompt() string {
 
 Rules:
 - You may ONLY edit files under store/.
+- Quality gates reject patches that violate them: NO comments in store/ files you touch (names carry meaning); banned imports in store/: time, math/rand, os, net, fmt, sync; cyclomatic complexity <= 7 per function; function length <= 50 statements; no duplicate function bodies; go vet clean.
 - The client API signatures (Put/Get/Delete) and existing store.Event / store.Effect field names are frozen contracts. You may add fields, methods and files under store/, but do not rename or remove existing ones.
 - The simulator owns physical facts (message delivery, faults, timing); the store owns every decision. Emit effects through Cluster.Step (see store/contract.md).
-- You have read-only tools (replay, list_verdicts, read_store_file) to inspect the current store and test schedules. Use them when you need evidence; they cost no extra tokens.
+- You have read-only tools (replay, list_verdicts, read_store_file, read_schedule) to inspect the current store and test schedules. Use them when you need evidence; they cost no extra tokens.
+- If a failure says the trace was truncated, the simulator hit its event cap. Look for unbounded message generation or retry loops in the store (for example missing term/fencing checks or endless retries). The trace is partial; do not trust it as complete evidence.
 - When you propose a patch, reply with edit blocks ONLY (no prose):
 
 FILE: store/<name>.go
@@ -125,10 +131,11 @@ FILE: store/<name>.go
 <complete new file content>
 >>>>>>> END
 
+Each patch is applied to a temporary copy and evaluated in isolation. A rejected patch is discarded; the store stays at its last accepted state. Every patch must be self-contained against the current store (do not assume a rejected patch was applied).
 After each patch the deterministic cascade evaluates it and you receive the result; you may revise and propose again.`
 }
 
-func formatFailure(f tools.ScheduleResult, maxPrefix int) string {
+func formatFailure(f tools.ScheduleResult, scheduleJSON string, maxPrefix int) string {
 	var b strings.Builder
 	inv := f.Invariant
 	if inv == "" {
@@ -138,6 +145,12 @@ func formatFailure(f tools.ScheduleResult, maxPrefix int) string {
 	fmt.Fprintf(&b, "definition: %s\n", invariantDefs[inv])
 	if f.Detail != "" {
 		fmt.Fprintf(&b, "verdict detail: %s\n", f.Detail)
+	}
+	if f.Truncated {
+		b.WriteString("warning: trace hit the simulator event cap and was truncated\n")
+	}
+	if scheduleJSON != "" {
+		fmt.Fprintf(&b, "schedule JSON: %s\n", scheduleJSON)
 	}
 	if len(f.Prefix) > 0 {
 		b.WriteString("failing trace prefix:\n")
@@ -162,16 +175,50 @@ func healUserPrompt(in healInput) (string, error) {
 		return "", err
 	}
 	stub := isStubStore(files)
+	_ = files
 
 	var user strings.Builder
-	user.WriteString("# FAILURES TO FIX\n\n")
-	for _, f := range in.Failures {
-		user.WriteString(formatFailure(f, 60))
-		user.WriteString("\n")
+	if in.Refactor {
+		user.WriteString("# REFACTOR GENERATION\n\n")
+		fmt.Fprintf(&user, "The suite is green (%d/%d). This generation improves code quality only: lower the store quality score (current: %d; sum of per-function cyclomatic complexity and statement counts) with NO behavior change. Simplify, merge duplicated logic, split oversized functions, remove dead code.\n\n", in.PrevPassed, in.Total, in.QualityBefore)
+		user.WriteString("Acceptance rule: the patch is accepted iff every schedule produces a byte-identical trace before and after (zero behavior change) AND the quality score strictly drops. Any trace difference rejects the patch.\n\n")
+	} else {
+		user.WriteString("# FAILURES TO FIX\n\n")
+		perInv := map[string]int{}
+		shown := 0
+		omitted := 0
+		for _, f := range in.Failures {
+			inv := f.Invariant
+			if inv == "" {
+				inv = "unknown"
+			}
+			if perInv[inv] >= 3 || shown >= 12 {
+				omitted++
+				continue
+			}
+			perInv[inv]++
+			shown++
+			scheduleJSON := f.MinimizedJSON
+			if scheduleJSON == "" {
+				if raw, err := os.ReadFile(filepath.Join(in.SuiteDir, f.Schedule)); err == nil {
+					scheduleJSON = compactJSON(raw)
+				}
+			}
+			user.WriteString(formatFailure(f, scheduleJSON, 60))
+			user.WriteString("\n")
+		}
+		if omitted > 0 {
+			fmt.Fprintf(&user, "(%d more failing schedules not shown; call list_verdicts to see all, replay to inspect one)\n\n", omitted)
+		}
 	}
 
-	user.WriteString("# CURRENT STORE CODE (from branch " + in.Branch + ")\n\n")
-	user.WriteString(renderStoreFiles(files))
+	user.WriteString("# STORE CODE MAP (branch " + in.Branch + ")\n\n")
+	codemap, err := codeMapYAML(in.StoreDir)
+	if err != nil {
+		return "", err
+	}
+	user.WriteString("```yaml\n" + codemap + "\n```\n\n")
+	user.WriteString("The map lists every symbol and its line range. Explore the code with the read_store_file tool (path like store/step.go) before you patch. Read only what you need.\n")
 
 	user.WriteString("# HISTORY\n\n")
 	if len(in.Accepted) == 0 {
@@ -190,12 +237,21 @@ func healUserPrompt(in healInput) (string, error) {
 	}
 
 	user.WriteString("\n# TASK\n")
+	if in.Refactor {
+		user.WriteString("Refactor the store for quality only. Do not change any observable behavior: every trace on every schedule must stay byte-identical. Reply with edit blocks.")
+		user.WriteString("\n\nStart by reading the code with read_store_file; reply with your edit blocks.\n")
+		return user.String(), nil
+	}
 	if stub {
 		user.WriteString("The store is at the stub floor: Put/Get/Delete return false and Step emits no ack/read effects. Implement the minimal protocol needed so the suite passes: in fault-free windows every put must be acknowledged and every get must return the last acknowledged value for that key; the safety invariants must still hold. Emit the proper effects (accept, ack, read, reject) from Cluster.Step and make Put/Get/Delete work as the contract describes.")
 	} else {
 		user.WriteString("Fix the failures above without breaking any previously passing schedule. Keep the change minimal and correct; emit the proper effects from Cluster.Step.")
 	}
 	user.WriteString("\n\nAcceptance rule: a patch is accepted iff it causes zero regressions (every previously passing schedule still passes) and a strict improvement (at least one previously failing schedule now passes). You do not need to fix every failure at once; partial fixes are accepted and remaining failures roll into the next cycle.\n")
+	user.WriteString("Efficiency target: once the suite is green, minimize messages per committed write and ticks-to-commit without breaking any invariant or the liveness floor. Flooding messages or stalling commits is rejected by caps.\n")
+	if in.ForceRewrite {
+		user.WriteString("STAGNATION: recent cycles produced no accepted patch. Consider a structural change: rewrite the affected store files cleanly (FULL blocks) instead of small edits.\n")
+	}
 	user.WriteString("\nStart by inspecting the failures; call a tool if you need evidence, or reply with your patch edit blocks.\n")
 	return user.String(), nil
 }
@@ -211,10 +267,20 @@ func formatOutcomeFeedback(out tools.Outcome, accepted bool, rejection, detail s
 	if detail != "" {
 		fmt.Fprintf(&b, "detail: %s\n", detail)
 	}
-	if out.ApplyOK {
+	if out.ApplyOK && rejection == "quality_gate" {
+		b.WriteString("apply=ok; quality gate failed before build\n")
+	} else if out.ApplyOK {
 		fmt.Fprintf(&b, "apply=ok build=%v", out.CompileOK)
 		if out.CompileOK && len(out.Results) > 0 {
 			fmt.Fprintf(&b, " suite=%d/%d", out.SuitePassed, out.SuiteTotal)
+			var sends, committed int
+			for _, r := range out.Results {
+				sends += r.Metrics.Sends
+				committed += r.Metrics.CommittedWrite
+			}
+			if committed > 0 {
+				fmt.Fprintf(&b, " msgs/write=%.1f", float64(sends)/float64(committed))
+			}
 			var failing []string
 			for _, r := range out.Results {
 				if !r.Pass {
@@ -231,7 +297,7 @@ func formatOutcomeFeedback(out tools.Outcome, accepted bool, rejection, detail s
 		}
 		fmt.Fprintf(&b, " (was %d/%d passing)\n", prevPassed, total)
 	}
-	b.WriteString("Revise your patch or call a tool. Reply with edit blocks for the next patch attempt.\n")
+	b.WriteString("The rejected patch was discarded; the store is unchanged. Your next patch must be self-contained against the current store. Revise your patch or call a tool. Reply with edit blocks for the next patch attempt.\n")
 	return b.String()
 }
 
@@ -251,6 +317,9 @@ type attackInput struct {
 	Generation    int
 	Mode          string // hypothesis | mutation | swarm
 	AllowedFaults []string
+	Failures      []tools.ScheduleResult
+	NovelAtoms    []string
+	History       []string
 }
 
 func attackSystemPrompt() string {
@@ -258,27 +327,28 @@ func attackSystemPrompt() string {
 
 You propose ONE new fault schedule that makes the current store violate one of the invariants or the liveness floor. State the mechanism in the code first, then the schedule.
 
+You have a read_store_file tool to read files under store/ (path like store/step.go). Use it when the code map is not enough.
 Return ONLY a JSON object, no prose and no markdown fences:
 {"hypothesis": "<mechanism in the current store code that should fail>", "targeted_invariant": "<invariant slug>", "schedule": {"seed": <int>, "nodes": 3, "events": [...]}}`
 }
 
 func attackUserPrompt(in attackInput) (string, error) {
-	files, err := storeFiles(in.StoreDir)
-	if err != nil {
-		return "", err
-	}
-
 	var user strings.Builder
 	user.WriteString("## INVARIANTS\n")
 	for _, inv := range invariantOrder {
 		fmt.Fprintf(&user, "- %s: %s\n", inv, invariantDefs[inv])
 	}
 
-	user.WriteString("\n## CURRENT STORE CODE\n")
-	user.WriteString(renderStoreFiles(files))
+	user.WriteString("\n## STORE CODE MAP\n")
+	codemap, err := codeMapYAML(in.StoreDir)
+	if err != nil {
+		return "", err
+	}
+	user.WriteString("```yaml\n" + codemap + "\n```\n\n")
+	user.WriteString("The map lists every symbol and its line range. Use the read_store_file tool (path like store/step.go) to read the parts the map points at before you hypothesize a failure mechanism.\n")
 
 	user.WriteString("\n## SCHEDULE FORMAT\n")
-	user.WriteString(`A schedule is JSON: {"seed": <int>, "nodes": 3, "events": [ ... ]}.
+	fmt.Fprintf(&user, `A schedule is JSON: {"seed": <int>, "nodes": 3, "events": [ ... ]}.
 Each event has "at" (integer tick) and either "op" or "fault":
 - op:    {"at": <tick>, "op": {"id": <unique int>, "client": <session int>, "kind": "put"|"get"|"delete", "key": "<string>", "value": "<string>", "to": <node 0..2>}}
 - fault: {"at": <tick>, "fault": {"kind": "crash", "node": <node 0..2>}}
@@ -290,11 +360,14 @@ Each event has "at" (integer tick) and either "op" or "fault":
 - fault: {"at": <tick>, "fault": {"kind": "duplicate", "a": <node>, "b": <node>}}
 - fault: {"at": <tick>, "fault": {"kind": "reorder", "a": <node>, "b": <node>}}
 
-Constraints: nodes = 3; 1..200 events; ticks 0..10000; op ids unique and > 0; keys <= 64 chars; values <= 256 chars.
+Constraints: nodes = %d; %d..%d events; ticks %d..%d; op ids unique and > 0; keys %d..%d chars; values <= %d chars; clients %d..%d.
 Validator rules: crash only a running node, restart only a crashed node, heal only a partitioned link.
-IMPORTANT validator rule (non-degeneracy floor): the schedule must contain at least one fault-free window of length >= 10 ticks with a put (or delete) of a key followed by a LATER get of the SAME key, and NO fault event between them. Example: put k at t=0, then get k at t=20 with no faults between.
-The client operation ` + "`to`" + ` is the node the client contacts (it may be any node).
-`)
+IMPORTANT validator rule (non-degeneracy floor): the schedule must contain at least one fault-free window of length >= %d ticks with a put (or delete) of a key followed by a LATER get of the SAME key, and NO fault event between them. Example: put k at t=0, then get k at t=20 with no faults between.
+The client operation `+"`to`"+` is the node the client contacts (it may be any node).
+`,
+		limitNodes, limitMinEvents, limitMaxEvents, limitTickMin, limitTickMax,
+		limitKeyMin, limitKeyMax, limitValueMax, limitClientMin, limitClientMax,
+		limitMinCleanWindowTicks)
 
 	switch in.Mode {
 	case "mutation":
@@ -325,4 +398,19 @@ The client operation ` + "`to`" + ` is the node the client contacts (it may be a
 
 	fmt.Fprintf(&user, "\n## TASK\nGeneration %d. Mode: %s. Propose a schedule that the existing suite misses and that breaks the current store. Prefer a concrete mechanism visible in the code. Return ONLY the JSON object.\n", in.Generation, in.Mode)
 	return user.String(), nil
+}
+
+// formatRefactorFeedback renders the refactor cascade result as the next
+// user message.
+func formatRefactorFeedback(out tools.Outcome, rejection, detail string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "PATCH REJECTED: %s\n", rejection)
+	if detail != "" {
+		fmt.Fprintf(&b, "detail: %s\n", detail)
+	}
+	if out.BehaviorIdentical || out.QualityAfter > 0 {
+		fmt.Fprintf(&b, "quality score %d -> %d; behavior identical: %v\n", out.QualityBefore, out.QualityAfter, out.BehaviorIdentical)
+	}
+	b.WriteString("Revise the patch: simplify further, and keep every trace byte-identical. Reply with edit blocks for the next attempt.\n")
+	return b.String()
 }

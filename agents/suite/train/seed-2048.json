@@ -1,0 +1,147 @@
+{
+  "seed": 2048,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 1,
+      "op": {
+        "id": 3,
+        "client": 1,
+        "kind": "put",
+        "key": "k2",
+        "value": "v41",
+        "to": 1
+      }
+    },
+    {
+      "at": 4,
+      "op": {
+        "id": 4,
+        "client": 26,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v19",
+        "to": 1
+      }
+    },
+    {
+      "at": 7,
+      "op": {
+        "id": 1,
+        "client": 91,
+        "kind": "put",
+        "key": "k2",
+        "value": "v2",
+        "to": 2
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 2,
+        "client": 91,
+        "kind": "get",
+        "key": "k2",
+        "to": 0
+      }
+    },
+    {
+      "at": 26,
+      "op": {
+        "id": 5,
+        "client": 83,
+        "kind": "get",
+        "key": "k4",
+        "to": 2
+      }
+    },
+    {
+      "at": 33,
+      "op": {
+        "id": 6,
+        "client": 27,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    },
+    {
+      "at": 34,
+      "op": {
+        "id": 7,
+        "client": 57,
+        "kind": "get",
+        "key": "k1",
+        "to": 2
+      }
+    },
+    {
+      "at": 35,
+      "op": {
+        "id": 8,
+        "client": 97,
+        "kind": "get",
+        "key": "k1",
+        "to": 1
+      }
+    },
+    {
+      "at": 39,
+      "op": {
+        "id": 9,
+        "client": 39,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v95",
+        "to": 2
+      }
+    },
+    {
+      "at": 41,
+      "fault": {
+        "kind": "crash",
+        "node": 2
+      }
+    },
+    {
+      "at": 42,
+      "op": {
+        "id": 10,
+        "client": 3,
+        "kind": "delete",
+        "key": "k3",
+        "value": "v69",
+        "to": 2
+      }
+    },
+    {
+      "at": 44,
+      "op": {
+        "id": 11,
+        "client": 38,
+        "kind": "delete",
+        "key": "k4",
+        "value": "v93",
+        "to": 2
+      }
+    },
+    {
+      "at": 48,
+      "fault": {
+        "kind": "restart",
+        "node": 2
+      }
+    },
+    {
+      "at": 54,
+      "op": {
+        "id": 12,
+        "client": 75,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v24",
+        "to": 1
+      }
+    }
+  ]
+}

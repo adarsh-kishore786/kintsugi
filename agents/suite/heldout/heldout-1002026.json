@@ -1,0 +1,142 @@
+{
+  "seed": 1002026,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 1,
+      "op": {
+        "id": 3,
+        "client": 35,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v25",
+        "to": 0
+      }
+    },
+    {
+      "at": 4,
+      "op": {
+        "id": 4,
+        "client": 88,
+        "kind": "get",
+        "key": "k2",
+        "to": 0
+      }
+    },
+    {
+      "at": 7,
+      "op": {
+        "id": 1,
+        "client": 11,
+        "kind": "put",
+        "key": "k3",
+        "value": "v69",
+        "to": 2
+      }
+    },
+    {
+      "at": 23,
+      "op": {
+        "id": 2,
+        "client": 11,
+        "kind": "get",
+        "key": "k3",
+        "to": 1
+      }
+    },
+    {
+      "at": 27,
+      "op": {
+        "id": 5,
+        "client": 54,
+        "kind": "put",
+        "key": "k4",
+        "value": "v47",
+        "to": 2
+      }
+    },
+    {
+      "at": 29,
+      "fault": {
+        "kind": "drop",
+        "a": 1,
+        "b": 2
+      }
+    },
+    {
+      "at": 32,
+      "fault": {
+        "kind": "duplicate",
+        "a": 2,
+        "b": 1
+      }
+    },
+    {
+      "at": 33,
+      "op": {
+        "id": 6,
+        "client": 63,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v91",
+        "to": 0
+      }
+    },
+    {
+      "at": 34,
+      "fault": {
+        "kind": "delay",
+        "a": 2,
+        "b": 1,
+        "ticks": 11
+      }
+    },
+    {
+      "at": 37,
+      "op": {
+        "id": 7,
+        "client": 50,
+        "kind": "get",
+        "key": "k3",
+        "to": 0
+      }
+    },
+    {
+      "at": 40,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "b": 2,
+        "ticks": 7
+      }
+    },
+    {
+      "at": 43,
+      "fault": {
+        "kind": "delay",
+        "a": 2,
+        "ticks": 15
+      }
+    },
+    {
+      "at": 45,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "b": 2,
+        "ticks": 3
+      }
+    },
+    {
+      "at": 48,
+      "op": {
+        "id": 8,
+        "client": 92,
+        "kind": "delete",
+        "key": "k3",
+        "value": "v29",
+        "to": 1
+      }
+    }
+  ]
+}

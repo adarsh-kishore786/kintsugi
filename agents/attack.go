@@ -9,21 +9,20 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/functiontool"
 	"google.golang.org/genai"
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
 	"github.com/adarsh-kishore786/kintsugi/sim"
 )
-
-// contractFaultKinds are the fault kinds the simulator supports
-// (sim/contract.md). Swarm mode picks a subset of these.
-var contractFaultKinds = []string{"crash", "delay", "drop", "duplicate", "heal", "partition", "reorder", "restart"}
 
 type attackConfig struct {
 	Tools           tools.Tools
@@ -39,7 +38,13 @@ type attackConfig struct {
 	Temperature     float64
 	SuiteEntries    []suiteEntry
 	NearMissEntries []suiteEntry
+	Failures        []tools.ScheduleResult
+	NovelAtoms      []string
+	History         []string
+	ArchiveDirs     []string
 	NextSeq         int
+	submitted       *atomic.Int64
+	admitted        *atomic.Int64
 }
 
 type attackOutcome struct {
@@ -53,6 +58,9 @@ type attackOutcome struct {
 // LlmAgent with no tools; orchestration of the cycle lives in cycle.go.
 func runAttackFanout(ctx context.Context, cfg attackConfig) attackOutcome {
 	modes := []string{"hypothesis", "mutation", "swarm"}
+	var submitted, admitted atomic.Int64
+	cfg.submitted = &submitted
+	cfg.admitted = &admitted
 	results := make([]attackAttemptResult, cfg.Fanout)
 	var wg sync.WaitGroup
 	for i := 0; i < cfg.Fanout; i++ {
@@ -119,7 +127,7 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 
 	allowed := []string(nil)
 	if mode == "swarm" {
-		allowed = swarmFaultSubset(contractFaultKinds, cfg.Cycle, idx)
+		allowed = swarmFaultSubset(limitFaultKinds, cfg.Cycle, idx)
 	}
 	userPrompt, err := attackUserPrompt(attackInput{
 		StoreDir:      cfg.StoreDir,
@@ -128,6 +136,9 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 		Generation:    cfg.Cycle,
 		Mode:          mode,
 		AllowedFaults: allowed,
+		Failures:      cfg.Failures,
+		NovelAtoms:    cfg.NovelAtoms,
+		History:       cfg.History,
 	})
 	if err != nil {
 		rec := baseRec
@@ -159,6 +170,17 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 
 		var captured *model.LLMResponse
 		var captureErr error
+		readTool, toolErr := functiontool.New(functiontool.Config{
+			Name:        "read_store_file",
+			Description: "Read one file under store/ (e.g. store/step.go).",
+		}, func(_ agent.Context, in readStoreFileArgs) (readStoreFileResult, error) {
+			return readStoreFile(cfg.StoreDir, in)
+		})
+		if toolErr != nil {
+			rec.Error = toolErr.Error()
+			res.Records = append(res.Records, rec)
+			break
+		}
 		agWithCB, cbErr := llmagent.New(llmagent.Config{
 			Name:        fmt.Sprintf("attack_agent_%d_%d_%d", cfg.Cycle, idx+1, round),
 			Description: "Proposes adversarial fault schedules for the replicated store.",
@@ -166,6 +188,7 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 			InstructionProvider: func(agent.ReadonlyContext) (string, error) {
 				return attackSystemPrompt(), nil
 			},
+			Tools:                 []tool.Tool{readTool},
 			GenerateContentConfig: genCfg,
 			AfterModelCallbacks: []llmagent.AfterModelCallback{
 				func(_ agent.Context, resp *model.LLMResponse, respErr error) (*model.LLMResponse, error) {
@@ -192,7 +215,7 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 			break
 		}
 		var runErr error
-		for _, e := range rr.Run(ctx, userID, sessionID+fmt.Sprintf("-r%d", round), genai.NewContentFromText(message, "user"), agent.RunConfig{MaxLLMCalls: 4}) {
+		for _, e := range rr.Run(ctx, userID, sessionID+fmt.Sprintf("-r%d", round), genai.NewContentFromText(message, "user"), agent.RunConfig{MaxLLMCalls: 8}) {
 			if e != nil {
 				runErr = e
 				break
@@ -217,7 +240,7 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 		text := responseText(captured)
 		rec.Patch = text
 
-		p, s, perr := parseProposalAndValidate(text, cfg.Tools)
+		p, s, perr := parseProposalAndValidate(text, cfg.Tools, cfg.Cycle, cfg.submitted, cfg.admitted)
 		if perr == nil {
 			sched, found = s, true
 			rec.Hypothesis = p.Hypothesis
@@ -260,6 +283,20 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 		return res
 	}
 	v := verdicts[0]
+	if v.MinimizedJSON != "" {
+		var minSched sim.Schedule
+		if err := json.Unmarshal([]byte(v.MinimizedJSON), &minSched); err == nil {
+			// Admit the minimized schedule only when it still passes the
+			// admission validator (non-degeneracy floor); otherwise keep the
+			// original. The minimized form still improves the heal prompt.
+			if err := cfg.Tools.Validate(minSched, tools.ValidateContext{}); err == nil {
+				sched = minSched
+				if rawMin, err := json.MarshalIndent(sched, "", "  "); err == nil {
+					raw = append(rawMin, '\n')
+				}
+			}
+		}
+	}
 
 	last := &res.Records[len(res.Records)-1]
 	last.ScheduleFile = name
@@ -276,19 +313,62 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 		return res
 	}
 
-	admittedPath, err := cfg.Tools.Admit(cfg.SuiteDir, sched, name)
+	// POET-style discrimination filter: when archived store variants exist,
+	// at least one of them must pass this schedule (not-too-hard); the
+	// current store fails it (not-too-easy) by construction.
+	if len(cfg.ArchiveDirs) > 0 {
+		passers := 0
+		for _, dir := range cfg.ArchiveDirs {
+			rs, err := cfg.Tools.RunSuite(dir, []string{propPath})
+			if err == nil && len(rs) == 1 && rs[0].Pass {
+				passers++
+			}
+		}
+		if passers == 0 {
+			last.Rejection = "undiscriminating"
+			last.Detail = "all archived store variants fail this schedule (too hard); not admitted"
+			return res
+		}
+	}
+
+	admCount := int64(0)
+	if cfg.admitted != nil {
+		admCount = cfg.admitted.Load()
+	}
+	admitRes, err := cfg.Tools.Admit(cfg.SuiteDir, sched, cfg.Cycle, int(admCount))
 	if err != nil {
 		last.Error = "admit: " + err.Error()
 		return res
 	}
+	if cfg.admitted != nil {
+		cfg.admitted.Add(1)
+	}
+	last.ScheduleFile = admitRes.File
+	last.Target = admitRes.File
+	v.Schedule = admitRes.File
 	last.Violation = true
 	last.Accepted = true
 	last.Invariant = v.Invariant
 	last.SuitePassed = 0
 	last.Detail = fmt.Sprintf("%s op=%d trace_line=%d: %s", v.Invariant, v.Op, v.TraceLine, v.Detail)
-	res.AdmittedPath = admittedPath
+	res.AdmittedPath = admitRes.Path
 	res.AdmittedResult = &v
 	return res
+}
+
+// readStoreFile reads one file under the store directory, path-safe.
+func readStoreFile(storeDir string, in readStoreFileArgs) (readStoreFileResult, error) {
+	clean := filepath.Clean(strings.TrimPrefix(in.Path, "./"))
+	clean = strings.TrimPrefix(clean, "store/")
+	if clean == "" || strings.HasPrefix(clean, "..") || strings.Contains(clean, "/") {
+		msg := fmt.Sprintf("error: invalid store file path %q", in.Path)
+		return readStoreFileResult{Path: in.Path, Content: msg}, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(storeDir, clean))
+	if err != nil {
+		return readStoreFileResult{Path: in.Path, Content: "error: " + err.Error()}, nil
+	}
+	return readStoreFileResult{Path: "store/" + clean, Content: truncate(string(raw), 12000)}, nil
 }
 
 func responseText(resp *model.LLMResponse) string {
@@ -304,7 +384,7 @@ func responseText(resp *model.LLMResponse) string {
 	return strings.Join(parts, "\n")
 }
 
-func parseProposalAndValidate(content string, tr tools.Tools) (attackProposal, sim.Schedule, error) {
+func parseProposalAndValidate(content string, tr tools.Tools, generation int, submitted, admitted *atomic.Int64) (attackProposal, sim.Schedule, error) {
 	prop, err := parseAttackProposal(content)
 	if err != nil {
 		return prop, sim.Schedule{}, err
@@ -313,7 +393,15 @@ func parseProposalAndValidate(content string, tr tools.Tools) (attackProposal, s
 	if err := json.Unmarshal(prop.Schedule, &sched); err != nil {
 		return prop, sched, fmt.Errorf("schedule JSON: %w", err)
 	}
-	if err := tr.Validate(sched); err != nil {
+	sub := int64(0)
+	if submitted != nil {
+		sub = submitted.Add(1)
+	}
+	adm := int64(0)
+	if admitted != nil {
+		adm = admitted.Load()
+	}
+	if err := tr.Validate(sched, tools.ValidateContext{Generation: generation, Submitted: int(sub), Admitted: int(adm)}); err != nil {
 		return prop, sched, err
 	}
 	return prop, sched, nil

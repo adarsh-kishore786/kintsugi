@@ -1,0 +1,154 @@
+{
+  "seed": 1002001,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 1,
+      "op": {
+        "id": 3,
+        "client": 1,
+        "kind": "delete",
+        "key": "k4",
+        "value": "v15",
+        "to": 2
+      }
+    },
+    {
+      "at": 3,
+      "op": {
+        "id": 4,
+        "client": 26,
+        "kind": "delete",
+        "key": "k2",
+        "value": "v91",
+        "to": 1
+      }
+    },
+    {
+      "at": 5,
+      "op": {
+        "id": 5,
+        "client": 97,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v68",
+        "to": 2
+      }
+    },
+    {
+      "at": 6,
+      "op": {
+        "id": 6,
+        "client": 90,
+        "kind": "put",
+        "key": "k4",
+        "value": "v44",
+        "to": 0
+      }
+    },
+    {
+      "at": 7,
+      "op": {
+        "id": 1,
+        "client": 4,
+        "kind": "put",
+        "key": "k1",
+        "value": "v96",
+        "to": 1
+      }
+    },
+    {
+      "at": 21,
+      "op": {
+        "id": 2,
+        "client": 4,
+        "kind": "get",
+        "key": "k1",
+        "to": 2
+      }
+    },
+    {
+      "at": 22,
+      "op": {
+        "id": 7,
+        "client": 62,
+        "kind": "put",
+        "key": "k3",
+        "value": "v70",
+        "to": 0
+      }
+    },
+    {
+      "at": 25,
+      "op": {
+        "id": 8,
+        "client": 89,
+        "kind": "put",
+        "key": "k1",
+        "value": "v93",
+        "to": 2
+      }
+    },
+    {
+      "at": 27,
+      "op": {
+        "id": 9,
+        "client": 35,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v31",
+        "to": 0
+      }
+    },
+    {
+      "at": 31,
+      "op": {
+        "id": 10,
+        "client": 37,
+        "kind": "delete",
+        "key": "k2",
+        "value": "v57",
+        "to": 0
+      }
+    },
+    {
+      "at": 32,
+      "op": {
+        "id": 11,
+        "client": 6,
+        "kind": "put",
+        "key": "k3",
+        "value": "v76",
+        "to": 0
+      }
+    },
+    {
+      "at": 35,
+      "op": {
+        "id": 12,
+        "client": 33,
+        "kind": "get",
+        "key": "k4",
+        "to": 1
+      }
+    },
+    {
+      "at": 38,
+      "fault": {
+        "kind": "partition",
+        "a": 2
+      }
+    },
+    {
+      "at": 41,
+      "op": {
+        "id": 13,
+        "client": 56,
+        "kind": "put",
+        "key": "k3",
+        "value": "v42",
+        "to": 2
+      }
+    }
+  ]
+}
