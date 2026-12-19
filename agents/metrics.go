@@ -10,7 +10,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/adarsh-kishore786/kintsugi/agents/tools"
 	"github.com/adarsh-kishore786/kintsugi/sim"
@@ -51,22 +50,18 @@ type attackMetrics struct {
 }
 
 type attackCycleMetric struct {
-	Cycle             int     `json:"cycle"`
-	ModelCalls        int     `json:"modelCalls"`
-	Proposals         int     `json:"proposals"`
-	Admitted          int     `json:"admitted"`
-	SuccessRate       float64 `json:"successRate"`
-	UniqueInvariants  int     `json:"uniqueInvariants"`
-	UniqueFaultKinds  int     `json:"uniqueFaultKinds"`
-	UniqueCells       int     `json:"uniqueCells"`
-	UniqueHypotheses  int     `json:"uniqueHypotheses"`
-	HypothesisJaccard float64 `json:"hypothesisJaccardDistance"`
-	NovelCells        int     `json:"novelCells"`
+	Cycle            int     `json:"cycle"`
+	ModelCalls       int     `json:"modelCalls"`
+	Proposals        int     `json:"proposals"`
+	Admitted         int     `json:"admitted"`
+	SuccessRate      float64 `json:"successRate"`
+	UniqueInvariants int     `json:"uniqueInvariants"`
+	UniqueFaultKinds int     `json:"uniqueFaultKinds"`
+	UniqueCells      int     `json:"uniqueCells"`
+	NovelCells       int     `json:"novelCells"`
 }
 
 type loopDiversity struct {
-	MeanHypothesisJaccard   float64 `json:"meanHypothesisJaccardDistance"`
-	UniqueHypothesisRate    float64 `json:"uniqueHypothesisRate"`
 	MeanUniqueInvariants    float64 `json:"meanUniqueInvariants"`
 	MeanUniqueFaultKinds    float64 `json:"meanUniqueFaultKinds"`
 	MeanUniqueCells         float64 `json:"meanUniqueCells"`
@@ -252,10 +247,7 @@ func computeAttackMetrics(m *agentMetrics, rows []attemptRecord) {
 	type propInfo struct {
 		cycle     int
 		invariant string
-		hyp       string
-		norm      string
 		cell      string
-		hash      string
 		admitted  bool
 	}
 	var props []propInfo
@@ -289,11 +281,11 @@ func computeAttackMetrics(m *agentMetrics, rows []attemptRecord) {
 		if r.ScheduleJSON == "" {
 			continue
 		}
-		cell, hash, _ := scheduleDescriptor(r.Invariant, r.ScheduleJSON)
+		cell, _, _ := scheduleDescriptor(r.Invariant, r.ScheduleJSON)
 		if _, seen := cellSeen[cell]; !seen {
 			cellSeen[cell] = r.Cycle
 		}
-		info := propInfo{cycle: r.Cycle, invariant: r.Invariant, hyp: r.Hypothesis, norm: normalizeHypothesis(r.Hypothesis), cell: cell, hash: hash, admitted: outcome == "admitted"}
+		info := propInfo{cycle: r.Cycle, invariant: r.Invariant, cell: cell, admitted: outcome == "admitted"}
 		props = append(props, info)
 		cm.Proposals++
 		invariantsHit[r.Invariant] = true
@@ -331,16 +323,9 @@ func computeAttackMetrics(m *agentMetrics, rows []attemptRecord) {
 	globalCellSeen := map[string]bool{}
 	var withinSum loopDiversity
 	withinN := 0
-	var crossPairSum float64
-	crossPairs := 0
-	allHyp := []map[string]bool{}
-	allNorm := []string{}
-	allCycles := []int{}
 	novelProps := 0
 	for _, c := range cycles {
 		cm := byCycle[c]
-		var hyps []map[string]bool
-		uniqueHyp := map[string]bool{}
 		invSet := map[string]bool{}
 		fkSet := map[string]bool{}
 		cellSet := map[string]bool{}
@@ -353,10 +338,6 @@ func computeAttackMetrics(m *agentMetrics, rows []attemptRecord) {
 			invSet[p.invariant] = true
 			cellSet[p.cell] = true
 			cycleCells[p.cell] = true
-			if p.norm != "" {
-				uniqueHyp[p.norm] = true
-				hyps = append(hyps, wordSet(p.hyp))
-			}
 		}
 		// fault kinds + cross-cycle novelty need raw schedules; recompute
 		// from descriptor cells (fault kinds are part of the cell key).
@@ -378,56 +359,27 @@ func computeAttackMetrics(m *agentMetrics, rows []attemptRecord) {
 		cm.UniqueInvariants = len(invSet)
 		cm.UniqueFaultKinds = len(fkSet)
 		cm.UniqueCells = len(cellSet)
-		cm.UniqueHypotheses = len(uniqueHyp)
 		cm.SuccessRate = ratioInt(cm.Admitted, cm.Proposals)
-		cm.HypothesisJaccard = meanPairwiseJaccard(hyps)
 		cm.NovelCells = novelCells
 
-		withinSum.MeanHypothesisJaccard += cm.HypothesisJaccard
-		withinSum.UniqueHypothesisRate += ratioInt(len(uniqueHyp), maxIntMetric(len(hyps), 1))
 		withinSum.MeanUniqueInvariants += float64(cm.UniqueInvariants)
 		withinSum.MeanUniqueFaultKinds += float64(cm.UniqueFaultKinds)
 		withinSum.MeanUniqueCells += float64(cm.UniqueCells)
 		withinSum.CrossCycleNovelCellRate += ratioInt(novelCells, maxIntMetric(cm.Proposals, 1))
 		withinN++
 
-		for _, p := range props {
-			if p.cycle != c || p.norm == "" {
-				continue
-			}
-			allHyp = append(allHyp, wordSet(p.hyp))
-			allNorm = append(allNorm, p.norm)
-			allCycles = append(allCycles, c)
-		}
 		a.PerCycle = append(a.PerCycle, *cm)
 	}
 	if withinN > 0 {
 		a.WithinLoop = loopDiversity{
-			MeanHypothesisJaccard:   withinSum.MeanHypothesisJaccard / float64(withinN),
-			UniqueHypothesisRate:    withinSum.UniqueHypothesisRate / float64(withinN),
 			MeanUniqueInvariants:    withinSum.MeanUniqueInvariants / float64(withinN),
 			MeanUniqueFaultKinds:    withinSum.MeanUniqueFaultKinds / float64(withinN),
 			MeanUniqueCells:         withinSum.MeanUniqueCells / float64(withinN),
 			CrossCycleNovelCellRate: withinSum.CrossCycleNovelCellRate / float64(withinN),
 		}
 	}
-	// Across-loop diversity: cross-cycle hypothesis pairs + global novelty.
-	for i := 0; i < len(allHyp); i++ {
-		for j := i + 1; j < len(allHyp); j++ {
-			if allCycles[i] == allCycles[j] {
-				continue
-			}
-			crossPairSum += jaccardDistance(allHyp[i], allHyp[j])
-			crossPairs++
-		}
-	}
-	uniqueAll := map[string]bool{}
-	for _, n := range allNorm {
-		uniqueAll[n] = true
-	}
+	// Across-loop diversity: cross-cycle novel-cell rate.
 	a.AcrossLoop = loopDiversity{
-		MeanHypothesisJaccard:   ratioF(crossPairSum, float64(crossPairs)),
-		UniqueHypothesisRate:    ratioInt(len(uniqueAll), maxIntMetric(len(allHyp), 1)),
 		CrossCycleNovelCellRate: ratioInt(novelProps, maxIntMetric(len(props), 1)),
 	}
 	if len(a.PerCycle) > 0 {
@@ -513,67 +465,11 @@ func sortedKeys(m map[string]bool) []string {
 	return out
 }
 
-func normalizeHypothesis(s string) string {
-	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
-}
-
-func wordSet(s string) map[string]bool {
-	out := map[string]bool{}
-	var b strings.Builder
-	flush := func() {
-		if b.Len() > 0 {
-			out[b.String()] = true
-			b.Reset()
-		}
-	}
-	for _, r := range strings.ToLower(s) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-		} else {
-			flush()
-		}
-	}
-	flush()
-	return out
-}
-
-func jaccardDistance(a, b map[string]bool) float64 {
-	if len(a) == 0 && len(b) == 0 {
-		return 0
-	}
-	inter := 0
-	for k := range a {
-		if b[k] {
-			inter++
-		}
-	}
-	union := len(a) + len(b) - inter
-	if union == 0 {
-		return 0
-	}
-	return 1 - float64(inter)/float64(union)
-}
-
 func maxIntMetric(a, b int) int {
 	if a > b {
 		return a
 	}
 	return b
-}
-
-func meanPairwiseJaccard(sets []map[string]bool) float64 {
-	if len(sets) < 2 {
-		return 0
-	}
-	var sum float64
-	n := 0
-	for i := 0; i < len(sets); i++ {
-		for j := i + 1; j < len(sets); j++ {
-			sum += jaccardDistance(sets[i], sets[j])
-			n++
-		}
-	}
-	return ratioF(sum, float64(n))
 }
 
 // ---------------------------------------------------------------------
@@ -843,13 +739,12 @@ func printMetrics(m agentMetrics) {
 	fmt.Printf("  outcomes: %s\n", formatCounts(a.Outcomes))
 	fmt.Printf("  unique failure classes: %d  invariants hit: %d/%d  cells: %d  novel-class rate: %.0f%%\n",
 		a.UniqueFailureClasses, a.UniqueInvariants, len(invariantOrder), a.UniqueCells, 100*a.NovelClassRate)
-	fmt.Printf("  within-loop:  hypothesis distance %.2f  unique-hyp %.0f%%  cells/loop %.1f  fault-kinds/loop %.1f\n",
-		a.WithinLoop.MeanHypothesisJaccard, 100*a.WithinLoop.UniqueHypothesisRate, a.WithinLoop.MeanUniqueCells, a.WithinLoop.MeanUniqueFaultKinds)
-	fmt.Printf("  across-loop:  cross-cycle hypothesis distance %.2f  novel-cell rate %.0f%%\n",
-		a.AcrossLoop.MeanHypothesisJaccard, 100*a.AcrossLoop.CrossCycleNovelCellRate)
+	fmt.Printf("  within-loop:  invariants/loop %.1f  fault-kinds/loop %.1f  cells/loop %.1f\n",
+		a.WithinLoop.MeanUniqueInvariants, a.WithinLoop.MeanUniqueFaultKinds, a.WithinLoop.MeanUniqueCells)
+	fmt.Printf("  across-loop:  novel-cell rate %.0f%%\n", 100*a.AcrossLoop.CrossCycleNovelCellRate)
 	for _, c := range a.PerCycle {
-		fmt.Printf("    cycle %d: %d/%d admitted (%.0f%%)  inv=%d fault-kinds=%d cells=%d hyps=%d novel-cells=%d\n",
-			c.Cycle, c.Admitted, c.Proposals, 100*c.SuccessRate, c.UniqueInvariants, c.UniqueFaultKinds, c.UniqueCells, c.UniqueHypotheses, c.NovelCells)
+		fmt.Printf("    cycle %d: %d/%d admitted (%.0f%%)  inv=%d fault-kinds=%d cells=%d novel-cells=%d\n",
+			c.Cycle, c.Admitted, c.Proposals, 100*c.SuccessRate, c.UniqueInvariants, c.UniqueFaultKinds, c.UniqueCells, c.NovelCells)
 	}
 
 	h := m.Heal

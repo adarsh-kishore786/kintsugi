@@ -156,10 +156,8 @@ quality gates → build → byte-identical full traces on the whole suite
     duplicate/admit-rejected/invalid), duplicate & near-miss rates, unique
     failure classes (descriptor cells = invariant × fault kinds × op kinds),
     invariant coverage, novel-class rate.
-  - **Diversity**: within-loop mean pairwise Jaccard distance of hypothesis
-    text, unique-hypothesis rate, distinct invariants/fault kinds/cells per
-    cycle; across-loop cross-cycle hypothesis distance and cross-cycle
-    novel-cell rate.
+  - **Diversity**: within-loop distinct invariants / fault kinds / descriptor
+    cells per cycle; across-loop cross-cycle novel-cell rate.
   - **Heal**: heal cycles, success rate, plausible@1 (first-patch acceptance),
     patch-attempt mean/median, turns-to-fix mean/median/p95 (model turns),
     tool calls/cycle, rejection breakdown by gate.
