@@ -82,7 +82,7 @@ func liveData(root string) livePayload {
 			}
 		}
 	}
-	suiteDir := filepath.Join(root, "agents", "suite", "train")
+	suiteDir := filepath.Join(root, "suites", "train")
 	if entries, err := os.ReadDir(suiteDir); err == nil {
 		for _, e := range entries {
 			if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
