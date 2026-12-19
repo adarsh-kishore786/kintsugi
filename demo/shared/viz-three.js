@@ -396,22 +396,22 @@
       [0, -2.25], [0.55, -2.2], [0.95, -1.85], [1.2, -1.1], [1.28, -0.3],
       [1.18, 0.5], [0.95, 1.2], [0.72, 1.65], [0.66, 1.9], [0.82, 2.05], [0.66, 2.12]
     ].map(function (p) { return new T.Vector2(p[0], p[1]); });
-    const latheGeo = new T.LatheGeometry(profile, 44);
-    const vessel = new T.Mesh(latheGeo, solidMat(0xc09a78, 0xf2c14e, 0.105, {
-      metalness: 0.06, roughness: 0.22, clearcoat: 1, emissiveIntensity: 0.34, envMapIntensity: 1.25
+    const latheGeo = new T.LatheGeometry(profile, 96);
+    const vessel = new T.Mesh(latheGeo, solidMat(0xd8cfc0, 0xf2c14e, 0.14, {
+      metalness: 0.05, roughness: 0.36, clearcoat: 0.82, emissiveIntensity: 0.16, envMapIntensity: 0.95
     }));
     vessel.scale.setScalar(0.82);
     vessel.position.y = 0.05;
     group.add(vessel);
-    const wire = new T.Mesh(latheGeo, wireMat(0xffdf8a, 0.045));
+    const wire = new T.Mesh(latheGeo, wireMat(0xffdf8a, 0.015));
     wire.scale.copy(vessel.scale);
     wire.position.copy(vessel.position);
     group.add(wire);
     const rings = [];
     for (let i = 0; i < 3; i++) {
       const ring = new T.Mesh(
-        new T.TorusGeometry(1.78 + i * 0.16, 0.014, 8, 90),
-        glowMat(i === 1 ? 0xffdf8a : 0xf2c14e, 0.34)
+        new T.TorusGeometry(1.78 + i * 0.16, 0.01, 12, 128),
+        glowMat(i === 1 ? 0xffdf8a : 0xf2c14e, 0.22)
       );
       ring.rotation.x = Math.PI / 2 + (i - 1) * 0.35;
       ring.rotation.y = (i - 1) * 0.3;
@@ -419,37 +419,37 @@
       rings.push(ring);
     }
     const shards = [];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 12; i++) {
       const m = new T.Mesh(
-        new T.TetrahedronGeometry(0.09 + (i % 3) * 0.035, 0),
+        new T.TetrahedronGeometry(0.075 + (i % 3) * 0.025, 0),
         i % 4 === 0
-          ? glowMat(0xf2c14e, 0.42)
-          : solidMat(0xd7c2aa, 0xb58cff, 0.34, { metalness: 0.15, roughness: 0.3, clearcoat: 0.7 })
+          ? glowMat(0xf2c14e, 0.28)
+          : solidMat(0xd7c2aa, 0xb58cff, 0.22, { metalness: 0.12, roughness: 0.34, clearcoat: 0.7 })
       );
       group.add(m);
       shards.push({
         m: m,
-        a: (i / 16) * Math.PI * 2,
+        a: (i / 12) * Math.PI * 2,
         r: 1.72 + (i % 3) * 0.3,
         y: (i % 5 - 2) * 0.5,
-        sp: 0.25 + (i % 4) * 0.08,
+        sp: 0.22 + (i % 4) * 0.07,
         ph: i * 1.3
       });
     }
     return {
       group: group,
       update: function (t, energy) {
-        vessel.rotation.y = t * 0.12;
-        wire.rotation.y = t * 0.12;
+        vessel.rotation.y = t * 0.1;
+        wire.rotation.y = t * 0.1;
         rings.forEach(function (ring, i) {
-          ring.rotation.z = t * (0.16 + i * 0.05) * (i % 2 ? -1 : 1);
-          ring.material.opacity = 0.28 + 0.08 * Math.sin(t * 1.1 + i) + energy * 0.35;
+          ring.rotation.z = t * (0.14 + i * 0.045) * (i % 2 ? -1 : 1);
+          ring.material.opacity = 0.18 + 0.06 * Math.sin(t * 1.1 + i) + energy * 0.3;
         });
         shards.forEach(function (o) {
           const a = o.a + t * o.sp;
           o.m.position.set(Math.cos(a) * o.r, o.y + Math.sin(t * 0.8 + o.ph) * 0.2, Math.sin(a) * o.r * 0.65);
-          o.m.rotation.set(t * 0.7 + o.ph, t * 0.9, t * 0.5);
-          o.m.scale.setScalar(1 + energy * 0.4);
+          o.m.rotation.set(t * 0.6 + o.ph, t * 0.8, t * 0.45);
+          o.m.scale.setScalar(1 + energy * 0.35);
         });
       }
     };

@@ -180,10 +180,24 @@
       height: auto;
       filter: drop-shadow(0 24px 50px rgba(0,0,0,.5));
       animation: floatArt 6s ease-in-out infinite;
+      transition: opacity .55s ease, transform .55s ease;
     }
+    .hero-3d {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .9s ease;
+    }
+    .art-wrap.webgl-on .hero-3d { opacity: 1; }
+    .art-wrap.webgl-on .kiln-art { opacity: 0; transform: scale(.97); }
     @keyframes floatArt { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
     .art-badge {
       position: absolute;
+      z-index: 3;
       display: inline-flex;
       align-items: center;
       gap: .35rem;
@@ -298,6 +312,7 @@
       </div>
 
       <div class="art-wrap" aria-hidden="true">
+        <canvas id="hero3d" class="hero-3d"></canvas>
         <svg class="kiln-art" viewBox="0 0 520 520" role="img">
           <defs>
             <linearGradient id="sCeramic" x1="0" y1="0" x2="1" y2="1">
@@ -340,15 +355,15 @@
             <circle cx="442" cy="330" r="2.2" fill="#f2c14e"/>
           </g>
         </svg>
-        <span class="art-badge b1"><b>6</b> invariant sites</span>
-        <span class="art-badge b2"><b>0/6 → 6/6 → 9/9</b> suite</span>
-        <span class="art-badge b3"><b>gen-001 → gen-002</b> gold rings</span>
+        <span class="art-badge b1" id="badgeInvariants"><b>—</b> invariant sites</span>
+        <span class="art-badge b2" id="badgeSuite"><b>—</b> suite</span>
+        <span class="art-badge b3" id="badgeGens"><b>—</b> gold rings</span>
       </div>
     </section>
 
     <section class="statbar">
       <div class="stat"><div class="k">Store</div><div class="v">One ceramic <em>vessel</em></div></div>
-      <div class="stat"><div class="k">Attacks</div><div class="v"><em>3</em> fault hammers</div></div>
+      <div class="stat"><div class="k">Attacks</div><div class="v"><em id="statAttacks">—</em> fault hammers</div></div>
       <div class="stat"><div class="k">Heal</div><div class="v"><em>1</em> kintsugi artisan</div></div>
       <div class="stat"><div class="k">Determinism</div><div class="v">Same input ⇒ <em>same gold</em></div></div>
     </section>
@@ -358,5 +373,313 @@
       <span>Serve with <code>make viz</code> · enter at <code>/kintsugi/</code></span>
     </div>
   </main>
+
+<script src="/shared/demo-data.js"></script>
+<script src="/shared/vendor/three.min.js"></script>
+<script>
+(function () {
+  const T = window.THREE;
+  if (!T) return;
+  const wrap = document.querySelector(".art-wrap");
+  const canvas = document.getElementById("hero3d");
+  if (!wrap || !canvas) return;
+  const A = window.THREE_ADDONS || {};
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  let renderer;
+  try {
+    const test = document.createElement("canvas");
+    if (!(test.getContext("webgl2") || test.getContext("webgl"))) return;
+    renderer = new T.WebGLRenderer({ canvas: canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
+  } catch (e) {
+    return;
+  }
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setClearColor(0x000000, 0);
+  if (T.SRGBColorSpace) renderer.outputColorSpace = T.SRGBColorSpace;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.14;
+
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(38, 1, 0.1, 100);
+  camera.position.set(0, 0.35, 8.9);
+  camera.lookAt(0, -0.05, 0);
+
+  scene.add(new T.AmbientLight(0xffffff, 0.55));
+  const keyLight = new T.PointLight(0xffe0a8, 42, 30);
+  keyLight.position.set(-3.6, 3.3, 5.6);
+  scene.add(keyLight);
+  const fillLight = new T.PointLight(0x9b7bff, 22, 28);
+  fillLight.position.set(4.3, -1.2, 4.6);
+  scene.add(fillLight);
+  const rimLight = new T.PointLight(0xffb15c, 26, 26);
+  rimLight.position.set(0.5, 4.2, -5);
+  scene.add(rimLight);
+
+  if (A.RoomEnvironment) {
+    try {
+      const pmrem = new T.PMREMGenerator(renderer);
+      const envRT = pmrem.fromScene(new A.RoomEnvironment(), 0.04);
+      scene.environment = envRT.texture;
+      if ("environmentIntensity" in scene) scene.environmentIntensity = 0.8;
+      pmrem.dispose();
+    } catch (e) {}
+  }
+
+  const profile = [
+    [0.0, -1.95], [0.55, -1.9], [0.9, -1.55], [1.15, -0.95], [1.24, -0.25],
+    [1.18, 0.45], [0.98, 1.05], [0.72, 1.42], [0.62, 1.62], [0.68, 1.78],
+    [0.86, 1.88], [0.88, 1.96]
+  ].map(function (p) { return new T.Vector2(p[0], p[1]); });
+
+  function radiusAt(y) {
+    for (let i = 0; i < profile.length - 1; i++) {
+      const a = profile[i], b = profile[i + 1];
+      if (y >= a.y && y <= b.y) {
+        const t = (y - a.y) / ((b.y - a.y) || 1);
+        return a.x + (b.x - a.x) * t;
+      }
+    }
+    return profile[profile.length - 1].x;
+  }
+
+  const vesselGroup = new T.Group();
+  vesselGroup.scale.setScalar(0.92);
+  vesselGroup.position.y = -0.1;
+  scene.add(vesselGroup);
+
+  const latheGeo = new T.LatheGeometry(profile, 128);
+  const ceramicMat = new T.MeshPhysicalMaterial({
+    color: 0xe9e1d2, roughness: 0.34, metalness: 0.03, clearcoat: 0.92,
+    clearcoatRoughness: 0.16, envMapIntensity: 1.05, sheen: 0.35,
+    sheenColor: 0xfff1d4, sheenRoughness: 0.45
+  });
+  const vesselMesh = new T.Mesh(latheGeo, ceramicMat);
+  vesselGroup.add(vesselMesh);
+
+  const rimMat = new T.MeshPhysicalMaterial({
+    color: 0xf2eadb, roughness: 0.28, metalness: 0.02, clearcoat: 0.95,
+    clearcoatRoughness: 0.14, envMapIntensity: 1.1
+  });
+  const rim = new T.Mesh(new T.TorusGeometry(0.86, 0.034, 14, 128), rimMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 1.94;
+  vesselGroup.add(rim);
+  const inner = new T.Mesh(
+    new T.CircleGeometry(0.79, 72),
+    new T.MeshStandardMaterial({ color: 0x2b2621, roughness: 0.95, metalness: 0 })
+  );
+  inner.rotation.x = -Math.PI / 2;
+  inner.position.y = 1.935;
+  vesselGroup.add(inner);
+
+  function addSeam(points) {
+    const vecs = points.map(function (p) {
+      const th = p[0], y = p[1], r = radiusAt(y) + 0.012;
+      return new T.Vector3(Math.cos(th) * r, y, Math.sin(th) * r);
+    });
+    const curve = new T.CatmullRomCurve3(vecs);
+    const geo = new T.TubeGeometry(curve, 90, 0.024, 10, false);
+    const mat = new T.MeshPhysicalMaterial({
+      color: 0xf2c14e, metalness: 1, roughness: 0.2, clearcoat: 0.85,
+      clearcoatRoughness: 0.14, emissive: 0x6b4308, emissiveIntensity: 0.4,
+      envMapIntensity: 1.45
+    });
+    vesselGroup.add(new T.Mesh(geo, mat));
+  }
+  addSeam([[1.18, -1.35], [1.36, -0.85], [1.1, -0.25], [1.36, 0.35], [1.16, 0.95], [1.31, 1.45]]);
+  addSeam([[2.02, -1.0], [1.85, -0.4], [2.06, 0.2], [1.8, 0.76], [1.96, 1.3]]);
+  addSeam([[0.55, -1.52], [0.7, -0.94], [0.5, -0.34], [0.72, 0.25]]);
+
+  const daisMat = new T.MeshPhysicalMaterial({
+    color: 0x1c1726, roughness: 0.72, metalness: 0.24, clearcoat: 0.35,
+    clearcoatRoughness: 0.4, envMapIntensity: 0.8
+  });
+  const dais = new T.Mesh(new T.CylinderGeometry(2.35, 2.58, 0.16, 96), daisMat);
+  dais.position.y = -2.02;
+  scene.add(dais);
+  const glowDisc = new T.Mesh(
+    new T.CircleGeometry(1.98, 64),
+    new T.MeshBasicMaterial({ color: 0xf2c14e, transparent: true, opacity: 0.07, blending: T.AdditiveBlending, depthWrite: false })
+  );
+  glowDisc.rotation.x = -Math.PI / 2;
+  glowDisc.position.y = -1.925;
+  scene.add(glowDisc);
+  const goldMat = new T.MeshPhysicalMaterial({
+    color: 0xf2c14e, metalness: 1, roughness: 0.2, clearcoat: 0.8,
+    emissive: 0x6b4308, emissiveIntensity: 0.5, envMapIntensity: 1.4
+  });
+  [2.02, 2.27].forEach(function (r, i) {
+    const ring = new T.Mesh(new T.TorusGeometry(r, i ? 0.014 : 0.022, 12, 128), goldMat.clone());
+    ring.material.transparent = i > 0;
+    ring.material.opacity = i ? 0.5 : 1;
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -1.925;
+    scene.add(ring);
+  });
+
+  const shadowCanvas = document.createElement("canvas");
+  shadowCanvas.width = shadowCanvas.height = 256;
+  const sctx = shadowCanvas.getContext("2d");
+  const grad = sctx.createRadialGradient(128, 128, 8, 128, 128, 128);
+  grad.addColorStop(0, "rgba(0,0,0,.58)");
+  grad.addColorStop(0.55, "rgba(0,0,0,.24)");
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  sctx.fillStyle = grad;
+  sctx.fillRect(0, 0, 256, 256);
+  const shadowTex = new T.CanvasTexture(shadowCanvas);
+  const shadow = new T.Mesh(
+    new T.PlaneGeometry(6.4, 6.4),
+    new T.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.72, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = -2.11;
+  scene.add(shadow);
+
+  const moteCount = 130;
+  const motePos = new Float32Array(moteCount * 3);
+  const moteBase = new Float32Array(moteCount);
+  const moteSpeed = new Float32Array(moteCount);
+  let moteSeed = 0x9e3779b9;
+  function rand() {
+    moteSeed = (Math.imul(moteSeed, 1664525) + 1013904223) >>> 0;
+    return moteSeed / 4294967296;
+  }
+  for (let i = 0; i < moteCount; i++) {
+    motePos[i * 3] = (rand() * 2 - 1) * 3.3;
+    motePos[i * 3 + 1] = (rand() * 2 - 1) * 2.8;
+    motePos[i * 3 + 2] = (rand() * 2 - 1) * 2.2;
+    moteBase[i] = rand() * 5.6;
+    moteSpeed[i] = 0.12 + rand() * 0.28;
+  }
+  const moteGeo = new T.BufferGeometry();
+  moteGeo.setAttribute("position", new T.BufferAttribute(motePos, 3));
+  const motes = new T.Points(moteGeo, new T.PointsMaterial({
+    color: 0xffdf8a, size: 0.036, transparent: true, opacity: 0.68,
+    blending: T.AdditiveBlending, depthWrite: false, sizeAttenuation: true
+  }));
+  scene.add(motes);
+
+  let composer = null;
+  if (A.EffectComposer && A.RenderPass && A.UnrealBloomPass && A.OutputPass) {
+    try {
+      composer = new A.EffectComposer(renderer);
+      composer.addPass(new A.RenderPass(scene, camera));
+      composer.addPass(new A.UnrealBloomPass(new T.Vector2(1, 1), 0.34, 0.52, 0.2));
+      composer.addPass(new A.OutputPass());
+    } catch (e) {
+      composer = null;
+    }
+  }
+
+  function resize() {
+    const rect = wrap.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width));
+    const h = Math.max(1, Math.round(rect.height));
+    renderer.setSize(w, h, false);
+    if (composer) composer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  resize();
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(wrap);
+  else window.addEventListener("resize", resize, { passive: true });
+
+  const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
+  wrap.addEventListener("pointermove", function (e) {
+    const r = wrap.getBoundingClientRect();
+    pointer.tx = ((e.clientX - r.left) / Math.max(1, r.width) - 0.5) * 2;
+    pointer.ty = ((e.clientY - r.top) / Math.max(1, r.height) - 0.5) * 2;
+  }, { passive: true });
+  wrap.addEventListener("pointerleave", function () { pointer.tx = 0; pointer.ty = 0; }, { passive: true });
+
+  const start = performance.now();
+  let raf = 0;
+  function frame(now) {
+    if (!reduce) raf = requestAnimationFrame(frame);
+    const t = reduce ? 0 : (now - start) / 1000;
+    pointer.x += (pointer.tx - pointer.x) * 0.075;
+    pointer.y += (pointer.ty - pointer.y) * 0.075;
+
+    vesselGroup.position.y = -0.1 + (reduce ? 0 : Math.sin(t * 0.85) * 0.045);
+    vesselGroup.rotation.y = (reduce ? 0 : Math.sin(t * 0.22) * 0.26) + pointer.x * 0.28;
+    vesselGroup.rotation.x = pointer.y * 0.07;
+    camera.position.x = pointer.x * 0.32;
+    camera.position.y = 0.35 - pointer.y * 0.22 + (reduce ? 0 : Math.sin(t * 0.5) * 0.045);
+    camera.lookAt(0, -0.05, 0);
+
+    const pos = moteGeo.attributes.position.array;
+    for (let i = 0; i < moteCount; i++) {
+      const y = -2.5 + ((moteBase[i] + t * moteSpeed[i]) % 5.6);
+      pos[i * 3 + 1] = y;
+    }
+    moteGeo.attributes.position.needsUpdate = true;
+    motes.rotation.y = reduce ? 0 : t * 0.025;
+
+    if (composer) composer.render();
+    else renderer.render(scene, camera);
+  }
+  frame(performance.now());
+  wrap.classList.add("webgl-on");
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && !reduce && !raf) raf = requestAnimationFrame(frame);
+  });
+})();
+
+// Populate splash badges from the same live/snapshot data as the main view.
+(async function () {
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  let D;
+  try { D = await window.loadLive(); } catch (e) { D = window.KINTSUGI; }
+  if (!D) return;
+  const inv = Array.isArray(D.invariants) ? D.invariants : [];
+  const cycles = Array.isArray(D.cycles) ? D.cycles : [];
+  const attacks = Array.isArray(D.attacks) ? D.attacks : [];
+
+  const b1 = document.getElementById("badgeInvariants");
+  if (b1) b1.innerHTML = `<b>${inv.length}</b> invariant site${inv.length === 1 ? "" : "s"}`;
+
+  const b2 = document.getElementById("badgeSuite");
+  if (b2 && cycles.length) {
+    const first = cycles[0] || {};
+    const total0 = first.total != null ? first.total : 0;
+    const before = first.passedBefore != null ? first.passedBefore : 0;
+    const seq = [`${before}/${total0}`].concat(cycles.map(c => {
+      const after = c && c.passedAfter != null ? c.passedAfter : 0;
+      const total = c && c.total != null ? c.total : total0;
+      return `${after}/${total}`;
+    })).filter((v, i, a) => i === 0 || v !== a[i - 1]);
+    b2.innerHTML = `<b>${esc(seq.join(" → "))}</b> suite`;
+  }
+
+  const b3 = document.getElementById("badgeGens");
+  if (b3 && cycles.length) {
+    const branches = cycles.map((c, i) => {
+      const raw = (c && c.branch) || `gen-${String(i + 1).padStart(3, "0")}`;
+      const parts = String(raw).split("/");
+      return parts[parts.length - 1];
+    });
+    b3.innerHTML = `<b>${esc(branches.join(" → "))}</b> gold rings`;
+  }
+
+  const statAttacks = document.getElementById("statAttacks");
+  if (statAttacks) {
+    let maxAttacks = 0;
+    if (cycles.length) {
+      cycles.forEach((c, i) => {
+        const gen = c && c.cycle != null ? c.cycle : i + 1;
+        const count = attacks.filter(a => a && (a.cycle === gen || a.generation === gen)).length;
+        if (count > maxAttacks) maxAttacks = count;
+      });
+      if (!maxAttacks && attacks.length) maxAttacks = Math.min(3, attacks.length);
+    } else {
+      maxAttacks = Math.min(3, attacks.length);
+    }
+    statAttacks.textContent = maxAttacks ? String(maxAttacks) : "—";
+  }
+})();
+</script>
 </body>
 </html>
