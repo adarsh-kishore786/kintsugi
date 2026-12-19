@@ -44,10 +44,11 @@ entries carrying the recovered state's contents.
 ## Liveness floor (judged in fault-free windows only)
 
 ### 6. `liveness-floor`
-In any fault-free window of sufficient length: every `put` must be
-acknowledged, and every `get` must return the last value acked for that
-key in the trace so far. A put addressed to any node must still
-result in an ack by the window's end — how the store routes, proxies, or
+In any fault-free window of sufficient length: every `put` and `delete`
+must be acknowledged, and every `get` must return the last acked state
+for that key in the trace so far (the acked value, or a miss after an
+acked delete). An operation addressed to any node must still result in
+an ack by the window's end — how the store routes, proxies, or
 coordinates internally is its own business; the floor judges the
 outcome, not the route.
 
@@ -66,16 +67,20 @@ long enough that a correct store has no excuse), not a checker rule.
 ## Regime rules (how the checker chooses its instrument)
 
 1. Segment the trace into fault-free and fault-active windows; fault
-   events in the schedule are the boundaries.
-2. Fault-free window → liveness floor, via diff against the
-   synchronous oracle's expected values.
+   trace entries (`crash`, `restart`, `partition`, `heal`, `drop`,
+   `delay`) are the boundaries. A window is fault-active while any node
+   is crashed or any link is partitioned.
+2. Fault-free window → liveness floor, via the checker's clean-window
+   rules: every scheduled `put`/`delete` must be acked by the window's
+   end, and reads are compared against the last acked write/delete for
+   that key (conditioned on the trace's own acks/rejects).
 3. Fault-active window → safety invariants only. No expected values
-   exist there: refusal is legal, coordination outcomes are not
-   predetermined, and an oracle asked in this window would punish
-   correct behavior (the CAP inversion).
+   exist there: refusal is legal and coordination outcomes are not
+   predetermined.
 4. Bounded histories: expected values apply only to ops whose order is
    forced by an intervening ack. A read concurrent with an in-flight
-   write has two legal answers and is not diffed.
+   (accepted but not yet acked or rejected) write has two legal answers
+   and is skipped.
 5. Overlap: a wrong value in a clean window is both a #6 miss and a #1
    violation — assign it to #6 (the diff finds it first) so a verdict
    never double-names one failure.

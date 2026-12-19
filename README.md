@@ -35,51 +35,44 @@ knowledge), `research/questions.md` (open study questions).
   ordering; `Run`, `Replay`, `ParseTrace`, `LoadTrace` are wired.
   `store/tests/invariants_test.go` remains as illustrative checker
   examples, not the production checker.
-- **CLI (`tools/` + `main.go`):** real backends wired through
+- **Entry point:** root `main.go` starts the agent-loop infrastructure:
+  `go run . --agents N --loops M` (aliases for `--attack-fanout` /
+  `--cycles`, plus the existing harness flags and subcommands). The
+  agent-facing `kintsugi` tool binary is built from `cmd/kintsugi`.
+- **Tool CLI (`cmd/kintsugi`, `tools/`):** real backends wired through
   `tools/cli/adapters`:
   - `attack generate`, `attack validate` (generator + bounds validator;
     `--seed` is required, `--generation` enforces the manifest quota,
     and batch validation deduplicates within the dry-run batch)
   - `verify run`, `verify check`, `verify replay` (trace/verdict/determinism)
-  - `orchestrate admit`, `feedback`, `patch`, `loop`, `serve` (admission
-    door + manifest, feedback records, scored patch evaluation,
-    LLM-backed heal/attack dispatch in the live generation loop,
-    candidate-diff dedup across generations, configurable
-    `--attack-fanout`, read-only dashboard API)
-- **Harness (`agents/`):** v3 implemented per `agents/DESIGN.md` —
+- **Agent infra (`agents/infra`):** v3 implemented per `agents/DESIGN.md` —
   Google ADK Go v2 `LlmAgent`s + workflow graph, `nexusModel` adapter
-  over Fireworks Nexus (`auto`), real verifier/validator via
-  `agents/tools`, temp-copy cascade, branch chain, telemetry
-  (`attempts.jsonl`, `cycles.jsonl`), `report`/`serve`/`reset`. Train
-  suite now holds `seed-001..003` plus admitted `attack-001..006`; two
-  cycles have been recorded (`gen-001`, `gen-002`).
-  - **Remaining placeholder:** `agents/tools.Placeholder.Admit` still
-    writes directly into `agents/suite/train/` and does not yet call the
-    now-implemented `orchestrate.Admit` (no manifest/hash door). This is
-    the one remaining stub in the harness.
-- **Dashboards:** two read-only views:
-  - `go run ./agents serve` — embedded live harness dashboard on `:8787`
-    (`/`, `/api/state`), fed by `agents/results/`.
-  - `go run . orchestrate serve` — read-only API on `:8080`
-    (`/api/stats`, `/api/results`, `/api/events` SSE). `web/` is a minimal
-    Vite/TypeScript page polling those endpoints (dev proxy in
-    `web/vite.config.ts`); it is not yet embedded/served by the Go
-    server.
+  over Fireworks Nexus (`auto`), admission/evaluation seam in
+  `agents/infra/tools`, mandatory fingerprint/novelty feedback, temp-copy
+  cascade, branch chain, telemetry (`attempts.jsonl`, `cycles.jsonl`),
+  `report`/`serve`/`reset`/`scale`/`suite`. Train suite holds seeds plus
+  admitted attacks; two cycles have been recorded (`gen-001`, `gen-002`).
+- **Dashboard:** `go run . serve` — embedded live harness dashboard on
+  `:8787` (`/`, `/api/state`), fed by `agents/results/`. `web/` is a
+  standalone minimal Vite/TypeScript page (not wired to the harness).
 
 ## Layout
 
 ```
 store/          the store under test (stub on main; gen branches carry protocol) — ONLY dir agents may edit
-agents/         ADK Go v2 attack/heal harness, Nexus adapter, tools seam, eval, train suite, logs, embedded dashboard
+agents/infra/   agent-loop infra: ADK Go v2 harness, Nexus adapter, admission/eval tools, fingerprint, quality, eval
+agents/         suite, results, workspaces, DESIGN.md
 sim/            deterministic simulator, contracts, invariants
-tools/          CLI + backends: verify (checker), attack (generator/validator), orchestrate (admit/feedback/patch/loop/serve), cli
-web/            minimal TypeScript stats dashboard (polls orchestrate serve /api; never writes)
+tools/          agent tool backends: verify (checker), attack (generator/validator), cli
+cmd/kintsugi/   agent-facing kintsugi CLI binary
+web/            minimal TypeScript stats dashboard (standalone; never writes)
 demo/           human demo runbook, testbed, and 8 visualization pages (agents ignore)
 research/       human-only: anchor, design docs, study questions, digests (agents ignore)
 ```
 
-`make build` produces the `./kintsugi` CLI; `bin/` holds demo binaries
-(`kintsugi-agents`, `kintsugi-testbed`).
+`make build` produces the agent-facing `./kintsugi` CLI (from
+`cmd/kintsugi`) and the launcher `bin/kintsugi-agents` (from root
+`main.go`); `bin/` also holds demo binaries (`kintsugi-testbed`).
 
 ## The frozen API
 
@@ -107,27 +100,25 @@ Delete(key string) bool       // acknowledged?
 ## Run
 
 ```sh
-make build                                      # build ./kintsugi CLI
+make build                                      # build ./kintsugi tool + bin/kintsugi-agents launcher
 make test                                       # all Go tests
 make demo                                       # dashboards + testbed verify + 2 live cycles + report
 
-go run . verify run --schedule agents/suite/train/seed-001.json
-go run . verify check --schedule <file> --trace <file>
-go run . verify replay --schedule <file> --times 100
-go run . attack validate --proposal <file|dir|stdin>
-go run . orchestrate admit --proposals <dir> --generation N
-go run . orchestrate feedback --generation N
-go run . orchestrate patch --diff <file> --suite train
-go run . orchestrate loop --budget generations=2 --admission live --attack-fanout 3
-go run . orchestrate serve --port 8080
+go run . --agents 3 --loops 2                   # start the agent-loop infra (needs Nexus key)
+go run . metrics                                # agent evaluation snapshot (results/metrics.json)
+go run . report                                 # report.json + report.html
+go run . serve                                  # live harness dashboard :8787
+go run . reset                                  # clean runtime demo state
+go run . suite                                  # generate anchor train + sealed heldout suites
+go run . scale -fanouts 1,5,25 -wall 10m        # scaling experiment arms
+go run ./agents/infra/eval -schedules suites/train   # evaluate schedules directly
 
-go run ./agents -cycles 2                       # ADK attack/heal harness (needs Nexus key)
-go run ./agents report                          # report.json + report.html
-go run ./agents serve                           # live harness dashboard :8787
-go run ./agents reset                           # clean runtime demo state
-go run ./agents/eval -schedules agents/suite/train   # evaluate schedules directly
-
-cd web && npm run dev                           # web stats page (proxies /api to :8080)
+./kintsugi verify run --schedule suites/train/seed-001.json
+./kintsugi verify check --schedule <file> --trace <file>
+./kintsugi verify replay --schedule <file> --times 100
+./kintsugi attack generate --seed 5 --count 1 --profile mixed --out suites/train
+./kintsugi attack validate --proposal <file|dir|stdin>
+# or without building: go run ./cmd/kintsugi verify run ...
 
 make viz                                        # visualization gallery hub (:8091)
 make viz-village                                # gamified views: 2.5D isometric TH10 village, fortress, kintsugi,
@@ -145,9 +136,3 @@ See `demo/README.md` for the full demo runbook (testbed demo, live dashboard, pr
 The agents harness resolves the Nexus key from `FIREWORKS_API_KEY` /
 `NEXUS_API_KEY`, falling back to the local OpenCode Nexus provider
 config for development.
-
-The CLI `orchestrate loop` dispatch layer uses explicit environment
-configuration only: set `NEXUS_BASE_URL` (optional; defaults to
-Fireworks) and `FIREWORKS_API_KEY` or `NEXUS_API_KEY` to enable heal /
-attack model calls. Without them, the loop stays deterministic and
-consumes the on-disk `proposals/` and `proposals/patches/` queues.

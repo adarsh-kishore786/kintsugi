@@ -20,15 +20,5 @@ func Commands() []cli.Command {
 				{Name: "check", Summary: "trace -> verdict", Run: Check},
 			},
 		},
-		{
-			Name: "orchestrate", Summary: "harness/orchestrator operations",
-			Children: []cli.Command{
-				{Name: "admit", Summary: "proposal -> suite (the door)", Run: Admit},
-				{Name: "feedback", Summary: "per-schedule feedback records", Run: Feedback},
-				{Name: "patch", Summary: "diff -> scored candidate", Run: Patch},
-				{Name: "loop", Summary: "generations: the product", Run: Loop},
-				{Name: "serve", Summary: "dashboard endpoint (read-only)", Run: Serve},
-			},
-		},
 	}
 }

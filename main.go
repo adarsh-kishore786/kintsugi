@@ -1,16 +1,19 @@
-// kintsugi is the thin entry point for the kintsugi CLI.
+// kintsugi is the entry point for the agent-loop infrastructure.
 //
-// Command wiring lives in tools/cli/adapters.
+// Run `go run . --agents 3 --loops 2` to start the attack/heal loop.
+// The agent-facing `kintsugi` CLI tool lives in cmd/kintsugi.
 package main
 
 import (
+	"fmt"
 	"os"
 
-	"github.com/adarsh-kishore786/kintsugi/tools/cli"
-	"github.com/adarsh-kishore786/kintsugi/tools/cli/adapters"
+	"github.com/adarsh-kishore786/kintsugi/agents/infra"
 )
 
 func main() {
-	ctx := &cli.Context{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
-	os.Exit(cli.Run(ctx, adapters.Commands(), os.Args[1:]))
+	if err := infra.Main(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "kintsugi:", err)
+		os.Exit(1)
+	}
 }
