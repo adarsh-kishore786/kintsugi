@@ -32,7 +32,9 @@ Two adversarial loops around the frozen testbed:
   `read_schedule`, `list_schedules`), parallel per cycle, modes
   round-robin: M1 hypothesis-from-invariant, M2 mutation of one parent
   schedule, M3 swarm (fault-kind subset from the target cell, enforced
-  after parsing). One self-repair round on validator rejection. Each
+  after parsing). Each round is capped at 12 model calls
+  (`--attack-llm-calls`); every attack tool response carries a budget
+  note. One self-repair round on validator rejection. Each
   agent gets a target cell from the deterministic cell ledger
   (`agents/results/cells.jsonl`): 24 cells (6 invariants x 4 fault
   families), split ~50% empty / 30% sparse / 20% free, sorted by

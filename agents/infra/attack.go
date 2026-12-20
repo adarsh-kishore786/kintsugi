@@ -26,24 +26,25 @@ import (
 )
 
 type attackConfig struct {
-	Root        string
-	Tools       tools.Tools
-	Client      *nexusClient
-	ResultsDir  string
-	SuiteDir    string
-	NearMissDir string
-	StoreDir    string
-	Branch      string
-	Cycle       int
-	Fanout      int
-	MaxTokens   int
-	Temperature float64
-	Failures    []tools.ScheduleResult
-	ArchiveDirs []string
-	NextSeq     int
-	submitted   *atomic.Int64
-	admitted    *atomic.Int64
-	admitMu     *sync.Mutex
+	Root          string
+	Tools         tools.Tools
+	Client        *nexusClient
+	ResultsDir    string
+	SuiteDir      string
+	NearMissDir   string
+	StoreDir      string
+	Branch        string
+	Cycle         int
+	Fanout        int
+	MaxTokens     int
+	MaxModelCalls int
+	Temperature   float64
+	Failures      []tools.ScheduleResult
+	ArchiveDirs   []string
+	NextSeq       int
+	submitted     *atomic.Int64
+	admitted      *atomic.Int64
+	admitMu       *sync.Mutex
 }
 
 type attackOutcome struct {
@@ -207,6 +208,11 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 	userID := "kintsugi"
 	sessionID := fmt.Sprintf("attack-g%d-%d", cfg.Cycle, idx+1)
 
+	maxCalls := cfg.MaxModelCalls
+	if maxCalls <= 0 {
+		maxCalls = 12
+	}
+
 	message := userPrompt
 	var sched sim.Schedule
 	found := false
@@ -283,6 +289,14 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 					return resp, respErr
 				},
 			},
+			AfterToolCallbacks: []llmagent.AfterToolCallback{
+				func(_ agent.Context, _ tool.Tool, _, result map[string]any, err error) (map[string]any, error) {
+					if err == nil && result != nil {
+						result["budget"] = attackBudgetNote(modelSeq, maxCalls)
+					}
+					return result, err
+				},
+			},
 		})
 		if cbErr != nil {
 			rec.Error = cbErr.Error()
@@ -301,7 +315,7 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 			break
 		}
 		var runErr error
-		for _, e := range rr.Run(ctx, userID, sessionID+fmt.Sprintf("-r%d", round), genai.NewContentFromText(message, "user"), agent.RunConfig{MaxLLMCalls: 8}) {
+		for _, e := range rr.Run(ctx, userID, sessionID+fmt.Sprintf("-r%d", round), genai.NewContentFromText(message, "user"), agent.RunConfig{MaxLLMCalls: maxCalls}) {
 			if e != nil {
 				runErr = e
 				break
@@ -493,6 +507,23 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 	res.AdmittedPath = admitRes.Path
 	res.AdmittedResult = &v
 	return res
+}
+
+// attackBudgetNote reports model calls used in one attack round. The
+// harness appends it to every attack tool response so the agent proposes
+// its JSON schedule before the cap.
+func attackBudgetNote(used, max int) string {
+	if max <= 0 {
+		max = 1
+	}
+	switch {
+	case used >= max-1:
+		return fmt.Sprintf("budget: %d/%d model calls used - last call before the cap: return your JSON proposal now", used, max)
+	case used > max/2:
+		return fmt.Sprintf("budget: %d/%d model calls used - start converging; return your JSON proposal in your next reply", used, max)
+	default:
+		return fmt.Sprintf("budget: %d/%d model calls used - tools run freely; keep exploring while you need evidence", used, max)
+	}
 }
 
 // modeTemperature returns the sampling temperature for one attack mode.

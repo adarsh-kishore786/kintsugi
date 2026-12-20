@@ -28,22 +28,23 @@ import (
 )
 
 type runConfig struct {
-	root          string
-	suiteDir      string
-	resultsDir    string
-	cycles        int
-	attack        bool
-	attackFanout  int
-	maxPatches    int
-	maxModelCalls int
-	maxTokens     int
-	temperature   float64
-	branchPrefix  string
-	baseBranch    string
-	spendCap      float64
-	plateau       int
-	maxErrors     int
-	refactorEvery int
+	root             string
+	suiteDir         string
+	resultsDir       string
+	cycles           int
+	attack           bool
+	attackFanout     int
+	maxPatches       int
+	maxModelCalls    int
+	attackModelCalls int
+	maxTokens        int
+	temperature      float64
+	branchPrefix     string
+	baseBranch       string
+	spendCap         float64
+	plateau          int
+	maxErrors        int
+	refactorEvery    int
 }
 
 // Main runs the agent-loop infrastructure with CLI args (excluding the
@@ -80,6 +81,7 @@ func Main(args []string) error {
 	attack := fs.Bool("attack", true, "run the attack fan-out each cycle")
 	maxPatches := fs.Int("heal-patches", 8, "max patch proposals per heal cycle")
 	maxModelCalls := fs.Int("heal-llm-calls", 10, "max model calls per heal patch attempt")
+	attackModelCalls := fs.Int("attack-llm-calls", 12, "max model calls per attack attempt round")
 	maxTokens := fs.Int("max-tokens", 32768, "max completion tokens per call (auto-retried doubled once on finish_reason=length)")
 	temperature := fs.Float64("temperature", -1, "sampling temperature (-1 omits it)")
 	branchPrefix := fs.String("branch-prefix", "kintsugi/gen", "branch prefix for the evolution chain")
@@ -109,22 +111,23 @@ func Main(args []string) error {
 		return err
 	}
 	cfg := runConfig{
-		root:          absRoot,
-		suiteDir:      *suiteDir,
-		resultsDir:    *resultsDir,
-		cycles:        cycles,
-		attack:        *attack,
-		attackFanout:  attackFanout,
-		maxPatches:    *maxPatches,
-		maxModelCalls: *maxModelCalls,
-		maxTokens:     *maxTokens,
-		temperature:   *temperature,
-		branchPrefix:  *branchPrefix,
-		baseBranch:    *baseBranch,
-		spendCap:      *spendCap,
-		plateau:       *plateau,
-		maxErrors:     *maxErrors,
-		refactorEvery: *refactorEvery,
+		root:             absRoot,
+		suiteDir:         *suiteDir,
+		resultsDir:       *resultsDir,
+		cycles:           cycles,
+		attack:           *attack,
+		attackFanout:     attackFanout,
+		maxPatches:       *maxPatches,
+		maxModelCalls:    *maxModelCalls,
+		attackModelCalls: *attackModelCalls,
+		maxTokens:        *maxTokens,
+		temperature:      *temperature,
+		branchPrefix:     *branchPrefix,
+		baseBranch:       *baseBranch,
+		spendCap:         *spendCap,
+		plateau:          *plateau,
+		maxErrors:        *maxErrors,
+		refactorEvery:    *refactorEvery,
 	}
 	if cfg.suiteDir == "" {
 		cfg.suiteDir = filepath.Join(absRoot, "suites", "train")

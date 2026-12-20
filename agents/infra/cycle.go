@@ -108,21 +108,22 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 		}
 		fmt.Printf("-- phase 1: attack fan-out (%d parallel ADK agents, modes hypothesis/mutation/swarm) --\n", cfg.attackFanout)
 		aout := runAttackFanout(ctx, attackConfig{
-			Root:        cfg.root,
-			Tools:       tr,
-			Client:      client,
-			ResultsDir:  cfg.resultsDir,
-			SuiteDir:    cfg.suiteDir,
-			NearMissDir: nearMissDir,
-			StoreDir:    bi.storeDir(),
-			Branch:      bi.Branch,
-			Cycle:       attempt,
-			Fanout:      cfg.attackFanout,
-			MaxTokens:   cfg.maxTokens,
-			Temperature: cfg.temperature,
-			Failures:    failingResults(st.Results),
-			ArchiveDirs: archiveStoreDirsForBase(cfg.resultsDir, bi.Base, 4),
-			NextSeq:     st.AttackSeq + 1,
+			Root:          cfg.root,
+			Tools:         tr,
+			Client:        client,
+			ResultsDir:    cfg.resultsDir,
+			SuiteDir:      cfg.suiteDir,
+			NearMissDir:   nearMissDir,
+			StoreDir:      bi.storeDir(),
+			Branch:        bi.Branch,
+			Cycle:         attempt,
+			Fanout:        cfg.attackFanout,
+			MaxTokens:     cfg.maxTokens,
+			MaxModelCalls: cfg.attackModelCalls,
+			Temperature:   cfg.temperature,
+			Failures:      failingResults(st.Results),
+			ArchiveDirs:   archiveStoreDirsForBase(cfg.resultsDir, bi.Base, 4),
+			NextSeq:       st.AttackSeq + 1,
 		})
 		st.AttackSeq += cfg.attackFanout
 		for _, rec := range aout.Records {
