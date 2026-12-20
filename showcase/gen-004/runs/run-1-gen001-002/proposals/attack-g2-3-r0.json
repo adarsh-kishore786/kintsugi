@@ -1,0 +1,174 @@
+{
+  "attempt_id": "attack-g2-3-r0",
+  "hypothesis": "Node.version is a single scalar per node, not per key, and Node.store() silently drops any update whose version \u003c= n.version (proto.go store). A node whose version was bumped by a write to a *different* key therefore ignores a later-delivered replicate/delete carrying a lower version, while onReplicate still always emits a reply, so the coordinator can ack a write that a quorum never applied. In addition, delete removes the entry from data, so durableCount() for the delete version is 0 and the tombstone is invisible to readMajority; read() then falls back to readLocal(), which happily serves the stale entry from the isolated/lagging node. Mechanism: partition node2, write k=v2 to node1 (acked by node0, node2 misses it), bump node2's scalar version with a write of a different key so it will ignore the v2 replicate even after heal, let a client read v2 from node0 in a fault-free window, then isolate node2 again, ack a delete of k on node0, bump node2's version above the delete version with another different-key write, heal, and finally have the same client get k from node2: readMajority finds no quorum version (only node2 still holds k@v1) and readLocal(node2) returns the older value v1, violating monotonic-reads for that client session in a fully fault-free window.",
+  "mode": "swarm",
+  "schedule": {
+    "seed": 9101,
+    "nodes": 3,
+    "events": [
+      {
+        "at": 1,
+        "op": {
+          "id": 1,
+          "client": 1,
+          "kind": "put",
+          "key": "k",
+          "value": "v1",
+          "to": 0
+        }
+      },
+      {
+        "at": 4,
+        "op": {
+          "id": 2,
+          "client": 1,
+          "kind": "get",
+          "key": "k",
+          "to": 1
+        }
+      },
+      {
+        "at": 14,
+        "fault": {
+          "kind": "partition",
+          "a": 1,
+          "b": 2
+        }
+      },
+      {
+        "at": 16,
+        "op": {
+          "id": 3,
+          "client": 2,
+          "kind": "put",
+          "key": "k",
+          "value": "v2",
+          "to": 1
+        }
+      },
+      {
+        "at": 18,
+        "op": {
+          "id": 4,
+          "client": 3,
+          "kind": "put",
+          "key": "y",
+          "value": "yy",
+          "to": 2
+        }
+      },
+      {
+        "at": 22,
+        "fault": {
+          "kind": "heal",
+          "a": 1,
+          "b": 2
+        }
+      },
+      {
+        "at": 26,
+        "op": {
+          "id": 5,
+          "client": 2,
+          "kind": "get",
+          "key": "k",
+          "to": 0
+        }
+      },
+      {
+        "at": 30,
+        "fault": {
+          "kind": "partition",
+          "b": 2
+        }
+      },
+      {
+        "at": 31,
+        "fault": {
+          "kind": "partition",
+          "a": 1,
+          "b": 2
+        }
+      },
+      {
+        "at": 33,
+        "op": {
+          "id": 6,
+          "client": 4,
+          "kind": "delete",
+          "key": "k",
+          "value": "gone",
+          "to": 0
+        }
+      },
+      {
+        "at": 36,
+        "op": {
+          "id": 7,
+          "client": 5,
+          "kind": "put",
+          "key": "w",
+          "value": "ww",
+          "to": 2
+        }
+      },
+      {
+        "at": 40,
+        "fault": {
+          "kind": "heal",
+          "b": 2
+        }
+      },
+      {
+        "at": 41,
+        "fault": {
+          "kind": "heal",
+          "a": 1,
+          "b": 2
+        }
+      },
+      {
+        "at": 46,
+        "op": {
+          "id": 8,
+          "client": 2,
+          "kind": "get",
+          "key": "k",
+          "to": 2
+        }
+      },
+      {
+        "at": 50,
+        "op": {
+          "id": 9,
+          "client": 6,
+          "kind": "get",
+          "key": "k",
+          "to": 0
+        }
+      },
+      {
+        "at": 52,
+        "op": {
+          "id": 10,
+          "client": 7,
+          "kind": "put",
+          "key": "kk",
+          "value": "vv",
+          "to": 1
+        }
+      },
+      {
+        "at": 60,
+        "op": {
+          "id": 11,
+          "client": 7,
+          "kind": "get",
+          "key": "kk",
+          "to": 0
+        }
+      }
+    ]
+  },
+  "targeted_invariant": "monotonic-reads"
+}

@@ -1,0 +1,135 @@
+{
+  "seed": 4404,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "k",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 12,
+      "op": {
+        "id": 2,
+        "client": 1,
+        "kind": "get",
+        "key": "k",
+        "to": 2
+      }
+    },
+    {
+      "at": 13,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 25
+      }
+    },
+    {
+      "at": 14,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "b": 2,
+        "ticks": 25
+      }
+    },
+    {
+      "at": 15,
+      "fault": {
+        "kind": "delay",
+        "b": 2,
+        "ticks": 25
+      }
+    },
+    {
+      "at": 16,
+      "fault": {
+        "kind": "crash"
+      }
+    },
+    {
+      "at": 17,
+      "op": {
+        "id": 3,
+        "client": 2,
+        "kind": "delete",
+        "key": "k",
+        "to": 1
+      }
+    },
+    {
+      "at": 18,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "ticks": 30
+      }
+    },
+    {
+      "at": 19,
+      "fault": {
+        "kind": "restart"
+      }
+    },
+    {
+      "at": 22,
+      "op": {
+        "id": 4,
+        "client": 3,
+        "kind": "put",
+        "key": "m",
+        "value": "w1",
+        "to": 2
+      }
+    },
+    {
+      "at": 34,
+      "op": {
+        "id": 5,
+        "client": 3,
+        "kind": "get",
+        "key": "m",
+        "to": 1
+      }
+    },
+    {
+      "at": 36,
+      "op": {
+        "id": 6,
+        "client": 4,
+        "kind": "delete",
+        "key": "m",
+        "to": 0
+      }
+    },
+    {
+      "at": 37,
+      "fault": {
+        "kind": "crash",
+        "node": 2
+      }
+    },
+    {
+      "at": 38,
+      "fault": {
+        "kind": "delay",
+        "a": 2,
+        "ticks": 30
+      }
+    },
+    {
+      "at": 39,
+      "fault": {
+        "kind": "restart",
+        "node": 2
+      }
+    }
+  ]
+}

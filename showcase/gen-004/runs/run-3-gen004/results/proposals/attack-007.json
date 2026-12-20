@@ -1,0 +1,162 @@
+{
+  "seed": 7719,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "k1",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 12,
+      "op": {
+        "id": 2,
+        "client": 1,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 3,
+        "client": 2,
+        "kind": "put",
+        "key": "k2",
+        "value": "v2",
+        "to": 0
+      }
+    },
+    {
+      "at": 22,
+      "op": {
+        "id": 4,
+        "client": 2,
+        "kind": "put",
+        "key": "k3",
+        "value": "v3",
+        "to": 1
+      }
+    },
+    {
+      "at": 24,
+      "op": {
+        "id": 5,
+        "client": 3,
+        "kind": "delete",
+        "key": "k2",
+        "to": 0
+      }
+    },
+    {
+      "at": 26,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 8
+      }
+    },
+    {
+      "at": 28,
+      "fault": {
+        "kind": "delay",
+        "b": 2,
+        "ticks": 8
+      }
+    },
+    {
+      "at": 30,
+      "fault": {
+        "kind": "crash"
+      }
+    },
+    {
+      "at": 34,
+      "op": {
+        "id": 6,
+        "client": 4,
+        "kind": "put",
+        "key": "k4",
+        "value": "v4",
+        "to": 1
+      }
+    },
+    {
+      "at": 40,
+      "fault": {
+        "kind": "restart"
+      }
+    },
+    {
+      "at": 45,
+      "op": {
+        "id": 7,
+        "client": 5,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    },
+    {
+      "at": 50,
+      "op": {
+        "id": 8,
+        "client": 3,
+        "kind": "get",
+        "key": "k2",
+        "to": 0
+      }
+    },
+    {
+      "at": 55,
+      "op": {
+        "id": 9,
+        "client": 6,
+        "kind": "put",
+        "key": "k5",
+        "value": "v5",
+        "to": 2
+      }
+    },
+    {
+      "at": 58,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "b": 2,
+        "ticks": 6
+      }
+    },
+    {
+      "at": 60,
+      "fault": {
+        "kind": "crash",
+        "node": 2
+      }
+    },
+    {
+      "at": 66,
+      "fault": {
+        "kind": "restart",
+        "node": 2
+      }
+    },
+    {
+      "at": 72,
+      "op": {
+        "id": 10,
+        "client": 6,
+        "kind": "get",
+        "key": "k5",
+        "to": 2
+      }
+    }
+  ]
+}

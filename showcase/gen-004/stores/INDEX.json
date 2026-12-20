@@ -1,0 +1,180 @@
+{
+  "stores": [
+    {
+      "branch": "kintsugi/gen-001",
+      "commit": "1a94b21",
+      "dir": "stores/gen-001",
+      "files": [
+        {
+          "bytes": 269,
+          "file": "api.go",
+          "sha256": "cc93d5f0521220f708c0e3998a579b6ac11aa62dbcb7e6d24ebf734bcb7fd065"
+        },
+        {
+          "bytes": 4212,
+          "file": "contract.md",
+          "sha256": "92d14571e1beeb9a17f10925647510b5acfdc927d5990b6ed043c39d034cad40"
+        },
+        {
+          "bytes": 1732,
+          "file": "effect.go",
+          "sha256": "f1c4132971909a9864f30e07745fa2d6dad51b0ea8ff1f712ebfea47b11fb4f7"
+        },
+        {
+          "bytes": 899,
+          "file": "event.go",
+          "sha256": "3e0c9fc2905530f3dde5ba2326fc5f89cd4eac37447ad09f35bfa48ec1a477b8"
+        },
+        {
+          "bytes": 2414,
+          "file": "proto.go",
+          "sha256": "a02c325891d1cc7fd1c9c31a97e55a2dbf574184beb642c1c4ae38908499e2bc"
+        },
+        {
+          "bytes": 2835,
+          "file": "step.go",
+          "sha256": "cbd279848419200836248583ea641a14d8da30907b2cd61db0059ac395ab643d"
+        },
+        {
+          "bytes": 728,
+          "file": "store.go",
+          "sha256": "e7043b7c69f1ba650ed0d11c04b4d973e2247a5781c17ae79eab340ae27164a8"
+        }
+      ],
+      "fullCommit": "1a94b21c237600e458710e2a88843fc128b1bc59",
+      "generation": 1
+    },
+    {
+      "branch": "kintsugi/gen-002",
+      "commit": "00bdcbd",
+      "dir": "stores/gen-002",
+      "files": [
+        {
+          "bytes": 266,
+          "file": "api.go",
+          "sha256": "93b476ef3b15ac55638a4004eab7530225d69162edf66c8bc7d0a584de36d92d"
+        },
+        {
+          "bytes": 4212,
+          "file": "contract.md",
+          "sha256": "92d14571e1beeb9a17f10925647510b5acfdc927d5990b6ed043c39d034cad40"
+        },
+        {
+          "bytes": 1732,
+          "file": "effect.go",
+          "sha256": "f1c4132971909a9864f30e07745fa2d6dad51b0ea8ff1f712ebfea47b11fb4f7"
+        },
+        {
+          "bytes": 899,
+          "file": "event.go",
+          "sha256": "3e0c9fc2905530f3dde5ba2326fc5f89cd4eac37447ad09f35bfa48ec1a477b8"
+        },
+        {
+          "bytes": 1844,
+          "file": "proto.go",
+          "sha256": "fa4407ff14688c9faf656ca8d56579d6ce9f8828a6332947e09b7933cdb55788"
+        },
+        {
+          "bytes": 2329,
+          "file": "step.go",
+          "sha256": "b0c2f7ec78b5b28205a33927e9a0738b1ed990093efec1bbee9f02d11dd4bab1"
+        },
+        {
+          "bytes": 612,
+          "file": "store.go",
+          "sha256": "59a542292e49055aa2e739db37729718006414c23aa7fe29c4c614d80c7422d8"
+        }
+      ],
+      "fullCommit": "00bdcbd29f7981e07b47f616fe83561cda98d59c",
+      "generation": 2
+    },
+    {
+      "branch": "kintsugi/gen-003",
+      "commit": "c23d0a9",
+      "dir": "stores/gen-003",
+      "files": [
+        {
+          "bytes": 266,
+          "file": "api.go",
+          "sha256": "93b476ef3b15ac55638a4004eab7530225d69162edf66c8bc7d0a584de36d92d"
+        },
+        {
+          "bytes": 4212,
+          "file": "contract.md",
+          "sha256": "92d14571e1beeb9a17f10925647510b5acfdc927d5990b6ed043c39d034cad40"
+        },
+        {
+          "bytes": 1732,
+          "file": "effect.go",
+          "sha256": "f1c4132971909a9864f30e07745fa2d6dad51b0ea8ff1f712ebfea47b11fb4f7"
+        },
+        {
+          "bytes": 899,
+          "file": "event.go",
+          "sha256": "3e0c9fc2905530f3dde5ba2326fc5f89cd4eac37447ad09f35bfa48ec1a477b8"
+        },
+        {
+          "bytes": 1844,
+          "file": "proto.go",
+          "sha256": "fa4407ff14688c9faf656ca8d56579d6ce9f8828a6332947e09b7933cdb55788"
+        },
+        {
+          "bytes": 2282,
+          "file": "step.go",
+          "sha256": "99ee51dd2cfa2dc198c22ebc0466f5d8bc98fada341e7df624299f77659667e1"
+        },
+        {
+          "bytes": 612,
+          "file": "store.go",
+          "sha256": "59a542292e49055aa2e739db37729718006414c23aa7fe29c4c614d80c7422d8"
+        }
+      ],
+      "fullCommit": "c23d0a91093ffa6a0b4fdebf938385797fa8765d",
+      "generation": 3
+    },
+    {
+      "branch": "kintsugi/gen-004",
+      "commit": "759da4d",
+      "dir": "stores/gen-004",
+      "files": [
+        {
+          "bytes": 266,
+          "file": "api.go",
+          "sha256": "93b476ef3b15ac55638a4004eab7530225d69162edf66c8bc7d0a584de36d92d"
+        },
+        {
+          "bytes": 4212,
+          "file": "contract.md",
+          "sha256": "92d14571e1beeb9a17f10925647510b5acfdc927d5990b6ed043c39d034cad40"
+        },
+        {
+          "bytes": 1732,
+          "file": "effect.go",
+          "sha256": "f1c4132971909a9864f30e07745fa2d6dad51b0ea8ff1f712ebfea47b11fb4f7"
+        },
+        {
+          "bytes": 899,
+          "file": "event.go",
+          "sha256": "3e0c9fc2905530f3dde5ba2326fc5f89cd4eac37447ad09f35bfa48ec1a477b8"
+        },
+        {
+          "bytes": 1844,
+          "file": "proto.go",
+          "sha256": "fa4407ff14688c9faf656ca8d56579d6ce9f8828a6332947e09b7933cdb55788"
+        },
+        {
+          "bytes": 2214,
+          "file": "step.go",
+          "sha256": "228554f28a16a95e57659fa97efaaa2a4a44676ede1c61832d823c154f93a734"
+        },
+        {
+          "bytes": 612,
+          "file": "store.go",
+          "sha256": "59a542292e49055aa2e739db37729718006414c23aa7fe29c4c614d80c7422d8"
+        }
+      ],
+      "fullCommit": "759da4d5d19f38e8871b3f9d4aeb4f0b50b8ee68",
+      "generation": 4
+    }
+  ]
+}

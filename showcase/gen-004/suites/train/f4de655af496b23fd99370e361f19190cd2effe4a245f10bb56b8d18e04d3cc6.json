@@ -1,0 +1,124 @@
+{
+  "seed": 3301,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 1,
+      "op": {
+        "id": 1,
+        "client": 5,
+        "kind": "put",
+        "key": "k1",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 13,
+      "op": {
+        "id": 2,
+        "client": 5,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    },
+    {
+      "at": 20,
+      "fault": {
+        "kind": "partition",
+        "b": 1
+      }
+    },
+    {
+      "at": 22,
+      "op": {
+        "id": 3,
+        "client": 5,
+        "kind": "put",
+        "key": "k1",
+        "value": "v2",
+        "to": 0
+      }
+    },
+    {
+      "at": 30,
+      "op": {
+        "id": 4,
+        "client": 5,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    },
+    {
+      "at": 40,
+      "op": {
+        "id": 5,
+        "client": 5,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 50,
+      "op": {
+        "id": 6,
+        "client": 5,
+        "kind": "get",
+        "key": "k1",
+        "to": 1
+      }
+    },
+    {
+      "at": 56,
+      "op": {
+        "id": 7,
+        "client": 9,
+        "kind": "get",
+        "key": "k1",
+        "to": 1
+      }
+    },
+    {
+      "at": 60,
+      "fault": {
+        "kind": "heal",
+        "b": 1
+      }
+    },
+    {
+      "at": 62,
+      "op": {
+        "id": 8,
+        "client": 12,
+        "kind": "put",
+        "key": "k2",
+        "value": "v9",
+        "to": 0
+      }
+    },
+    {
+      "at": 72,
+      "op": {
+        "id": 9,
+        "client": 5,
+        "kind": "get",
+        "key": "k1",
+        "to": 1
+      }
+    },
+    {
+      "at": 78,
+      "op": {
+        "id": 10,
+        "client": 12,
+        "kind": "get",
+        "key": "k2",
+        "to": 2
+      }
+    }
+  ]
+}

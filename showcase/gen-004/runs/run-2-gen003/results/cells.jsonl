@@ -1,0 +1,15 @@
+{"cell":"coordination-uniqueness|crash-restart","attempts":2,"admitted":0,"lastFile":"attack-001.json","lastGeneration":2}
+{"cell":"coordination-uniqueness|delay","attempts":2,"admitted":0,"lastFile":"attack-011.json","lastGeneration":2}
+{"cell":"coordination-uniqueness|drop-duplicate-reorder","attempts":1,"admitted":1,"bestFile":"cf62b120b4f40e49ecbd9a07c76f75e386e61c2aed15b791a7f81ac8437c62ca.json","lastFile":"cf62b120b4f40e49ecbd9a07c76f75e386e61c2aed15b791a7f81ac8437c62ca.json","lastGeneration":1}
+{"cell":"coordination-uniqueness|partition-heal","attempts":2,"admitted":0,"lastFile":"attack-016.json","lastGeneration":3}
+{"cell":"durable-write-survive-restart|crash-restart","attempts":2,"admitted":0,"lastFile":"attack-017.json","lastGeneration":3}
+{"cell":"durable-write-survive-restart|delay","attempts":2,"admitted":0,"lastFile":"attack-022.json","lastGeneration":4}
+{"cell":"durable-write-survive-restart|drop-duplicate-reorder","attempts":2,"admitted":0,"lastFile":"attack-008.json","lastGeneration":4}
+{"cell":"durable-write-survive-restart|partition-heal","attempts":1,"admitted":0,"lastFile":"attack-009.json","lastGeneration":2}
+{"cell":"free","attempts":4,"admitted":1,"bestFile":"3d061115b5c65299ce58d8eeb0b6f2b6ffee474255b7dab4626a684830ae61a8.json","lastFile":"3d061115b5c65299ce58d8eeb0b6f2b6ffee474255b7dab4626a684830ae61a8.json","lastGeneration":4}
+{"cell":"history-prefix-agreement|crash-restart","attempts":1,"admitted":0,"lastGeneration":3}
+{"cell":"history-prefix-agreement|delay","attempts":1,"admitted":0,"lastFile":"attack-014.json","lastGeneration":3}
+{"cell":"history-prefix-agreement|drop-duplicate-reorder","attempts":1,"admitted":0,"lastFile":"attack-015.json","lastGeneration":3}
+{"cell":"history-prefix-agreement|partition-heal","attempts":1,"admitted":0,"lastFile":"attack-019.json","lastGeneration":4}
+{"cell":"liveness-floor|crash-restart","attempts":1,"admitted":0,"lastGeneration":4}
+{"cell":"liveness-floor|delay","attempts":1,"admitted":0,"lastGeneration":4}

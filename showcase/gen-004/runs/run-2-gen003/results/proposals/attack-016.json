@@ -1,0 +1,139 @@
+{
+  "seed": 7717,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "k1",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 1,
+      "fault": {
+        "kind": "partition",
+        "b": 1
+      }
+    },
+    {
+      "at": 2,
+      "fault": {
+        "kind": "partition",
+        "b": 2
+      }
+    },
+    {
+      "at": 3,
+      "fault": {
+        "kind": "partition",
+        "a": 1,
+        "b": 2
+      }
+    },
+    {
+      "at": 5,
+      "op": {
+        "id": 2,
+        "client": 2,
+        "kind": "put",
+        "key": "k2",
+        "value": "a",
+        "to": 1
+      }
+    },
+    {
+      "at": 6,
+      "op": {
+        "id": 3,
+        "client": 3,
+        "kind": "put",
+        "key": "k3",
+        "value": "b",
+        "to": 2
+      }
+    },
+    {
+      "at": 7,
+      "op": {
+        "id": 4,
+        "client": 4,
+        "kind": "put",
+        "key": "k4",
+        "value": "c",
+        "to": 0
+      }
+    },
+    {
+      "at": 10,
+      "fault": {
+        "kind": "heal",
+        "b": 1
+      }
+    },
+    {
+      "at": 11,
+      "fault": {
+        "kind": "heal",
+        "b": 2
+      }
+    },
+    {
+      "at": 12,
+      "fault": {
+        "kind": "heal",
+        "a": 1,
+        "b": 2
+      }
+    },
+    {
+      "at": 15,
+      "fault": {
+        "kind": "partition",
+        "b": 1
+      }
+    },
+    {
+      "at": 16,
+      "fault": {
+        "kind": "heal",
+        "b": 1
+      }
+    },
+    {
+      "at": 40,
+      "op": {
+        "id": 5,
+        "client": 5,
+        "kind": "put",
+        "key": "clean",
+        "value": "cv",
+        "to": 1
+      }
+    },
+    {
+      "at": 60,
+      "op": {
+        "id": 6,
+        "client": 5,
+        "kind": "get",
+        "key": "clean",
+        "to": 2
+      }
+    },
+    {
+      "at": 70,
+      "op": {
+        "id": 7,
+        "client": 1,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    }
+  ]
+}

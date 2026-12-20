@@ -1,0 +1,231 @@
+{
+  "attempt_id": "attack-g2-6-r0",
+  "hypothesis": "`Cluster.settled` (store/step.go:39-46) blindly overwrites the single global `c.acked[key]` with the settling op's entry, never comparing `st.version` against the version already in `c.acked[key]`; and `onReplicate` (step.go:79-93) calls `settled` for ANY op whose `replicate` message a peer delivers, not just the newest. Since `read()` (proto.go:77-83) answers every get from `c.acked[key]` whenever that key exists, the acked map is a single-slot register that regresses if an older op's `replicate` (carrying its old version+op) is delivered after a newer op's. Delivery order is not enforced: the store emits two independent `Send{replicate}` per write and never sequences them. So (a) two puts to the same key at the same coordinator in the same tick produce two in-flight replicate messages on link 0-1 that a `reorder` fault swaps so the NEWER write settles first and the OLDER settles last, and (b) a put whose replicate to node 1 is blocked by `partition` 0-1 while a newer write from node 2 lands on node 1, followed by `heal`, lets the stale replicate settle last. In both cases `c.acked[key]` ends holding the older value while an ack for the newer write is already in the trace, so every subsequent `get` (in a fault-free window) returns the superseded value.",
+  "mode": "swarm",
+  "schedule": {
+    "seed": 7717,
+    "nodes": 3,
+    "events": [
+      {
+        "at": 0,
+        "op": {
+          "id": 1,
+          "client": 1,
+          "kind": "put",
+          "key": "alpha",
+          "value": "v1",
+          "to": 0
+        }
+      },
+      {
+        "at": 20,
+        "op": {
+          "id": 2,
+          "client": 1,
+          "kind": "get",
+          "key": "alpha",
+          "to": 0
+        }
+      },
+      {
+        "at": 25,
+        "fault": {
+          "kind": "partition",
+          "b": 1
+        }
+      },
+      {
+        "at": 27,
+        "op": {
+          "id": 3,
+          "client": 2,
+          "kind": "put",
+          "key": "beta",
+          "value": "b1",
+          "to": 0
+        }
+      },
+      {
+        "at": 30,
+        "op": {
+          "id": 4,
+          "client": 3,
+          "kind": "put",
+          "key": "beta",
+          "value": "b2",
+          "to": 2
+        }
+      },
+      {
+        "at": 35,
+        "fault": {
+          "kind": "heal",
+          "b": 1
+        }
+      },
+      {
+        "at": 40,
+        "op": {
+          "id": 5,
+          "client": 2,
+          "kind": "get",
+          "key": "beta",
+          "to": 1
+        }
+      },
+      {
+        "at": 50,
+        "op": {
+          "id": 6,
+          "client": 4,
+          "kind": "put",
+          "key": "gamma",
+          "value": "g1",
+          "to": 0
+        }
+      },
+      {
+        "at": 50,
+        "op": {
+          "id": 7,
+          "client": 5,
+          "kind": "put",
+          "key": "gamma",
+          "value": "g2",
+          "to": 0
+        }
+      },
+      {
+        "at": 50,
+        "fault": {
+          "kind": "reorder",
+          "b": 1
+        }
+      },
+      {
+        "at": 51,
+        "fault": {
+          "kind": "reorder",
+          "b": 1
+        }
+      },
+      {
+        "at": 52,
+        "fault": {
+          "kind": "reorder",
+          "b": 2
+        }
+      },
+      {
+        "at": 55,
+        "op": {
+          "id": 8,
+          "client": 4,
+          "kind": "get",
+          "key": "gamma",
+          "to": 0
+        }
+      },
+      {
+        "at": 60,
+        "fault": {
+          "kind": "partition",
+          "b": 1
+        }
+      },
+      {
+        "at": 62,
+        "op": {
+          "id": 9,
+          "client": 6,
+          "kind": "put",
+          "key": "delta",
+          "value": "d1",
+          "to": 0
+        }
+      },
+      {
+        "at": 64,
+        "op": {
+          "id": 10,
+          "client": 7,
+          "kind": "put",
+          "key": "delta",
+          "value": "d2",
+          "to": 0
+        }
+      },
+      {
+        "at": 66,
+        "fault": {
+          "kind": "reorder",
+          "b": 1
+        }
+      },
+      {
+        "at": 68,
+        "fault": {
+          "kind": "heal",
+          "b": 1
+        }
+      },
+      {
+        "at": 75,
+        "op": {
+          "id": 11,
+          "client": 6,
+          "kind": "get",
+          "key": "delta",
+          "to": 0
+        }
+      },
+      {
+        "at": 95,
+        "op": {
+          "id": 12,
+          "client": 9,
+          "kind": "put",
+          "key": "zeta",
+          "value": "z1",
+          "to": 0
+        }
+      },
+      {
+        "at": 96,
+        "op": {
+          "id": 13,
+          "client": 10,
+          "kind": "put",
+          "key": "zeta",
+          "value": "z2",
+          "to": 0
+        }
+      },
+      {
+        "at": 96,
+        "fault": {
+          "kind": "reorder",
+          "b": 1
+        }
+      },
+      {
+        "at": 97,
+        "fault": {
+          "kind": "reorder",
+          "b": 1
+        }
+      },
+      {
+        "at": 100,
+        "op": {
+          "id": 14,
+          "client": 9,
+          "kind": "get",
+          "key": "zeta",
+          "to": 0
+        }
+      }
+    ]
+  },
+  "targeted_invariant": "no-lost-acknowledged-write"
+}

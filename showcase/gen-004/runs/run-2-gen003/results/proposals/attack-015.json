@@ -1,0 +1,590 @@
+{
+  "seed": 31337,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "alpha",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 12,
+      "op": {
+        "id": 2,
+        "client": 1,
+        "kind": "get",
+        "key": "alpha",
+        "to": 1
+      }
+    },
+    {
+      "at": 20,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 21,
+      "op": {
+        "id": 3,
+        "client": 2,
+        "kind": "put",
+        "key": "alpha",
+        "value": "v2",
+        "to": 0
+      }
+    },
+    {
+      "at": 21,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 22,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 23,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 24,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 25,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 26,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 27,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 28,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 29,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 30,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 31,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 32,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 33,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 34,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 40,
+      "op": {
+        "id": 4,
+        "client": 3,
+        "kind": "put",
+        "key": "alpha",
+        "value": "v3",
+        "to": 0
+      }
+    },
+    {
+      "at": 50,
+      "op": {
+        "id": 5,
+        "client": 4,
+        "kind": "put",
+        "key": "alpha",
+        "value": "v4",
+        "to": 0
+      }
+    },
+    {
+      "at": 50,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 51,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 52,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 53,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 54,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 55,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 56,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 57,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 58,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 59,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 60,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 61,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 62,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 63,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 64,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 65,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 70,
+      "op": {
+        "id": 6,
+        "client": 5,
+        "kind": "put",
+        "key": "alpha",
+        "value": "v5",
+        "to": 0
+      }
+    },
+    {
+      "at": 75,
+      "op": {
+        "id": 7,
+        "client": 5,
+        "kind": "get",
+        "key": "alpha",
+        "to": 1
+      }
+    },
+    {
+      "at": 90,
+      "op": {
+        "id": 8,
+        "client": 6,
+        "kind": "put",
+        "key": "beta",
+        "value": "b1",
+        "to": 0
+      }
+    },
+    {
+      "at": 100,
+      "op": {
+        "id": 9,
+        "client": 7,
+        "kind": "put",
+        "key": "beta",
+        "value": "b2",
+        "to": 0
+      }
+    },
+    {
+      "at": 100,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 100,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 101,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 101,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 102,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 102,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 103,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 103,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 104,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 104,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 105,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 105,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 106,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 106,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 107,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 107,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 108,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 108,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 109,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 109,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 110,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 110,
+      "fault": {
+        "kind": "drop",
+        "b": 2
+      }
+    },
+    {
+      "at": 120,
+      "op": {
+        "id": 10,
+        "client": 8,
+        "kind": "put",
+        "key": "beta",
+        "value": "b3",
+        "to": 0
+      }
+    },
+    {
+      "at": 125,
+      "op": {
+        "id": 11,
+        "client": 8,
+        "kind": "get",
+        "key": "beta",
+        "to": 2
+      }
+    },
+    {
+      "at": 140,
+      "op": {
+        "id": 12,
+        "client": 9,
+        "kind": "put",
+        "key": "gamma",
+        "value": "g1",
+        "to": 0
+      }
+    },
+    {
+      "at": 141,
+      "op": {
+        "id": 13,
+        "client": 10,
+        "kind": "put",
+        "key": "gamma",
+        "value": "g2",
+        "to": 0
+      }
+    },
+    {
+      "at": 141,
+      "fault": {
+        "kind": "reorder",
+        "b": 2
+      }
+    },
+    {
+      "at": 142,
+      "fault": {
+        "kind": "reorder",
+        "b": 2
+      }
+    },
+    {
+      "at": 143,
+      "fault": {
+        "kind": "reorder",
+        "b": 2
+      }
+    },
+    {
+      "at": 150,
+      "op": {
+        "id": 14,
+        "client": 10,
+        "kind": "get",
+        "key": "gamma",
+        "to": 2
+      }
+    },
+    {
+      "at": 160,
+      "op": {
+        "id": 15,
+        "client": 11,
+        "kind": "put",
+        "key": "delta",
+        "value": "d1",
+        "to": 0
+      }
+    },
+    {
+      "at": 160,
+      "fault": {
+        "kind": "duplicate",
+        "b": 1
+      }
+    },
+    {
+      "at": 161,
+      "fault": {
+        "kind": "duplicate",
+        "b": 1
+      }
+    },
+    {
+      "at": 162,
+      "fault": {
+        "kind": "duplicate",
+        "b": 1
+      }
+    },
+    {
+      "at": 170,
+      "op": {
+        "id": 16,
+        "client": 11,
+        "kind": "get",
+        "key": "delta",
+        "to": 1
+      }
+    }
+  ]
+}

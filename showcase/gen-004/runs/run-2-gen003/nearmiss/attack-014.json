@@ -1,0 +1,88 @@
+{
+  "seed": 314159,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "k",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 5,
+      "op": {
+        "id": 2,
+        "client": 2,
+        "kind": "put",
+        "key": "k",
+        "value": "v2",
+        "to": 1
+      }
+    },
+    {
+      "at": 5,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "b": 2,
+        "ticks": 80
+      }
+    },
+    {
+      "at": 6,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "b": 2,
+        "ticks": 80
+      }
+    },
+    {
+      "at": 10,
+      "op": {
+        "id": 3,
+        "client": 3,
+        "kind": "put",
+        "key": "k",
+        "value": "v3",
+        "to": 2
+      }
+    },
+    {
+      "at": 100,
+      "op": {
+        "id": 4,
+        "client": 1,
+        "kind": "get",
+        "key": "k",
+        "to": 2
+      }
+    },
+    {
+      "at": 200,
+      "op": {
+        "id": 5,
+        "client": 4,
+        "kind": "put",
+        "key": "w",
+        "value": "w1",
+        "to": 0
+      }
+    },
+    {
+      "at": 220,
+      "op": {
+        "id": 6,
+        "client": 4,
+        "kind": "get",
+        "key": "w",
+        "to": 2
+      }
+    }
+  ]
+}

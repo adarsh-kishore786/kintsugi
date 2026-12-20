@@ -1,0 +1,120 @@
+{
+  "attempt_id": "attack-g2-4-r0",
+  "hypothesis": "Node.version is a single per-node watermark shared by all keys (store/store.go), and Node.store (store/proto.go) silently returns when version \u003c= n.version, dropping out-of-order replicate writes. onReplicate (store/step.go) emits Confirm and the 'reply' message unconditionally, even when the store was a no-op, so the origin's onReply counts that peer as an acker and emits Ack for a write the peer never stored. Concretely: origin node0 applies put k=new at version V, its replicate messages to nodes 1 and 2 are delayed (delay faults 0-\u003e1, 0-\u003e2), and node2 then applies a later put 'bump' at version V+1 whose replicates raise node1's and node2's watermarks to V+1. When the delayed version-V replicate finally arrives at nodes 1 and 2 it is discarded by store() (V \u003c= V+1), yet both peers still reply, so node0 emits Ack for k=new while k=new exists only on node0. readMajority then finds durableCount(k,V)=1 \u003c quorum and skips it, while the stale k=old entry still present on nodes 1 and 2 has durableCount=2, so it returns 'old' for a later get - an acked write is lost. A second, independent backup uses the same readLocal fallback: a delete of key d is acked via node1 while the 0-\u003e2 link drops the delete replicate, leaving node2's stale d value to be served by readLocal after durableCount fails.",
+  "mode": "hypothesis",
+  "schedule": {
+    "seed": 7717,
+    "nodes": 3,
+    "events": [
+      {
+        "at": 1,
+        "op": {
+          "id": 1,
+          "client": 1,
+          "kind": "put",
+          "key": "k",
+          "value": "old",
+          "to": 2
+        }
+      },
+      {
+        "at": 15,
+        "op": {
+          "id": 2,
+          "client": 1,
+          "kind": "get",
+          "key": "k",
+          "to": 0
+        }
+      },
+      {
+        "at": 18,
+        "fault": {
+          "kind": "delay",
+          "b": 1,
+          "ticks": 15
+        }
+      },
+      {
+        "at": 18,
+        "fault": {
+          "kind": "delay",
+          "b": 2,
+          "ticks": 15
+        }
+      },
+      {
+        "at": 22,
+        "op": {
+          "id": 3,
+          "client": 2,
+          "kind": "put",
+          "key": "k",
+          "value": "new",
+          "to": 0
+        }
+      },
+      {
+        "at": 24,
+        "op": {
+          "id": 4,
+          "client": 3,
+          "kind": "put",
+          "key": "bump",
+          "value": "x",
+          "to": 2
+        }
+      },
+      {
+        "at": 60,
+        "op": {
+          "id": 5,
+          "client": 4,
+          "kind": "get",
+          "key": "k",
+          "to": 1
+        }
+      },
+      {
+        "at": 62,
+        "op": {
+          "id": 6,
+          "client": 5,
+          "kind": "put",
+          "key": "d",
+          "value": "dv",
+          "to": 1
+        }
+      },
+      {
+        "at": 64,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 66,
+        "op": {
+          "id": 7,
+          "client": 6,
+          "kind": "delete",
+          "key": "d",
+          "value": "del",
+          "to": 0
+        }
+      },
+      {
+        "at": 110,
+        "op": {
+          "id": 8,
+          "client": 7,
+          "kind": "get",
+          "key": "d",
+          "to": 2
+        }
+      }
+    ]
+  },
+  "targeted_invariant": "no-lost-acknowledged-write"
+}

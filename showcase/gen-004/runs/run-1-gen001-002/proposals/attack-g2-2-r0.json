@@ -1,0 +1,44 @@
+{
+  "attempt_id": "attack-g2-2-r0",
+  "hypothesis": "Two interacting defects. (1) `Node.store` (proto.go) gates every apply on a per-node *global* `n.version` (`if version \u003c= n.version { return }`), not a per-key version, and `Cluster.onReplicate` (step.go) still emits `Confirm` plus a `reply{version,op}` to the writer even when `store` silently dropped the write — so a node can acknowledge a version it never applied, and a later-versioned replicate of a different key bumps `n.version` and suppresses an older-versioned replicate for key k1. (2) `Node.store`'s delete branch just does `delete(n.data, key)` with no tombstone, and `Cluster.read` (proto.go) first tries `readMajority`, which requires `durableCount(key, e.version) \u003e= quorum` (exact version equality), then falls back to `readLocal(key, node)` which returns whatever that single node still holds. So once an acked delete removes k1 from the two nodes that held the newest version, `readMajority` finds no version with count \u003e= 2 and the fallback serves the *pre-delete* value still sitting on the lagging replica that was blocked from the delete replicate. Concretely: put k1=v1 (all 3 nodes, acked); delay 0-\u003e2 by 10 ticks so node 2 misses the replicate of k1=v2 (acked via node 1); node 2 then applies a higher-versioned write of k3, bumping its global n.version so the late k1=v2 replicate is dropped by `store` while node 2 still replies; drop 1-\u003e2 so the acked delete of k1 never reaches node 2. Node 2 keeps k1 at version 1, `readMajority` fails (count 1 \u003c quorum 2), and `readLocal` on node 2 returns the stale 'v1' after an acked v2 write and an acked delete.",
+  "mode": "mutation",
+  "schedule": {
+    "seed": 4096,
+    "nodes": 3,
+    "events": [
+      {
+        "at": 1,
+        "op": {
+          "id": 1,
+          "client": 1,
+          "kind": "put",
+          "key": "k1",
+          "value": "v1",
+          "to": 0
+        }
+      },
+      {
+        "at": 16,
+        "op": {
+          "id": 3,
+          "client": 2,
+          "kind": "put",
+          "key": "k1",
+          "value": "v2",
+          "to": 0
+        }
+      },
+      {
+        "at": 20,
+        "op": {
+          "id": 5,
+          "client": 1,
+          "kind": "get",
+          "key": "k1",
+          "to": 0
+        }
+      }
+    ]
+  },
+  "targeted_invariant": "no-lost-acknowledged-write"
+}

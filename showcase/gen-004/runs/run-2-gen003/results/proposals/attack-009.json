@@ -1,0 +1,160 @@
+{
+  "seed": 5150,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "alpha",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 10,
+      "op": {
+        "id": 2,
+        "client": 1,
+        "kind": "get",
+        "key": "alpha",
+        "to": 0
+      }
+    },
+    {
+      "at": 12,
+      "fault": {
+        "kind": "partition",
+        "a": 1
+      }
+    },
+    {
+      "at": 12,
+      "fault": {
+        "kind": "partition",
+        "a": 2
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 3,
+        "client": 2,
+        "kind": "put",
+        "key": "beta",
+        "value": "b1",
+        "to": 1
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 4,
+        "client": 3,
+        "kind": "put",
+        "key": "gamma",
+        "value": "g1",
+        "to": 2
+      }
+    },
+    {
+      "at": 35,
+      "op": {
+        "id": 5,
+        "client": 2,
+        "kind": "get",
+        "key": "beta",
+        "to": 1
+      }
+    },
+    {
+      "at": 36,
+      "op": {
+        "id": 6,
+        "client": 3,
+        "kind": "get",
+        "key": "gamma",
+        "to": 2
+      }
+    },
+    {
+      "at": 40,
+      "fault": {
+        "kind": "heal",
+        "a": 1
+      }
+    },
+    {
+      "at": 40,
+      "fault": {
+        "kind": "heal",
+        "a": 2
+      }
+    },
+    {
+      "at": 70,
+      "op": {
+        "id": 7,
+        "client": 1,
+        "kind": "put",
+        "key": "alpha",
+        "value": "v2",
+        "to": 1
+      }
+    },
+    {
+      "at": 70,
+      "op": {
+        "id": 8,
+        "client": 4,
+        "kind": "put",
+        "key": "delta",
+        "value": "d1",
+        "to": 2
+      }
+    },
+    {
+      "at": 85,
+      "op": {
+        "id": 9,
+        "client": 1,
+        "kind": "get",
+        "key": "alpha",
+        "to": 1
+      }
+    },
+    {
+      "at": 86,
+      "op": {
+        "id": 10,
+        "client": 4,
+        "kind": "get",
+        "key": "delta",
+        "to": 2
+      }
+    },
+    {
+      "at": 100,
+      "op": {
+        "id": 11,
+        "client": 5,
+        "kind": "put",
+        "key": "eps",
+        "value": "e1",
+        "to": 0
+      }
+    },
+    {
+      "at": 115,
+      "op": {
+        "id": 12,
+        "client": 5,
+        "kind": "get",
+        "key": "eps",
+        "to": 0
+      }
+    }
+  ]
+}
