@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 950" width="1440" height="950" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-dashed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+    </marker>
+  </defs>
+
+  <rect width="1440" height="950" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="40" y="42" font-size="24" font-weight="700" fill="#0f172a">Kintsugi — Architecture</text>
+  <text x="1360" y="42" font-size="13" fill="#64748b" text-anchor="end">attack + heal loops around a frozen testbed</text>
+
+  <!-- Agent Harness band -->
+  <rect x="40" y="64" width="1320" height="180" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="64" y="90" font-size="13" font-weight="700" fill="#334155" letter-spacing="0.5">AGENT HARNESS · agents/infra (ADK Go v2 · Nexus model)</text>
+
+  <!-- Attack -->
+  <rect x="80" y="112" width="250" height="104" rx="12" fill="#fff1f2" stroke="#fb7185" stroke-width="1.5"/>
+  <text x="205" y="144" font-size="14" font-weight="700" fill="#9f1239" text-anchor="middle">ATTACK LlmAgents</text>
+  <text x="205" y="166" font-size="11.5" fill="#475569" text-anchor="middle">3 per cycle · propose fault</text>
+  <text x="205" y="184" font-size="11.5" fill="#475569" text-anchor="middle">schedules (M1/M2/M3 modes)</text>
+
+  <line x1="330" y1="164" x2="378" y2="164" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Validate + Admit -->
+  <rect x="380" y="112" width="240" height="104" rx="12" fill="#fff7ed" stroke="#fb923c" stroke-width="1.5"/>
+  <text x="500" y="144" font-size="14" font-weight="700" fill="#9a3412" text-anchor="middle">Validate + Admit</text>
+  <text x="500" y="166" font-size="11.5" fill="#475569" text-anchor="middle">bounds · dedup · quota</text>
+  <text x="500" y="184" font-size="11.5" fill="#475569" text-anchor="middle">proposals/ → suites/train</text>
+
+  <!-- Heal -->
+  <rect x="760" y="112" width="240" height="104" rx="12" fill="#eff6ff" stroke="#60a5fa" stroke-width="1.5"/>
+  <text x="880" y="144" font-size="14" font-weight="700" fill="#1e3a8a" text-anchor="middle">HEAL LlmAgent</text>
+  <text x="880" y="166" font-size="11.5" fill="#475569" text-anchor="middle">1 per cycle · reads failures</text>
+  <text x="880" y="184" font-size="11.5" fill="#475569" text-anchor="middle">patches store/ via tools</text>
+
+  <line x1="1000" y1="164" x2="1048" y2="164" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Temp-copy Cascade -->
+  <rect x="1050" y="112" width="280" height="104" rx="12" fill="#f0fdfa" stroke="#2dd4bf" stroke-width="1.5"/>
+  <text x="1190" y="144" font-size="14" font-weight="700" fill="#115e59" text-anchor="middle">Temp-copy Cascade</text>
+  <text x="1190" y="166" font-size="11.5" fill="#475569" text-anchor="middle">evaluate patch in temp copy</text>
+  <text x="1190" y="184" font-size="11.5" fill="#475569" text-anchor="middle">zero regressions + strict gain</text>
+
+  <!-- Harness -> suites / branches -->
+  <path d="M500,216 L500,270 L390,270 L390,308" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="445" y="262" font-size="11.5" fill="#64748b" text-anchor="middle">admitted</text>
+
+  <path d="M1190,216 L1190,270 L990,270 L990,308" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="1090" y="262" font-size="11.5" fill="#64748b" text-anchor="middle">accepted patch</text>
+
+  <!-- Suites -->
+  <rect x="180" y="310" width="420" height="104" rx="12" fill="#f0fdf4" stroke="#4ade80" stroke-width="1.5"/>
+  <text x="390" y="338" font-size="14" font-weight="700" fill="#166534" text-anchor="middle">SUITES · suites/</text>
+  <text x="390" y="360" font-size="11.5" fill="#475569" text-anchor="middle">train/ · anchors + generated + admitted attacks</text>
+  <text x="390" y="378" font-size="11.5" fill="#475569" text-anchor="middle">heldout/ (sealed) · manifest.jsonl</text>
+
+  <!-- Evolution branches -->
+  <rect x="760" y="310" width="460" height="104" rx="12" fill="#faf5ff" stroke="#c084fc" stroke-width="1.5"/>
+  <text x="990" y="338" font-size="14" font-weight="700" fill="#6b21a8" text-anchor="middle">EVOLUTION BRANCHES</text>
+  <text x="990" y="360" font-size="11.5" fill="#475569" text-anchor="middle">kintsugi/gen-001, gen-002, … (protocol evolves)</text>
+  <text x="990" y="378" font-size="11.5" fill="#475569" text-anchor="middle">main = stub floor (never hand-edited)</text>
+
+  <!-- Suites/branches -> testbed -->
+  <path d="M390,414 L390,466 L290,466 L290,518" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="340" y="458" font-size="11.5" fill="#64748b" text-anchor="middle">schedules</text>
+
+  <path d="M990,414 L990,466 L690,466 L690,528" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="840" y="458" font-size="11.5" fill="#64748b" text-anchor="middle">store code</text>
+
+  <!-- Frozen Testbed band -->
+  <rect x="40" y="486" width="1320" height="286" rx="16" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="64" y="512" font-size="13" font-weight="700" fill="#334155" letter-spacing="0.5">FROZEN TESTBED · sim/ + tools/verify + store/ (agents cannot edit)</text>
+
+  <!-- sim -->
+  <rect x="120" y="530" width="340" height="170" rx="12" fill="#eef2ff" stroke="#818cf8" stroke-width="1.5"/>
+  <text x="290" y="562" font-size="14" font-weight="700" fill="#312e81" text-anchor="middle">sim/ — Fault Simulator</text>
+  <text x="290" y="586" font-size="11.5" fill="#475569" text-anchor="middle">deterministic physics: crash · restart</text>
+  <text x="290" y="604" font-size="11.5" fill="#475569" text-anchor="middle">partition · heal · delay · drop</text>
+  <text x="290" y="622" font-size="11.5" fill="#475569" text-anchor="middle">duplicate · reorder · virtual ticks</text>
+  <text x="290" y="640" font-size="11.5" fill="#475569" text-anchor="middle">seeded RNG · owns physical facts</text>
+
+  <!-- store -->
+  <rect x="540" y="545" width="300" height="110" rx="12" fill="#fefce8" stroke="#eab308" stroke-width="1.5"/>
+  <text x="690" y="580" font-size="14" font-weight="700" fill="#713f12" text-anchor="middle">store/ — Replicated KV</text>
+  <text x="690" y="602" font-size="11.5" fill="#475569" text-anchor="middle">decisions only: ack · replicate</text>
+  <text x="690" y="620" font-size="11.5" fill="#475569" text-anchor="middle">read routing · recovery</text>
+
+  <!-- sim <-> store -->
+  <line x1="460" y1="585" x2="538" y2="585" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="499" y="576" font-size="11" fill="#64748b" text-anchor="middle">events</text>
+  <line x1="540" y1="620" x2="462" y2="620" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="500" y="638" font-size="11" fill="#64748b" text-anchor="middle">effects</text>
+
+  <!-- verify -->
+  <rect x="940" y="530" width="340" height="170" rx="12" fill="#ecfeff" stroke="#22d3ee" stroke-width="1.5"/>
+  <text x="1110" y="562" font-size="14" font-weight="700" fill="#155e75" text-anchor="middle">tools/verify — Checker</text>
+  <text x="1110" y="586" font-size="11.5" fill="#475569" text-anchor="middle">5 safety invariants +</text>
+  <text x="1110" y="604" font-size="11.5" fill="#475569" text-anchor="middle">liveness floor → verdicts</text>
+  <text x="1110" y="622" font-size="11.5" fill="#475569" text-anchor="middle">replay · determinism</text>
+
+  <!-- sim -> verify -->
+  <line x1="460" y1="672" x2="938" y2="672" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="700" y="658" font-size="11.5" fill="#64748b" text-anchor="middle">trace JSONL</text>
+
+  <!-- wall caption -->
+  <text x="700" y="744" font-size="12" font-style="italic" fill="#64748b" text-anchor="middle">the wall — store owns every decision · simulator owns every physical fact</text>
+
+  <!-- Feedback dashed arrow -->
+  <path d="M1280,600 L1395,600 L1395,164 L1362,164" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6 5" marker-end="url(#arrow-dashed)"/>
+  <text x="1418" y="382" font-size="11.5" fill="#64748b" text-anchor="middle" transform="rotate(-90 1418 382)">verdicts / failures feed next cycle</text>
+
+  <!-- verify -> telemetry -->
+  <path d="M1110,700 L1110,760 L900,760 L900,798" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="1020" y="752" font-size="11.5" fill="#64748b" text-anchor="middle">verdicts · telemetry</text>
+
+  <!-- Telemetry & UI -->
+  <rect x="180" y="800" width="1080" height="110" rx="14" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/>
+  <text x="210" y="832" font-size="13" font-weight="700" fill="#334155" letter-spacing="0.5">TELEMETRY &amp; UI</text>
+  <text x="210" y="856" font-size="11.5" fill="#475569">agents/results/attempts.jsonl · cycles.jsonl → report.html · live dashboard :8787</text>
+  <text x="210" y="876" font-size="11.5" fill="#475569">cmd/kintsugi CLI (verify · attack) · web/ standalone stats</text>
+</svg>
