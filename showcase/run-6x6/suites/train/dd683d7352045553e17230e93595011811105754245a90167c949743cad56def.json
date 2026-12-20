@@ -1,0 +1,159 @@
+{
+  "seed": 202,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "k1",
+        "value": "w1",
+        "to": 0
+      }
+    },
+    {
+      "at": 4,
+      "op": {
+        "id": 2,
+        "client": 1,
+        "kind": "put",
+        "key": "k1",
+        "value": "w2",
+        "to": 1
+      }
+    },
+    {
+      "at": 8,
+      "op": {
+        "id": 3,
+        "client": 1,
+        "kind": "put",
+        "key": "k1",
+        "value": "w3",
+        "to": 0
+      }
+    },
+    {
+      "at": 12,
+      "op": {
+        "id": 5,
+        "client": 2,
+        "kind": "put",
+        "key": "k2",
+        "value": "p1",
+        "to": 0
+      }
+    },
+    {
+      "at": 16,
+      "op": {
+        "id": 6,
+        "client": 2,
+        "kind": "put",
+        "key": "k2",
+        "value": "p2",
+        "to": 0
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 7,
+        "client": 4,
+        "kind": "put",
+        "key": "k3",
+        "value": "s1",
+        "to": 1
+      }
+    },
+    {
+      "at": 24,
+      "op": {
+        "id": 4,
+        "client": 1,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    },
+    {
+      "at": 28,
+      "op": {
+        "id": 8,
+        "client": 4,
+        "kind": "put",
+        "key": "k3",
+        "value": "s0",
+        "to": 0
+      }
+    },
+    {
+      "at": 32,
+      "op": {
+        "id": 9,
+        "client": 4,
+        "kind": "put",
+        "key": "k3",
+        "value": "stale",
+        "to": 2
+      }
+    },
+    {
+      "at": 40,
+      "fault": {
+        "kind": "crash",
+        "node": 2
+      }
+    },
+    {
+      "at": 44,
+      "op": {
+        "id": 10,
+        "client": 4,
+        "kind": "put",
+        "key": "k3",
+        "value": "fresh",
+        "to": 0
+      }
+    },
+    {
+      "at": 48,
+      "op": {
+        "id": 11,
+        "client": 7,
+        "kind": "get",
+        "key": "k3",
+        "to": 0
+      }
+    },
+    {
+      "at": 52,
+      "op": {
+        "id": 12,
+        "client": 7,
+        "kind": "get",
+        "key": "k3",
+        "to": 1
+      }
+    },
+    {
+      "at": 56,
+      "fault": {
+        "kind": "restart",
+        "node": 2
+      }
+    },
+    {
+      "at": 60,
+      "op": {
+        "id": 13,
+        "client": 7,
+        "kind": "get",
+        "key": "k3",
+        "to": 2
+      }
+    }
+  ]
+}

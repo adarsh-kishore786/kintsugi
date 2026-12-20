@@ -1,0 +1,217 @@
+{
+  "generatedAt": "2026-12-20T11:45:53Z",
+  "resultsDir": "/home/adarsh/Projects/Hackathon/agents/results",
+  "attack": {
+    "modelCalls": 254,
+    "proposalAttempts": 39,
+    "validProposals": 32,
+    "admitted": 3,
+    "successRate": 0.09375,
+    "successRatePerCall": 0.07692307692307693,
+    "outcomes": {
+      "admitted": 3,
+      "error": 1,
+      "invalid": 6,
+      "near_miss": 19,
+      "tool_turn": 215,
+      "undiscriminating": 2,
+      "unknown": 8
+    },
+    "duplicateRate": 0,
+    "nearMissRate": 0.59375,
+    "invalidRate": 0.023622047244094488,
+    "uniqueInvariants": 5,
+    "invariantCoverage": 0.8333333333333334,
+    "uniqueFailureClasses": 3,
+    "novelClassRate": 1,
+    "perCycle": [
+      {
+        "cycle": 1,
+        "modelCalls": 29,
+        "proposals": 6,
+        "admitted": 0,
+        "successRate": 0,
+        "uniqueInvariants": 3,
+        "uniqueFaultKinds": 8,
+        "uniqueCells": 6,
+        "novelCells": 6
+      },
+      {
+        "cycle": 2,
+        "modelCalls": 29,
+        "proposals": 6,
+        "admitted": 3,
+        "successRate": 0.5,
+        "uniqueInvariants": 4,
+        "uniqueFaultKinds": 6,
+        "uniqueCells": 6,
+        "novelCells": 6
+      },
+      {
+        "cycle": 3,
+        "modelCalls": 48,
+        "proposals": 4,
+        "admitted": 0,
+        "successRate": 0,
+        "uniqueInvariants": 3,
+        "uniqueFaultKinds": 3,
+        "uniqueCells": 3,
+        "novelCells": 3
+      },
+      {
+        "cycle": 4,
+        "modelCalls": 49,
+        "proposals": 4,
+        "admitted": 0,
+        "successRate": 0,
+        "uniqueInvariants": 3,
+        "uniqueFaultKinds": 8,
+        "uniqueCells": 4,
+        "novelCells": 4
+      },
+      {
+        "cycle": 5,
+        "modelCalls": 49,
+        "proposals": 6,
+        "admitted": 0,
+        "successRate": 0,
+        "uniqueInvariants": 3,
+        "uniqueFaultKinds": 8,
+        "uniqueCells": 5,
+        "novelCells": 2
+      },
+      {
+        "cycle": 6,
+        "modelCalls": 50,
+        "proposals": 6,
+        "admitted": 0,
+        "successRate": 0,
+        "uniqueInvariants": 3,
+        "uniqueFaultKinds": 8,
+        "uniqueCells": 6,
+        "novelCells": 2
+      }
+    ],
+    "withinLoop": {
+      "meanUniqueInvariants": 3.1666666666666665,
+      "meanUniqueFaultKinds": 6.833333333333333,
+      "meanUniqueCells": 5,
+      "crossCycleNovelCellRate": 0.736111111111111
+    },
+    "acrossLoop": {
+      "meanUniqueInvariants": 3.1666666666666665,
+      "meanUniqueFaultKinds": 6.833333333333333,
+      "meanUniqueCells": 5,
+      "crossCycleNovelCellRate": 0.71875
+    }
+  },
+  "heal": {
+    "healCycles": 3,
+    "acceptedCycles": 3,
+    "successRate": 1,
+    "refactorCycles": 1,
+    "refactorAccepted": 1,
+    "plausibleAt1": 0.3333333333333333,
+    "patchAttemptsMean": 2.3333333333333335,
+    "patchAttemptsMedian": 3,
+    "turnsMean": 7.666666666666667,
+    "turnsMedian": 7,
+    "turnsP95": 11,
+    "toolCallsMean": 13,
+    "rejections": {
+      "patch_apply": 1,
+      "patch_parse": 1,
+      "quality_gate": 1,
+      "regression": 1
+    },
+    "acceptedCycleDetail": [
+      {
+        "cycle": 1,
+        "patchAttempts": 3,
+        "turns": 7,
+        "toolCalls": 15,
+        "failures": 63,
+        "healed": 8,
+        "successRate": 0.12698412698412698
+      },
+      {
+        "cycle": 2,
+        "patchAttempts": 1,
+        "turns": 5,
+        "toolCalls": 8,
+        "failures": 58,
+        "healed": 44,
+        "successRate": 0.7586206896551724
+      },
+      {
+        "cycle": 3,
+        "patchAttempts": 3,
+        "turns": 11,
+        "toolCalls": 16,
+        "failures": 14,
+        "healed": 14,
+        "successRate": 1
+      }
+    ]
+  },
+  "mitigation": {
+    "admittedSchedules": 3,
+    "evaluated": true,
+    "storeDir": "/home/adarsh/Projects/Hackathon/agents/archive/testdata/gen-004",
+    "mitigated": 3,
+    "mitigationRate": 1,
+    "linearizableOk": 66,
+    "linearizableTotal": 66,
+    "inCycleFailures": 135,
+    "inCycleHealed": 66,
+    "inCycleHealRate": 0.4888888888888889
+  },
+  "heldout": {
+    "generations": 4,
+    "lastPassed": 29,
+    "lastTotal": 30,
+    "lastPassRate": 0.9666666666666667,
+    "meanDeltaPP": 3.704906204906202,
+    "maxDeltaPP": 5.454545454545453,
+    "minDeltaPP": 2.6984126984126977,
+    "regressionEvents": 0
+  },
+  "growth": {
+    "cycles": 6,
+    "accepted": 4,
+    "firstPassed": 0,
+    "lastPassed": 66,
+    "lastTotal": 66,
+    "lastPassRate": 1,
+    "growthPoints": 66,
+    "totalFailures": 135
+  },
+  "efficiency": {
+    "modelCalls": 281,
+    "promptTokens": 2374401,
+    "completionTokens": 1306018,
+    "costUsd": 2.270130074999999,
+    "costPerAdmittedAttack": 0.7567100249999997,
+    "costPerAcceptedHeal": 0.7567100249999997,
+    "costPerCycle": 0.37835501249999987,
+    "lastMsgsPerWrite": 8.699738903394255,
+    "lastTicksToCommitP95": 27,
+    "meanMsgsPerWrite": 7.828067560820397,
+    "lastTicksToReadP95": 0,
+    "lastThroughputAtSla": 0.11828289067325509,
+    "meanThroughputAtSla": 0.11740456973683921,
+    "lastRecoveryTicksP95": 0,
+    "lastDurableAmp": 1,
+    "meanDurableAmp": 1.118368601943541,
+    "lastReadAmp": 12.16058394160584,
+    "meanReadAmp": 10.879457638813234,
+    "totalPatchProposals": 8,
+    "totalHealToolCalls": 45,
+    "meanLatencyMsPerCall": 4991.391459074733,
+    "costPerUniqueFailureClass": 0.7567100249999997
+  },
+  "modelRouting": {
+    "deepseek-v4p1-flash-1214-ultrafast": 273,
+    "glm-5p3": 7
+  }
+}

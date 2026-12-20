@@ -754,7 +754,7 @@
         });
       }
     }
-    attacksForGen(gen).forEach(a => { if (a && a.invariant) set.add(a.invariant); });
+    attacksForGen(gen).forEach(a => { if (a && a.admitted !== false && a.invariant) set.add(a.invariant); });
     return set;
   }
 
