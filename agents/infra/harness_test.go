@@ -323,9 +323,17 @@ func TestBranchWorktreeFlow(t *testing.T) {
 
 func TestRunCycleWithFakeNexus(t *testing.T) {
 	root := setupTempRepo(t)
+	var mu sync.Mutex
+	sawBudget := false
 	srv := fakeNexus(t, func(req map[string]any) map[string]any {
 		if !sawToolMessage(req) {
 			return fakeToolCallResponse("replay", `{"schedule":"seed-001.json"}`)
+		}
+		raw, _ := json.Marshal(req)
+		if strings.Contains(string(raw), "budget:") {
+			mu.Lock()
+			sawBudget = true
+			mu.Unlock()
 		}
 		return fakeContentResponse("fake-model-heal", testSharedMapPatch)
 	})
@@ -333,21 +341,27 @@ func TestRunCycleWithFakeNexus(t *testing.T) {
 	t.Setenv("FIREWORKS_API_KEY", "test-key")
 
 	cfg := runConfig{
-		root:         root,
-		suiteDir:     filepath.Join(root, "suites", "train"),
-		resultsDir:   filepath.Join(root, "agents", "results"),
-		cycles:       1,
-		attack:       false,
-		attackFanout: 0,
-		maxPatches:   4,
-		maxToolCalls: 4,
-		maxTokens:    1000,
-		temperature:  -1,
-		branchPrefix: "kintsugi/gen",
-		baseBranch:   "main",
+		root:          root,
+		suiteDir:      filepath.Join(root, "suites", "train"),
+		resultsDir:    filepath.Join(root, "agents", "results"),
+		cycles:        1,
+		attack:        false,
+		attackFanout:  0,
+		maxPatches:    4,
+		maxModelCalls: 4,
+		maxTokens:     1000,
+		temperature:   -1,
+		branchPrefix:  "kintsugi/gen",
+		baseBranch:    "main",
 	}
 	if err := runCycles(cfg); err != nil {
 		t.Fatalf("runCycles: %v", err)
+	}
+	mu.Lock()
+	gotBudget := sawBudget
+	mu.Unlock()
+	if !gotBudget {
+		t.Fatalf("tool response did not carry a budget note")
 	}
 
 	// Branch created and worktree kept.
@@ -412,24 +426,19 @@ func TestAttackFanoutWithFakeNexus(t *testing.T) {
 	tr := &tools.InfraTools{Root: root}
 	suiteDir := filepath.Join(root, "suites", "train")
 	resultsDir := filepath.Join(root, "agents", "results")
-	suiteEntries, err := loadSuiteEntries(suiteDir)
-	if err != nil {
-		t.Fatal(err)
-	}
 	out := runAttackFanout(context.Background(), attackConfig{
-		Tools:        tr,
-		Client:       client,
-		ResultsDir:   resultsDir,
-		SuiteDir:     suiteDir,
-		NearMissDir:  filepath.Join(root, "suites", "nearmiss"),
-		StoreDir:     filepath.Join(root, "store"),
-		Branch:       "kintsugi/gen-001",
-		Cycle:        1,
-		Fanout:       2,
-		MaxTokens:    1000,
-		Temperature:  -1,
-		SuiteEntries: suiteEntries,
-		NextSeq:      1,
+		Tools:       tr,
+		Client:      client,
+		ResultsDir:  resultsDir,
+		SuiteDir:    suiteDir,
+		NearMissDir: filepath.Join(root, "suites", "nearmiss"),
+		StoreDir:    filepath.Join(root, "store"),
+		Branch:      "kintsugi/gen-001",
+		Cycle:       1,
+		Fanout:      2,
+		MaxTokens:   1000,
+		Temperature: -1,
+		NextSeq:     1,
 	})
 	if len(out.Admitted) != 2 {
 		t.Fatalf("admitted = %d, want 2; records=%+v", len(out.Admitted), out.Records)
@@ -521,7 +530,7 @@ func TestScaleArmWithFakeNexus(t *testing.T) {
 		"-wall", "1ms",
 		"-max-tokens", "1000",
 		"-heal-patches", "4",
-		"-heal-tools", "4",
+		"-heal-llm-calls", "4",
 		"-max-cycles", "2",
 	}
 	if err := runScale(args); err != nil {
@@ -597,7 +606,7 @@ func TestRefactorGenerationWithFakeNexus(t *testing.T) {
 		attack:        false,
 		attackFanout:  0,
 		maxPatches:    4,
-		maxToolCalls:  4,
+		maxModelCalls: 4,
 		maxTokens:     1000,
 		temperature:   -1,
 		branchPrefix:  "kintsugi/gen",

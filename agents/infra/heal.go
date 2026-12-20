@@ -26,26 +26,26 @@ import (
 
 // healConfig is everything one bounded-turn heal agent run needs.
 type healConfig struct {
-	Tools        tools.Tools
-	Client       *nexusClient
-	ResultsDir   string
-	SuiteDir     string
-	SuitePaths   []string
-	StoreDir     string // the cycle worktree's store/ directory
-	Branch       string
-	Cycle        int
-	Failures     []tools.ScheduleResult
-	PrevPassing  map[string]bool
-	PrevPassed   int
-	Total        int
-	Accepted     []acceptedNote
-	Failed       []failedNote
-	MaxPatches   int
-	MaxToolCalls int
-	ForceRewrite bool
-	Refactor     bool
-	MaxTokens    int
-	Temperature  float64
+	Tools         tools.Tools
+	Client        *nexusClient
+	ResultsDir    string
+	SuiteDir      string
+	SuitePaths    []string
+	StoreDir      string // the cycle worktree's store/ directory
+	Branch        string
+	Cycle         int
+	Failures      []tools.ScheduleResult
+	PrevPassing   map[string]bool
+	PrevPassed    int
+	Total         int
+	Accepted      []acceptedNote
+	Failed        []failedNote
+	MaxPatches    int
+	MaxModelCalls int
+	ForceRewrite  bool
+	Refactor      bool
+	MaxTokens     int
+	Temperature   float64
 }
 
 type healOutcome struct {
@@ -125,6 +125,7 @@ type healSession struct {
 	toolCalls    int
 	pending      *modelPending
 	patchAttempt int
+	tried        map[string]bool
 }
 
 type modelPending struct {
@@ -335,6 +336,7 @@ func (s *healSession) readScheduleTool(_ agent.Context, in readScheduleArgs) (re
 
 func (s *healSession) logTool(name, args, result string, dur time.Duration) {
 	s.mu.Lock()
+	s.toolCalls++
 	n := s.toolCalls
 	s.mu.Unlock()
 	rec := attemptRecord{
@@ -354,19 +356,23 @@ func (s *healSession) logTool(name, args, result string, dur time.Duration) {
 	fmt.Printf("[heal]   tool %s %s (%dms)\n", name, truncate(args, 80), dur.Milliseconds())
 }
 
-// budgetTool wraps a tool handler with the per-cycle tool-call cap.
-func budgetTool[TArgs, TRes any](s *healSession, cfg functiontool.Config, fn func(agent.Context, TArgs) (TRes, error)) (tool.Tool, error) {
-	return functiontool.New(cfg, func(ctx agent.Context, in TArgs) (TRes, error) {
-		s.mu.Lock()
-		if s.toolCalls >= s.cfg.MaxToolCalls {
-			s.mu.Unlock()
-			var zero TRes
-			return zero, fmt.Errorf("tool call budget exhausted (%d calls); propose a patch", s.cfg.MaxToolCalls)
-		}
-		s.toolCalls++
-		s.mu.Unlock()
-		return fn(ctx, in)
-	})
+// budgetNote reports how many model calls this patch attempt has used.
+// The harness appends it to every tool response so the agent can pace
+// exploration and propose a patch before the cap.
+func (s *healSession) budgetNote() string {
+	n := s.currentTurn()
+	max := s.cfg.MaxModelCalls
+	if max <= 0 {
+		max = 1
+	}
+	switch {
+	case n >= max-1:
+		return fmt.Sprintf("budget: %d/%d model calls used - last call before the cap: reply with your edit blocks now", n, max)
+	case n > max/2:
+		return fmt.Sprintf("budget: %d/%d model calls used - start converging; propose your patch in your next reply", n, max)
+	default:
+		return fmt.Sprintf("budget: %d/%d model calls used - tools run freely; keep exploring while you need evidence", n, max)
+	}
 }
 
 // runHeal runs the single bounded-turn heal agent for one cycle using an
@@ -386,35 +392,35 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 	}
 	sort.Strings(invList)
 
-	hs := &healSession{cfg: cfg}
+	hs := &healSession{cfg: cfg, tried: map[string]bool{}}
 	for _, f := range cfg.Failures {
 		hs.failingPath = append(hs.failingPath, filepath.Join(cfg.SuiteDir, f.Schedule))
 	}
 
 	m := newNexusModel("auto", cfg.Client)
 
-	replayTool, err := budgetTool(hs, functiontool.Config{
+	replayTool, err := functiontool.New(functiontool.Config{
 		Name:        "replay",
 		Description: "Run one schedule against the current store and return its verdict (and the failing trace prefix if it fails).",
 	}, hs.replayTool)
 	if err != nil {
 		return outcome, err
 	}
-	listTool, err := budgetTool(hs, functiontool.Config{
+	listTool, err := functiontool.New(functiontool.Config{
 		Name:        "list_verdicts",
 		Description: "Return the verdicts of the whole current train suite for the current store.",
 	}, hs.listVerdictsTool)
 	if err != nil {
 		return outcome, err
 	}
-	readTool, err := budgetTool(hs, functiontool.Config{
+	readTool, err := functiontool.New(functiontool.Config{
 		Name:        "read_store_file",
 		Description: "Read one file under store/ (e.g. store/step.go).",
 	}, hs.readStoreFileTool)
 	if err != nil {
 		return outcome, err
 	}
-	readSchedTool, err := budgetTool(hs, functiontool.Config{
+	readSchedTool, err := functiontool.New(functiontool.Config{
 		Name:        "read_schedule",
 		Description: "Read the JSON of one schedule in the current train suite (client ops and faults).",
 	}, hs.readScheduleTool)
@@ -444,6 +450,14 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 					return nil, respErr
 				}
 				return resp, nil
+			},
+		},
+		AfterToolCallbacks: []llmagent.AfterToolCallback{
+			func(_ agent.Context, _ tool.Tool, _, result map[string]any, err error) (map[string]any, error) {
+				if err == nil && result != nil {
+					result["budget"] = hs.budgetNote()
+				}
+				return result, err
 			},
 		},
 	})
@@ -493,7 +507,7 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 		hs.mu.Unlock()
 
 		var runErr error
-		runCfg := agent.RunConfig{MaxLLMCalls: cfg.MaxToolCalls + 4}
+		runCfg := agent.RunConfig{MaxLLMCalls: cfg.MaxModelCalls}
 		for _, err := range r.Run(ctx, userID, sessionID, genai.NewContentFromText(feedback, "user"), runCfg) {
 			if err != nil {
 				runErr = err
@@ -525,13 +539,29 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 				Summary: fmt.Sprintf("unparseable patch (turn %d)", rec.Turn),
 				Reason:  "patch_parse: " + perr.Error(),
 			})
-			feedback = fmt.Sprintf("PATCH PARSE ERROR: %s\nReply with edit blocks only (FILE: store/... followed by SEARCH/REPLACE or FULL blocks).", perr.Error())
+			feedback = fmt.Sprintf("PATCH PARSE ERROR: %s. The reply was not evaluated; this consumed patch attempt %d/%d.\nFormat, exactly: a line `FILE: store/<name>.go`, then a block `<<<<<<< SEARCH` / exact old lines / `=======` / new lines / `>>>>>>> REPLACE` - or `<<<<<<< FULL` / whole file / `>>>>>>> END`.\nReply with edit blocks only.", perr.Error(), patchAttempts, cfg.MaxPatches)
 			continue
 		}
 
 		rec.Patch = pending.text
-		rec.DiffHash = patch.Hash()
+		patchHash := patch.Hash()
+		rec.DiffHash = patchHash
 		rec.ChangedFiles = patch.ChangedFiles()
+		if hs.tried[patchHash] {
+			rec.Rejection = "duplicate_patch"
+			rec.Detail = fmt.Sprintf("patch %s was already rejected in this cycle", patchHash)
+			hs.log(rec)
+			fmt.Printf("[heal] %s model=%s patch=%s -> REJECTED (duplicate_patch)\n", rec.AttemptID, rec.ModelServed, patchHash)
+			outcome.LastRejection = rec.Rejection
+			outcome.LastDetail = rec.Detail
+			outcome.Failed = append(outcome.Failed, failedNote{
+				Summary: fmt.Sprintf("duplicate patch %s", patchHash),
+				Reason:  rec.Detail,
+			})
+			feedback = fmt.Sprintf("PATCH REJECTED (duplicate_patch): patch %s was already tried and rejected in this cycle. An identical resubmission is rejected without evaluation. Change the mechanism, not the wording. The store is unchanged. Reply with edit blocks.", patchHash)
+			continue
+		}
+		hs.tried[patchHash] = true
 
 		var out tools.Outcome
 		var err error
@@ -584,20 +614,37 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 				Summary: fmt.Sprintf("refactor patch %s", patch.Hash()),
 				Reason:  rejection + ": " + out.Detail,
 			})
-			feedback = formatRefactorFeedback(out, rejection, out.Detail)
+			feedback = formatRefactorFeedback(out, rejection, out.Detail, patchHash, patchAttempts, cfg.MaxPatches)
 			continue
 		}
 
 		regressionOK := true
 		rejection := out.RejectionReason
 		detail := out.Detail
+		var regressed, stillFailing []verdictLine
 		if out.CompileOK && len(out.Results) > 0 {
 			passSet := map[string]bool{}
 			for _, r := range out.Results {
 				passSet[r.Schedule] = r.Pass
+				if !r.Pass {
+					vl := verdictLine{
+						Schedule: r.Schedule, Pass: false, Invariant: r.Invariant,
+						Op: r.Op, TraceLine: r.TraceLine, Detail: r.Detail,
+					}
+					if cfg.PrevPassing[r.Schedule] {
+						regressed = append(regressed, vl)
+					} else {
+						stillFailing = append(stillFailing, vl)
+					}
+				}
 			}
+			names := make([]string, 0, len(cfg.PrevPassing))
 			for name := range cfg.PrevPassing {
-				if !passSet[name] {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				if pass, ok := passSet[name]; !ok || !pass {
 					regressionOK = false
 					rejection = "regression"
 					detail = fmt.Sprintf("previously passing schedule %s now fails", name)
@@ -639,7 +686,7 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 			Summary: fmt.Sprintf("patch %s changing %s", patch.Hash(), strings.Join(patch.ChangedFiles(), ",")),
 			Reason:  rejection + ": " + detail,
 		})
-		feedback = formatOutcomeFeedback(out, accepted, rejection, detail, cfg.PrevPassed, cfg.Total)
+		feedback = formatOutcomeFeedback(out, rejection, detail, patchHash, regressed, stillFailing, patchAttempts, cfg.MaxPatches, cfg.PrevPassed, cfg.Total)
 	}
 
 	outcome.PatchAttempts = patchAttempts

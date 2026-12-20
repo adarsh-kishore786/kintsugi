@@ -26,28 +26,24 @@ import (
 )
 
 type attackConfig struct {
-	Root            string
-	Tools           tools.Tools
-	Client          *nexusClient
-	ResultsDir      string
-	SuiteDir        string
-	NearMissDir     string
-	StoreDir        string
-	Branch          string
-	Cycle           int
-	Fanout          int
-	MaxTokens       int
-	Temperature     float64
-	SuiteEntries    []suiteEntry
-	NearMissEntries []suiteEntry
-	Failures        []tools.ScheduleResult
-	NovelAtoms      []string
-	History         []string
-	ArchiveDirs     []string
-	NextSeq         int
-	submitted       *atomic.Int64
-	admitted        *atomic.Int64
-	admitMu         *sync.Mutex
+	Root        string
+	Tools       tools.Tools
+	Client      *nexusClient
+	ResultsDir  string
+	SuiteDir    string
+	NearMissDir string
+	StoreDir    string
+	Branch      string
+	Cycle       int
+	Fanout      int
+	MaxTokens   int
+	Temperature float64
+	Failures    []tools.ScheduleResult
+	ArchiveDirs []string
+	NextSeq     int
+	submitted   *atomic.Int64
+	admitted    *atomic.Int64
+	admitMu     *sync.Mutex
 }
 
 type attackOutcome struct {
@@ -58,8 +54,8 @@ type attackOutcome struct {
 
 // runAttackFanout runs `Fanout` attack attempts in parallel, modes
 // round-robin (hypothesis, mutation, swarm). Each attempt is an ADK
-// LlmAgent with the read_store_file tool; orchestration of the cycle
-// lives in cycle.go.
+// LlmAgent with tools; orchestration of the cycle lives in cycle.go.
+// Target cells come from the deterministic cell ledger.
 func runAttackFanout(ctx context.Context, cfg attackConfig) attackOutcome {
 	modes := []string{"hypothesis", "mutation", "swarm"}
 	var submitted, admitted atomic.Int64
@@ -67,17 +63,43 @@ func runAttackFanout(ctx context.Context, cfg attackConfig) attackOutcome {
 	cfg.admitted = &admitted
 	admMu := sync.Mutex{}
 	cfg.admitMu = &admMu
+	ledger := loadCellLedger(cfg.ResultsDir)
+	cells := assignCells(ledger, cfg.Fanout)
 	results := make([]attackAttemptResult, cfg.Fanout)
 	var wg sync.WaitGroup
 	for i := 0; i < cfg.Fanout; i++ {
 		i := i
+		mode := modes[i%len(modes)]
+		cell := cells[i]
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[i] = runAttackAttempt(ctx, cfg, i, modes[i%len(modes)])
+			results[i] = runAttackAttempt(ctx, cfg, i, mode, cell, ledger)
 		}()
 	}
 	wg.Wait()
+
+	// Update the cell ledger in slot order (deterministic).
+	for _, r := range results {
+		if r.Cell == "" {
+			continue
+		}
+		st := ledger[r.Cell]
+		st.Cell = r.Cell
+		st.Attempts++
+		st.LastGen = cfg.Cycle
+		if r.AdmittedResult != nil {
+			st.Admitted++
+			if r.ScheduleFile != "" {
+				st.BestFile = r.ScheduleFile
+			}
+		}
+		if r.LastFile != "" {
+			st.LastFile = r.LastFile
+		}
+		ledger[r.Cell] = st
+	}
+	_ = saveCellLedger(cfg.ResultsDir, ledger)
 
 	var out attackOutcome
 	for _, r := range results {
@@ -92,6 +114,9 @@ func runAttackFanout(ctx context.Context, cfg attackConfig) attackOutcome {
 
 type attackAttemptResult struct {
 	Records        []attemptRecord
+	Cell           string
+	ScheduleFile   string
+	LastFile       string
 	AdmittedPath   string
 	AdmittedResult *tools.ScheduleResult
 }
@@ -121,30 +146,48 @@ func parseAttackProposal(content string) (attackProposal, error) {
 	return prop, nil
 }
 
-func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode string) attackAttemptResult {
+func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode string, cell attackCell, ledger map[string]cellStats) attackAttemptResult {
 	var res attackAttemptResult
+	res.Cell = cell.Key
 	baseRec := attemptRecord{
 		Kind:   "attack",
 		Cycle:  cfg.Cycle,
 		Branch: cfg.Branch,
 		Mode:   mode,
+		Cell:   cell.Key,
 		Model:  "auto",
 	}
 
 	allowed := []string(nil)
 	if mode == "swarm" {
-		allowed = swarmFaultSubset(limitFaultKinds, cfg.Cycle, idx)
+		if !cell.Free && len(cell.Faults) > 0 {
+			allowed = append([]string(nil), cell.Faults...)
+		} else {
+			allowed = swarmFaultSubset(limitFaultKinds, cfg.Cycle, idx)
+		}
+	}
+	var parent *suiteEntry
+	if mode == "mutation" {
+		parent = pickParent(cell, ledger, cfg.SuiteDir, cfg.NearMissDir)
+	}
+	var oneFailure *tools.ScheduleResult
+	if !cell.Free && cell.Invariant != "" {
+		for i := range cfg.Failures {
+			if cfg.Failures[i].Invariant == cell.Invariant {
+				f := cfg.Failures[i]
+				oneFailure = &f
+				break
+			}
+		}
 	}
 	userPrompt, err := attackUserPrompt(attackInput{
 		StoreDir:      cfg.StoreDir,
-		Suite:         cfg.SuiteEntries,
-		NearMisses:    cfg.NearMissEntries,
 		Generation:    cfg.Cycle,
 		Mode:          mode,
 		AllowedFaults: allowed,
-		Failures:      cfg.Failures,
-		NovelAtoms:    cfg.NovelAtoms,
-		History:       cfg.History,
+		Cell:          cell,
+		Parent:        parent,
+		Failure:       oneFailure,
 	})
 	if err != nil {
 		rec := baseRec
@@ -156,8 +199,8 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 
 	m := newNexusModel("auto", cfg.Client)
 	genCfg := &genai.GenerateContentConfig{MaxOutputTokens: int32(cfg.MaxTokens)}
-	if cfg.Temperature >= 0 {
-		t := float32(cfg.Temperature)
+	if temp := modeTemperature(mode, cfg.Temperature); temp >= 0 {
+		t := float32(temp)
 		genCfg.Temperature = &t
 	}
 
@@ -189,6 +232,28 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 			res.Records = append(res.Records, rec)
 			break
 		}
+		readSchedTool, toolErr := functiontool.New(functiontool.Config{
+			Name:        "read_schedule",
+			Description: "Read the JSON of one schedule from the train suite or the near-miss pool.",
+		}, func(_ agent.Context, in readScheduleArgs) (readScheduleResult, error) {
+			return readAttackSchedule(cfg.SuiteDir, cfg.NearMissDir, in.Schedule), nil
+		})
+		if toolErr != nil {
+			rec.Error = toolErr.Error()
+			res.Records = append(res.Records, rec)
+			break
+		}
+		listTool, toolErr := functiontool.New(functiontool.Config{
+			Name:        "list_schedules",
+			Description: "List schedule names in the train suite and the near-miss pool.",
+		}, func(_ agent.Context, _ listVerdictsArgs) (listSchedulesResult, error) {
+			return listAttackSchedules(cfg.SuiteDir, cfg.NearMissDir), nil
+		})
+		if toolErr != nil {
+			rec.Error = toolErr.Error()
+			res.Records = append(res.Records, rec)
+			break
+		}
 		agWithCB, cbErr := llmagent.New(llmagent.Config{
 			Name:        fmt.Sprintf("attack_agent_%d_%d_%d", cfg.Cycle, idx+1, round),
 			Description: "Proposes adversarial fault schedules for the replicated store.",
@@ -196,7 +261,7 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 			InstructionProvider: func(agent.ReadonlyContext) (string, error) {
 				return attackSystemPrompt(), nil
 			},
-			Tools:                 []tool.Tool{readTool},
+			Tools:                 []tool.Tool{readTool, readSchedTool, listTool},
 			GenerateContentConfig: genCfg,
 			AfterModelCallbacks: []llmagent.AfterModelCallback{
 				func(_ agent.Context, resp *model.LLMResponse, respErr error) (*model.LLMResponse, error) {
@@ -339,6 +404,7 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 		if err := os.MkdirAll(cfg.NearMissDir, 0o755); err == nil {
 			_ = os.WriteFile(filepath.Join(cfg.NearMissDir, name), raw, 0o644)
 		}
+		res.LastFile = name
 		last.Rejection = "no_violation"
 		last.Detail = "schedule passed on current store (near-miss)"
 		return res
@@ -416,6 +482,8 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 	}
 	last.ScheduleFile = admitRes.File
 	last.Target = admitRes.File
+	res.ScheduleFile = admitRes.File
+	res.LastFile = admitRes.File
 	v.Schedule = admitRes.File
 	last.Violation = true
 	last.Accepted = true
@@ -425,6 +493,71 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 	res.AdmittedPath = admitRes.Path
 	res.AdmittedResult = &v
 	return res
+}
+
+// modeTemperature returns the sampling temperature for one attack mode.
+// A non-negative CLI override wins; otherwise each mode has its own default.
+func modeTemperature(mode string, override float64) float64 {
+	if override >= 0 {
+		return override
+	}
+	switch mode {
+	case "mutation":
+		return 0.2
+	case "hypothesis":
+		return 0.8
+	case "swarm":
+		return 1.0
+	}
+	return -1
+}
+
+type listSchedulesResult struct {
+	Schedules []string `json:"schedules"`
+}
+
+func findAttackSchedule(suiteDir, nearMissDir, name string) (string, bool) {
+	sched := filepath.Base(name)
+	for _, dir := range []string{suiteDir, nearMissDir} {
+		path := filepath.Join(dir, sched)
+		if raw, err := os.ReadFile(path); err == nil {
+			return compactJSON(raw), true
+		}
+	}
+	return "", false
+}
+
+func readAttackSchedule(suiteDir, nearMissDir, name string) readScheduleResult {
+	content, ok := findAttackSchedule(suiteDir, nearMissDir, name)
+	if !ok {
+		return readScheduleResult{
+			Schedule: filepath.Base(name),
+			Content:  fmt.Sprintf("error: unknown schedule %q; call list_schedules for names", filepath.Base(name)),
+		}
+	}
+	return readScheduleResult{Schedule: filepath.Base(name), Content: content}
+}
+
+func listAttackSchedules(suiteDir, nearMissDir string) listSchedulesResult {
+	seen := map[string]bool{}
+	var out []string
+	for _, dir := range []string{suiteDir, nearMissDir} {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			if !seen[e.Name()] {
+				seen[e.Name()] = true
+				out = append(out, e.Name())
+			}
+		}
+	}
+	sort.Strings(out)
+	return listSchedulesResult{Schedules: out}
 }
 
 // readStoreFile reads one file under the store directory, path-safe.

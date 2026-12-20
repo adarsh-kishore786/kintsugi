@@ -40,7 +40,7 @@ func runScale(args []string) error {
 	wall := fs.Duration("wall", 10*time.Minute, "fixed wall clock per arm")
 	attack := fs.Bool("attack", true, "run attack fan-out")
 	maxPatches := fs.Int("heal-patches", 8, "max patch proposals per heal cycle")
-	maxToolCalls := fs.Int("heal-tools", 16, "max heal tool calls per cycle")
+	maxModelCalls := fs.Int("heal-llm-calls", 10, "max model calls per heal patch attempt")
 	maxTokens := fs.Int("max-tokens", 32768, "max completion tokens per call")
 	temperature := fs.Float64("temperature", -1, "sampling temperature (-1 omits it)")
 	maxCycles := fs.Int("max-cycles", 50, "max cycles per arm")
@@ -113,17 +113,17 @@ func runScale(args []string) error {
 		armResults := filepath.Join(armRoot, "agents", "results")
 		armTools := &tools.InfraTools{Root: armRoot}
 		armCfg := runConfig{
-			root:         armRoot,
-			suiteDir:     armSuite,
-			resultsDir:   armResults,
-			attack:       *attack,
-			attackFanout: fanout,
-			maxPatches:   *maxPatches,
-			maxToolCalls: *maxToolCalls,
-			maxTokens:    *maxTokens,
-			temperature:  *temperature,
-			branchPrefix: fmt.Sprintf("scale-c%d", fanout),
-			baseBranch:   *baseBranch,
+			root:          armRoot,
+			suiteDir:      armSuite,
+			resultsDir:    armResults,
+			attack:        *attack,
+			attackFanout:  fanout,
+			maxPatches:    *maxPatches,
+			maxModelCalls: *maxModelCalls,
+			maxTokens:     *maxTokens,
+			temperature:   *temperature,
+			branchPrefix:  fmt.Sprintf("scale-c%d", fanout),
+			baseBranch:    *baseBranch,
 		}
 		os.MkdirAll(armDir, 0o755)
 		rs := &cycleRunState{}

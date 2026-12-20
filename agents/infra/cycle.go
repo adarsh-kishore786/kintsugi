@@ -107,31 +107,22 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 			return st, nil
 		}
 		fmt.Printf("-- phase 1: attack fan-out (%d parallel ADK agents, modes hypothesis/mutation/swarm) --\n", cfg.attackFanout)
-		suiteEntries, err := loadSuiteEntries(cfg.suiteDir)
-		if err != nil {
-			return nil, err
-		}
-		nearMissEntries, _ := loadSuiteEntries(nearMissDir)
 		aout := runAttackFanout(ctx, attackConfig{
-			Root:            cfg.root,
-			Tools:           tr,
-			Client:          client,
-			ResultsDir:      cfg.resultsDir,
-			SuiteDir:        cfg.suiteDir,
-			NearMissDir:     nearMissDir,
-			StoreDir:        bi.storeDir(),
-			Branch:          bi.Branch,
-			Cycle:           attempt,
-			Fanout:          cfg.attackFanout,
-			MaxTokens:       cfg.maxTokens,
-			Temperature:     cfg.temperature,
-			SuiteEntries:    suiteEntries,
-			NearMissEntries: nearMissEntries,
-			Failures:        failingResults(st.Results),
-			NovelAtoms:      st.NovelAtoms,
-			History:         st.AttackHistory,
-			ArchiveDirs:     archiveStoreDirsForBase(cfg.resultsDir, bi.Base, 4),
-			NextSeq:         st.AttackSeq + 1,
+			Root:        cfg.root,
+			Tools:       tr,
+			Client:      client,
+			ResultsDir:  cfg.resultsDir,
+			SuiteDir:    cfg.suiteDir,
+			NearMissDir: nearMissDir,
+			StoreDir:    bi.storeDir(),
+			Branch:      bi.Branch,
+			Cycle:       attempt,
+			Fanout:      cfg.attackFanout,
+			MaxTokens:   cfg.maxTokens,
+			Temperature: cfg.temperature,
+			Failures:    failingResults(st.Results),
+			ArchiveDirs: archiveStoreDirsForBase(cfg.resultsDir, bi.Base, 4),
+			NextSeq:     st.AttackSeq + 1,
 		})
 		st.AttackSeq += cfg.attackFanout
 		for _, rec := range aout.Records {
@@ -179,32 +170,32 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 			}
 			fmt.Printf("[cycle %d] %d failure(s) to heal: %v\n", gen, len(failures), byInv)
 		}
-		fmt.Printf("-- phase 2: ONE heal agent (ADK LlmAgent + function tools; budget: %d patches, %d tool calls) --\n", cfg.maxPatches, cfg.maxToolCalls)
+		fmt.Printf("-- phase 2: ONE heal agent (ADK LlmAgent + function tools; budget: %d patches, %d model calls per patch) --\n", cfg.maxPatches, cfg.maxModelCalls)
 		if st.Refactor {
 			fmt.Printf("[cycle %d] refactor generation (every %d): quality-only patch, byte-identical traces required\n", gen, cfg.refactorEvery)
 		}
 
 		healRes, err := runHeal(ctx, healConfig{
-			Tools:        tr,
-			Client:       client,
-			ResultsDir:   cfg.resultsDir,
-			SuiteDir:     cfg.suiteDir,
-			SuitePaths:   st.SuitePaths,
-			StoreDir:     bi.storeDir(),
-			Branch:       bi.Branch,
-			Cycle:        attempt,
-			Failures:     failures,
-			PrevPassing:  passingSet(st.Results),
-			PrevPassed:   countPassed(st.Results),
-			Total:        st.Total,
-			Accepted:     st.Accepted,
-			Failed:       st.Failed,
-			MaxPatches:   cfg.maxPatches,
-			MaxToolCalls: cfg.maxToolCalls,
-			MaxTokens:    cfg.maxTokens,
-			Temperature:  cfg.temperature,
-			ForceRewrite: st.ForceRewrite,
-			Refactor:     st.Refactor && len(failures) == 0,
+			Tools:         tr,
+			Client:        client,
+			ResultsDir:    cfg.resultsDir,
+			SuiteDir:      cfg.suiteDir,
+			SuitePaths:    st.SuitePaths,
+			StoreDir:      bi.storeDir(),
+			Branch:        bi.Branch,
+			Cycle:         attempt,
+			Failures:      failures,
+			PrevPassing:   passingSet(st.Results),
+			PrevPassed:    countPassed(st.Results),
+			Total:         st.Total,
+			Accepted:      st.Accepted,
+			Failed:        st.Failed,
+			MaxPatches:    cfg.maxPatches,
+			MaxModelCalls: cfg.maxModelCalls,
+			MaxTokens:     cfg.maxTokens,
+			Temperature:   cfg.temperature,
+			ForceRewrite:  st.ForceRewrite,
+			Refactor:      st.Refactor && len(failures) == 0,
 		})
 		if err != nil {
 			fmt.Printf("[heal] error: %v\n", err)

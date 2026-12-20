@@ -18,6 +18,7 @@ type attemptRecord struct {
 	Branch       string   `json:"branch,omitempty"`
 	Turn         int      `json:"turn,omitempty"`
 	Mode         string   `json:"mode,omitempty"`
+	Cell         string   `json:"cell,omitempty"`
 	Invariant    string   `json:"invariant,omitempty"`
 	ClassIDs     []string `json:"classIds,omitempty"`
 	Target       string   `json:"targetSchedule,omitempty"`

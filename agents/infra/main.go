@@ -35,7 +35,7 @@ type runConfig struct {
 	attack        bool
 	attackFanout  int
 	maxPatches    int
-	maxToolCalls  int
+	maxModelCalls int
 	maxTokens     int
 	temperature   float64
 	branchPrefix  string
@@ -79,7 +79,7 @@ func Main(args []string) error {
 	fs.IntVar(&attackFanout, "attack-fanout", 3, "alias for --agents")
 	attack := fs.Bool("attack", true, "run the attack fan-out each cycle")
 	maxPatches := fs.Int("heal-patches", 8, "max patch proposals per heal cycle")
-	maxToolCalls := fs.Int("heal-tools", 16, "max heal tool calls per cycle")
+	maxModelCalls := fs.Int("heal-llm-calls", 10, "max model calls per heal patch attempt")
 	maxTokens := fs.Int("max-tokens", 32768, "max completion tokens per call (auto-retried doubled once on finish_reason=length)")
 	temperature := fs.Float64("temperature", -1, "sampling temperature (-1 omits it)")
 	branchPrefix := fs.String("branch-prefix", "kintsugi/gen", "branch prefix for the evolution chain")
@@ -116,7 +116,7 @@ func Main(args []string) error {
 		attack:        *attack,
 		attackFanout:  attackFanout,
 		maxPatches:    *maxPatches,
-		maxToolCalls:  *maxToolCalls,
+		maxModelCalls: *maxModelCalls,
 		maxTokens:     *maxTokens,
 		temperature:   *temperature,
 		branchPrefix:  *branchPrefix,

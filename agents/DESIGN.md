@@ -23,14 +23,25 @@ Two adversarial loops around the frozen testbed:
   (`replay`, `list_verdicts`, `read_store_file`, `read_schedule`). ADK
   runs the tool loop; an outer Go loop bounds patch proposals (default 8)
   and sends each cascade result back as the next user message in the same
-  session. Tool calls are capped (default 16) inside the handlers.
-- **Attack agents** — ADK `LlmAgent`s with one read-only tool
-  (`read_store_file`), three per cycle in parallel, modes round-robin:
-  M1 hypothesis-from-invariant, M2 near-miss mutation, M3 swarm-toggle
-  (fault-kind subset enforced after parsing). One self-repair round on
-  validator rejection. The attack prompt renders current failures, novel
-  atoms, previous attempts (all capped), and the tail of the existing
-  suite / near-miss pool.
+  session. Tools always run; each patch attempt is bounded by a model-call
+  cap (default 10, `--heal-llm-calls`). Every tool response carries a
+  budget note (early/mid/final tiers). Identical patches are rejected by
+  diff hash within a cycle. The system prompt includes the frozen checker
+  regime rules.
+- **Attack agents** — ADK `LlmAgent`s with tools (`read_store_file`,
+  `read_schedule`, `list_schedules`), parallel per cycle, modes
+  round-robin: M1 hypothesis-from-invariant, M2 mutation of one parent
+  schedule, M3 swarm (fault-kind subset from the target cell, enforced
+  after parsing). One self-repair round on validator rejection. Each
+  agent gets a target cell from the deterministic cell ledger
+  (`agents/results/cells.jsonl`): 24 cells (6 invariants x 4 fault
+  families), split ~50% empty / 30% sparse / 20% free, sorted by
+  (attempts, admissions, cell key). The prompt renders one cell
+  descriptor, one parent (mutation only), one failure for the cell, the
+  code map, and fault-timing rules; suite, history, near-miss, and atom
+  dumps are gone (on-demand tools replace them). Per-mode temperature
+  defaults: hypothesis 0.8, mutation 0.2, swarm 1.0; `--temperature`
+  overrides.
 - **Cycle graph** — ADK `workflow`: `suite` → `attack` → `heal` →
   emitting `route` node (conditional edges) → `commit` or `cleanup`,
   executed via `workflowagent` + `runner`.
@@ -47,13 +58,15 @@ Two adversarial loops around the frozen testbed:
   admission door (`Admit`): attack proposals are written as envelopes to
   `proposals/`, admitted schedules land in `suites/train/<content-hash>.json`
   with a `suites/manifest.jsonl` line.
-- **Signals** — heal failures carry the failing schedule JSON, failing
-  trace prefix (capped) + `Truncated`, and a `read_schedule` tool. Attack
-  context carries current suite verdicts (failures), previous attack
-  attempts, and fingerprint atoms + a novelty ledger
-  (`agents/results/fingerprint.json`, new atoms capped at 32) —
-  harness-side R7 stand-in. Limits snapshot in `agents/infra/limits.go`
-  mirrors `tools/attack/internal/bounds`.
+- **Signals** — heal failures use a two-tier render: invariant
+  definitions once, one exemplar per invariant (up to 3, trace prefix
+  capped at 40, schedule JSON included), and one-line entries for the
+  rest (up to 12); `replay` / `read_schedule` fetch details on demand.
+  Attack context is cell-scoped: one failure example for the cell's
+  invariant, one parent schedule (mutation), and the current code map.
+  The novelty ledger (`agents/results/fingerprint.json`) is still
+  recorded but no longer enters attack prompts. Limits snapshot in
+  `agents/infra/limits.go` mirrors `tools/attack/internal/bounds`.
 - **Scaling runner** — `go run . scale -fanouts 1,5,25 -wall 10m` clones
   the repo per arm (`results/scale/c<N>/repo`) so branches, worktrees,
   suites, proposals and manifest are isolated; writes
@@ -80,7 +93,9 @@ Two adversarial loops around the frozen testbed:
 | Scaling experiment | Attack fan-out {1, 5, 25}, fixed wall clock, one run per point |
 | Reliability | 10m HTTP timeout, 3 attempts with exponential backoff on timeout/transport/429/5xx; length retry doubles token budget once |
 | Failure history | Accepted patches (one-liners) + failed patches with mechanical reasons, across cycles and turns |
-| Feedback compression | Deterministic capping (trace prefix ≤ 60 lines, tool result ≤ 1200 chars, ≤ 3 failures per invariant in prompts); no LLM compression call |
+| Feedback compression | Deterministic two-tier heal render (definitions once, ≤ 3 exemplars with prefix ≤ 40 lines, ≤ 12 one-liners; tool result ≤ 1200 chars); no LLM compression call |
+| Heal budget | No tool-call cap; one model-call cap per patch attempt (default 10, `--heal-llm-calls`); budget note on every tool response; duplicate diff hashes skipped |
+| Attack targeting | Deterministic cell ledger (24 cells, 50/30/20 empty/sparse/free); per-mode temperature defaults 0.8/0.2/1.0 |
 | Code exploration | Codemap YAML in prompts; heal/attack read files via `read_store_file` (no whole-code dumps) |
 | Schedule generator | Deterministic seeded Go generator; 60 anchor train + 30 sealed held-out (distinct seed lineage); held-out never enters prompts, feeds Δ gap only |
 | Efficiency axis | msgs/committed-write (cap 50) and p95 ticks-to-commit (cap 400) gate rejection; full performance metrics recorded (see Telemetry) |
@@ -109,6 +124,7 @@ agents/
     adkmodel.go    nexusModel: model.LLM over our OpenAI-compatible client
     nexus.go       Fireworks Nexus HTTP client (timeout, retries, length retry, cost)
     prompt.go      system/user prompt builders (heal + attack modes)
+    cells.go       attack cell taxonomy + deterministic cell ledger/scheduler
     metrics.go     agent evaluation snapshot (attack/heal/diversity/mitigation/efficiency)
     codemap.go     go/ast -> YAML structure map for agent prompts
     generator.go   seeded deterministic schedule generator (train/held-out)

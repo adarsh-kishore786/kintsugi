@@ -52,7 +52,7 @@ func TestEntrypointEndToEndSanity(t *testing.T) {
 		"--agents", "2",
 		"--loops", "2",
 		"--heal-patches", "2",
-		"--heal-tools", "4",
+		"--heal-llm-calls", "4",
 		"--max-tokens", "1000",
 		"--spend-cap", "0",
 		"--plateau", "0",
