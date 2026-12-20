@@ -136,6 +136,7 @@ Evidence tools:
 - read_store_file: one file under store/ (e.g. store/step.go or store/contract.md).
 - read_schedule: the JSON of one schedule.
 - Tools always run. Each tool call uses one model call from your budget. Every tool response carries a budget note; follow it.
+- Replay ONLY failing schedules. Never replay a schedule that already passes. After every patch the cascade re-runs the full suite (including previously passing schedules) and reports any regression.
 - If a failure says the trace was truncated, the simulator hit its event cap. The trace is partial evidence. Look for unbounded message generation or retry loops: missing term/fencing checks, endless retries.
 
 Patches - reply with edit blocks only, no prose. Each block needs a FILE: marker before it:
@@ -329,6 +330,45 @@ func healUserPrompt(in healInput) (string, error) {
 		user.WriteString("STAGNATION: recent cycles produced no accepted patch. Consider a structural change: rewrite the affected store files cleanly (FULL blocks) instead of small edits.\n")
 	}
 	user.WriteString("\nStart by inspecting the failures. Use tools only if you need evidence, then reply with your patch edit blocks.\n")
+
+	// Loud failure summary at the end of the prompt: brings the current
+	// failures back into one place right before the agent acts.
+	user.WriteString("\n# FAILURE SUMMARY\n")
+	byInv := map[string]int{}
+	for _, f := range in.Failures {
+		inv := f.Invariant
+		if inv == "" {
+			inv = "unknown"
+		}
+		byInv[inv]++
+	}
+	counts := make([]string, 0, len(byInv))
+	for _, inv := range invariantOrder {
+		if byInv[inv] > 0 {
+			counts = append(counts, fmt.Sprintf("%s=%d", inv, byInv[inv]))
+		}
+	}
+	if byInv["unknown"] > 0 {
+		counts = append(counts, fmt.Sprintf("unknown=%d", byInv["unknown"]))
+	}
+	fmt.Fprintf(&user, "%d failing schedule(s) on the current store: %s\n", len(in.Failures), strings.Join(counts, ", "))
+	lim := len(in.Failures)
+	if lim > 30 {
+		lim = 30
+	}
+	for i := 0; i < lim; i++ {
+		f := in.Failures[i]
+		inv := f.Invariant
+		if inv == "" {
+			inv = "unknown"
+		}
+		fmt.Fprintf(&user, "- schedule=%s invariant=%s op=%d trace_line=%d: %s\n",
+			f.Schedule, inv, f.Op, f.TraceLine, truncate(f.Detail, 120))
+	}
+	if len(in.Failures) > lim {
+		fmt.Fprintf(&user, "(%d more; call list_verdicts for all verdicts)\n", len(in.Failures)-lim)
+	}
+	user.WriteString("Replay ONLY failing schedules. Do not replay schedules that already pass. After every patch the cascade re-runs the full suite and reports regressions.\n")
 	return user.String(), nil
 }
 
@@ -344,7 +384,7 @@ func rejectionGuidance(rejection string) string {
 	case "no_improvement":
 		return "No previously failing schedule now passes. Attack a different failure or a deeper mechanism; the same edit cannot pass."
 	case "regression":
-		return "A schedule that passed before your patch now fails. Replay it, find what your change broke, and keep that behavior intact."
+		return "A schedule that passed before your patch now fails. Find what your change broke and keep that behavior intact."
 	case "message_flood":
 		return fmt.Sprintf("Efficiency cap exceeded: more than %d sends per committed write. Reduce messages per committed write.", tools.MsgsPerWriteCap)
 	case "commit_latency":

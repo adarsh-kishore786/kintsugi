@@ -66,8 +66,10 @@ Two adversarial loops around the frozen testbed:
   rest (up to 12); `replay` / `read_schedule` fetch details on demand.
   Attack context is cell-scoped: one failure example for the cell's
   invariant, one parent schedule (mutation), and the current code map.
-  The novelty ledger (`agents/results/fingerprint.json`) is still
-  recorded but no longer enters attack prompts. Limits snapshot in
+  The prompt ends with a loud FAILURE SUMMARY block. `replay` accepts
+  only currently failing schedules; the cascade re-runs the full suite
+  after every patch. The novelty ledger (`agents/results/fingerprint.json`)
+  is still recorded but no longer enters attack prompts. Limits snapshot in
   `agents/infra/limits.go` mirrors `tools/attack/internal/bounds`.
 - **Scaling runner** — `go run . scale -fanouts 1,5,25 -wall 10m` clones
   the repo per arm (`results/scale/c<N>/repo`) so branches, worktrees,

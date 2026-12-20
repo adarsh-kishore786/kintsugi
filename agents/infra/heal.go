@@ -119,6 +119,7 @@ type readStoreFileResult struct {
 type healSession struct {
 	cfg         healConfig
 	failingPath []string
+	failing     map[string]bool
 
 	mu           sync.Mutex
 	modelSeq     int
@@ -247,6 +248,11 @@ func (s *healSession) replayTool(_ agent.Context, in replayArgs) (replayResult, 
 		msg := fmt.Sprintf("error: unknown schedule %q (available: %s)", sched, strings.Join(baseNames(s.cfg.SuitePaths), ", "))
 		s.logTool("replay", string(argsJSON), msg, time.Since(start))
 		return replayResult{Detail: msg}, nil
+	}
+	if s.failing != nil && !s.failing[sched] {
+		msg := fmt.Sprintf("error: schedule %s already passes on the current store; replay only failing schedules. The cascade re-runs the full suite after every patch and reports regressions.", sched)
+		s.logTool("replay", string(argsJSON), msg, time.Since(start))
+		return replayResult{Schedule: sched, Detail: msg}, nil
 	}
 	results, err := s.cfg.Tools.RunSuite(s.cfg.StoreDir, []string{path})
 	if err != nil {
@@ -392,16 +398,17 @@ func runHeal(ctx context.Context, cfg healConfig) (healOutcome, error) {
 	}
 	sort.Strings(invList)
 
-	hs := &healSession{cfg: cfg, tried: map[string]bool{}}
+	hs := &healSession{cfg: cfg, tried: map[string]bool{}, failing: map[string]bool{}}
 	for _, f := range cfg.Failures {
 		hs.failingPath = append(hs.failingPath, filepath.Join(cfg.SuiteDir, f.Schedule))
+		hs.failing[filepath.Base(f.Schedule)] = true
 	}
 
 	m := newNexusModel("auto", cfg.Client)
 
 	replayTool, err := functiontool.New(functiontool.Config{
 		Name:        "replay",
-		Description: "Run one schedule against the current store and return its verdict (and the failing trace prefix if it fails).",
+		Description: "Run one FAILING schedule against the current store and return its verdict (and the failing trace prefix). Do not replay passing schedules; the cascade re-runs the full suite after every patch.",
 	}, hs.replayTool)
 	if err != nil {
 		return outcome, err

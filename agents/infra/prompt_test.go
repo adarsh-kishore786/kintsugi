@@ -78,6 +78,9 @@ func TestHealPromptTwoTierAndFeedback(t *testing.T) {
 		"## Exemplar failure per invariant",
 		"## All failing schedules",
 		"failing trace prefix (line numbers = trace lines):",
+		"# FAILURE SUMMARY",
+		"Replay ONLY failing schedules.",
+		"After every patch the cascade re-runs the full suite and reports regressions.",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("heal prompt missing %q", want)
@@ -88,8 +91,12 @@ func TestHealPromptTwoTierAndFeedback(t *testing.T) {
 	if got := strings.Count(prompt, "### schedule="); got != 3 {
 		t.Fatalf("exemplars = %d, want 3", got)
 	}
-	if got := strings.Count(prompt, "- schedule=seed-002.json invariant=durable-write-survive-restart"); got != 1 {
+	if got := strings.Count(prompt, "- schedule=seed-002.json invariant=durable-write-survive-restart"); got < 1 {
 		t.Fatalf("one-liner for 4th invariant missing (count %d)", got)
+	}
+	summaryIdx := strings.Index(prompt, "# FAILURE SUMMARY")
+	if summaryIdx < 0 || !strings.Contains(prompt[summaryIdx:], "- schedule=seed-002.json invariant=durable-write-survive-restart") {
+		t.Fatalf("failure summary does not repeat the failing schedule")
 	}
 
 	feedback := formatOutcomeFeedback(
@@ -124,5 +131,22 @@ func TestHealPromptTwoTierAndFeedback(t *testing.T) {
 	capFeedback := formatOutcomeFeedback(tools.Outcome{}, "message_flood", "too many messages", "h1", nil, nil, 1, 8, 0, 1)
 	if !strings.Contains(capFeedback, "more than 50 sends per committed write") {
 		t.Fatalf("cap number missing:\n%s", capFeedback)
+	}
+}
+
+func TestReplayGuardRejectsPassingSchedule(t *testing.T) {
+	hs := &healSession{
+		cfg: healConfig{
+			SuitePaths: []string{"/tmp/x/seed-001.json"},
+			ResultsDir: t.TempDir(),
+		},
+		failing: map[string]bool{"seed-002.json": true},
+	}
+	got, err := hs.replayTool(nil, replayArgs{Schedule: "seed-001.json"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.Detail, "already passes") || !strings.Contains(got.Detail, "replay only failing schedules") {
+		t.Fatalf("replay guard detail = %q", got.Detail)
 	}
 }
