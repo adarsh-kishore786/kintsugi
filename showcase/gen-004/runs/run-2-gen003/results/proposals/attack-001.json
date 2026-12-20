@@ -1,0 +1,118 @@
+{
+  "seed": 9101,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "fault": {
+        "kind": "crash",
+        "node": 1
+      }
+    },
+    {
+      "at": 1,
+      "fault": {
+        "kind": "crash",
+        "node": 2
+      }
+    },
+    {
+      "at": 2,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "alpha",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 3,
+      "op": {
+        "id": 2,
+        "client": 4,
+        "kind": "put",
+        "key": "gamma",
+        "value": "g1",
+        "to": 1
+      }
+    },
+    {
+      "at": 18,
+      "op": {
+        "id": 3,
+        "client": 1,
+        "kind": "get",
+        "key": "gamma",
+        "to": 0
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 4,
+        "client": 1,
+        "kind": "get",
+        "key": "alpha",
+        "to": 0
+      }
+    },
+    {
+      "at": 24,
+      "fault": {
+        "kind": "restart",
+        "node": 1
+      }
+    },
+    {
+      "at": 25,
+      "fault": {
+        "kind": "restart",
+        "node": 2
+      }
+    },
+    {
+      "at": 40,
+      "op": {
+        "id": 5,
+        "client": 2,
+        "kind": "put",
+        "key": "beta",
+        "value": "w1",
+        "to": 0
+      }
+    },
+    {
+      "at": 55,
+      "op": {
+        "id": 6,
+        "client": 2,
+        "kind": "get",
+        "key": "beta",
+        "to": 2
+      }
+    },
+    {
+      "at": 60,
+      "op": {
+        "id": 7,
+        "client": 3,
+        "kind": "put",
+        "key": "alpha",
+        "value": "v2",
+        "to": 1
+      }
+    },
+    {
+      "at": 75,
+      "op": {
+        "id": 8,
+        "client": 3,
+        "kind": "get",
+        "key": "alpha",
+        "to": 0
+      }
+    }
+  ]
+}

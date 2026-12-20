@@ -1,0 +1,198 @@
+{
+  "generatedAt": "2026-12-19T11:41:56Z",
+  "resultsDir": "/home/madhav/Documents/repos/competitions/kintsugi/agents/results",
+  "attack": {
+    "modelCalls": 104,
+    "proposalAttempts": 27,
+    "validProposals": 21,
+    "admitted": 9,
+    "successRate": 0.42857142857142855,
+    "successRatePerCall": 0.3333333333333333,
+    "outcomes": {
+      "admitted": 9,
+      "invalid": 6,
+      "near_miss": 9,
+      "tool_turn": 77,
+      "undiscriminating": 3
+    },
+    "duplicateRate": 0,
+    "nearMissRate": 0.42857142857142855,
+    "invalidRate": 0.057692307692307696,
+    "uniqueInvariants": 4,
+    "invariantCoverage": 0.6666666666666666,
+    "uniqueFailureClasses": 7,
+    "novelClassRate": 0.7777777777777778,
+    "perCycle": [
+      {
+        "cycle": 1,
+        "modelCalls": 28,
+        "proposals": 4,
+        "admitted": 4,
+        "successRate": 1,
+        "uniqueInvariants": 1,
+        "uniqueFaultKinds": 8,
+        "uniqueCells": 3,
+        "novelCells": 4
+      },
+      {
+        "cycle": 2,
+        "modelCalls": 21,
+        "proposals": 6,
+        "admitted": 5,
+        "successRate": 0.8333333333333334,
+        "uniqueInvariants": 2,
+        "uniqueFaultKinds": 4,
+        "uniqueCells": 5,
+        "novelCells": 6
+      },
+      {
+        "cycle": 3,
+        "modelCalls": 32,
+        "proposals": 5,
+        "admitted": 0,
+        "successRate": 0,
+        "uniqueInvariants": 2,
+        "uniqueFaultKinds": 5,
+        "uniqueCells": 2,
+        "novelCells": 5
+      },
+      {
+        "cycle": 4,
+        "modelCalls": 23,
+        "proposals": 6,
+        "admitted": 0,
+        "successRate": 0,
+        "uniqueInvariants": 2,
+        "uniqueFaultKinds": 1,
+        "uniqueCells": 2,
+        "novelCells": 1
+      }
+    ],
+    "withinLoop": {
+      "meanUniqueInvariants": 1.75,
+      "meanUniqueFaultKinds": 4.5,
+      "meanUniqueCells": 3,
+      "crossCycleNovelCellRate": 0.7916666666666666
+    },
+    "acrossLoop": {
+      "meanUniqueInvariants": 1.75,
+      "meanUniqueFaultKinds": 4.5,
+      "meanUniqueCells": 3,
+      "crossCycleNovelCellRate": 0.7619047619047619
+    }
+  },
+  "heal": {
+    "healCycles": 4,
+    "acceptedCycles": 3,
+    "successRate": 0.75,
+    "refactorCycles": 0,
+    "refactorAccepted": 0,
+    "plausibleAt1": 0.3333333333333333,
+    "patchAttemptsMean": 3.3333333333333335,
+    "patchAttemptsMedian": 2,
+    "turnsMean": 13.666666666666666,
+    "turnsMedian": 12,
+    "turnsP95": 17,
+    "toolCallsMean": 16,
+    "rejections": {
+      "compile_error": 2,
+      "no_improvement": 1,
+      "patch_apply": 1,
+      "patch_parse": 1,
+      "quality_gate": 1,
+      "regression": 5
+    },
+    "acceptedCycleDetail": [
+      {
+        "cycle": 1,
+        "patchAttempts": 7,
+        "turns": 17,
+        "toolCalls": 16,
+        "failures": 67,
+        "healed": 27,
+        "successRate": 0.40298507462686567
+      },
+      {
+        "cycle": 2,
+        "patchAttempts": 2,
+        "turns": 12,
+        "toolCalls": 16,
+        "failures": 45,
+        "healed": 19,
+        "successRate": 0.4222222222222222
+      },
+      {
+        "cycle": 4,
+        "patchAttempts": 1,
+        "turns": 12,
+        "toolCalls": 16,
+        "failures": 26,
+        "healed": 7,
+        "successRate": 0.2692307692307692
+      }
+    ]
+  },
+  "mitigation": {
+    "admittedSchedules": 9,
+    "evaluated": true,
+    "storeDir": "/home/madhav/Documents/repos/competitions/kintsugi/agents/archive/testdata/gen-003",
+    "mitigated": 8,
+    "mitigationRate": 0.8888888888888888,
+    "stillFailing": [
+      "f3f068542639e1ec7c006fd890f7afca9681bafbb0df36e57ef19a0f0279e2f8.json (liveness-floor)"
+    ],
+    "linearizableOk": 72,
+    "linearizableTotal": 72,
+    "inCycleFailures": 138,
+    "inCycleHealed": 53,
+    "inCycleHealRate": 0.38405797101449274
+  },
+  "heldout": {
+    "generations": 3,
+    "lastPassed": 20,
+    "lastTotal": 30,
+    "lastPassRate": 0.6666666666666666,
+    "meanDeltaPP": 5.932835820895519,
+    "maxDeltaPP": 6.96517412935323,
+    "minDeltaPP": 3.8888888888888857,
+    "regressionEvents": 0
+  },
+  "growth": {
+    "cycles": 4,
+    "accepted": 3,
+    "firstPassed": 0,
+    "lastPassed": 53,
+    "lastTotal": 72,
+    "lastPassRate": 0.7361111111111112,
+    "growthPoints": 53,
+    "totalFailures": 164
+  },
+  "efficiency": {
+    "modelCalls": 184,
+    "promptTokens": 3299440,
+    "completionTokens": 978946,
+    "costUsd": 2.341404029999999,
+    "costPerAdmittedAttack": 0.2601560033333332,
+    "costPerAcceptedHeal": 0.7804680099999998,
+    "costPerCycle": 0.5853510074999998,
+    "lastMsgsPerWrite": 1.0834312573443008,
+    "lastTicksToCommitP95": 23,
+    "meanMsgsPerWrite": 2.2712300202424225,
+    "lastTicksToReadP95": 0,
+    "lastThroughputAtSla": 0.24093997734994338,
+    "meanThroughputAtSla": 0.15650453001132503,
+    "lastRecoveryTicksP95": 0,
+    "lastDurableAmp": 0,
+    "meanDurableAmp": 0,
+    "lastReadAmp": 3.0328947368421053,
+    "meanReadAmp": 3.752101608187135,
+    "totalPatchProposals": 14,
+    "totalHealToolCalls": 48,
+    "meanLatencyMsPerCall": 7934.961956521739,
+    "costPerUniqueFailureClass": 0.3344862899999999
+  },
+  "modelRouting": {
+    "deepseek-v4p1-flash-1214-ultrafast": 150,
+    "glm-5p3": 34
+  }
+}

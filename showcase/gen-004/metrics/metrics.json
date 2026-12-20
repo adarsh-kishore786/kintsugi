@@ -1,0 +1,169 @@
+{
+  "attack": {
+    "acrossLoop": {
+      "crossCycleNovelCellRate": 0.8,
+      "meanUniqueCells": 5,
+      "meanUniqueFaultKinds": 7.5,
+      "meanUniqueInvariants": 3
+    },
+    "admitted": 1,
+    "duplicateRate": 0,
+    "invalidRate": 0.04736842105263158,
+    "invariantCoverage": 0.8333333333333334,
+    "modelCalls": 190,
+    "nearMissRate": 0.95,
+    "novelClassRate": 1,
+    "outcomes": {
+      "admitted": 1,
+      "invalid": 9,
+      "near_miss": 19,
+      "tool_turn": 161
+    },
+    "perCycle": [
+      {
+        "admitted": 1,
+        "cycle": 1,
+        "modelCalls": 45,
+        "novelCells": 5,
+        "proposals": 5,
+        "successRate": 0.2,
+        "uniqueCells": 5,
+        "uniqueFaultKinds": 8,
+        "uniqueInvariants": 3
+      },
+      {
+        "admitted": 0,
+        "cycle": 2,
+        "modelCalls": 49,
+        "novelCells": 2,
+        "proposals": 4,
+        "successRate": 0,
+        "uniqueCells": 4,
+        "uniqueFaultKinds": 6,
+        "uniqueInvariants": 2
+      },
+      {
+        "admitted": 0,
+        "cycle": 3,
+        "modelCalls": 44,
+        "novelCells": 4,
+        "proposals": 5,
+        "successRate": 0,
+        "uniqueCells": 5,
+        "uniqueFaultKinds": 8,
+        "uniqueInvariants": 3
+      },
+      {
+        "admitted": 0,
+        "cycle": 4,
+        "modelCalls": 52,
+        "novelCells": 5,
+        "proposals": 6,
+        "successRate": 0,
+        "uniqueCells": 6,
+        "uniqueFaultKinds": 8,
+        "uniqueInvariants": 4
+      }
+    ],
+    "proposalAttempts": 29,
+    "successRate": 0.05,
+    "successRatePerCall": 0.034482758620689655,
+    "uniqueFailureClasses": 1,
+    "uniqueInvariants": 5,
+    "validProposals": 20,
+    "withinLoop": {
+      "crossCycleNovelCellRate": 0.7833333333333333,
+      "meanUniqueCells": 5,
+      "meanUniqueFaultKinds": 7.5,
+      "meanUniqueInvariants": 3
+    }
+  },
+  "efficiency": {
+    "completionTokens": 549258,
+    "costPerAcceptedHeal": 1.0694345249999997,
+    "costPerAdmittedAttack": 1.0694345249999997,
+    "costPerCycle": 0.2673586312499999,
+    "costPerUniqueFailureClass": 1.0694345249999997,
+    "costUsd": 1.0694345249999997,
+    "lastDurableAmp": 0,
+    "lastMsgsPerWrite": 0,
+    "lastReadAmp": 0,
+    "lastRecoveryTicksP95": 0,
+    "lastThroughputAtSla": 0.1283891547049442,
+    "lastTicksToCommitP95": 0,
+    "lastTicksToReadP95": 0,
+    "meanDurableAmp": 0,
+    "meanLatencyMsPerCall": 3418.225,
+    "meanMsgsPerWrite": 0,
+    "meanReadAmp": 0,
+    "meanThroughputAtSla": 0.1283891547049442,
+    "modelCalls": 200,
+    "promptTokens": 1353161,
+    "totalHealToolCalls": 12,
+    "totalPatchProposals": 1
+  },
+  "generatedAt": "2026-12-20T10:54:14Z",
+  "growth": {
+    "accepted": 1,
+    "cycles": 4,
+    "firstPassed": 73,
+    "growthPoints": 2,
+    "lastPassRate": 1,
+    "lastPassed": 75,
+    "lastTotal": 75,
+    "totalFailures": 2
+  },
+  "heal": {
+    "acceptedCycleDetail": [
+      {
+        "cycle": 1,
+        "failures": 2,
+        "healed": 2,
+        "patchAttempts": 1,
+        "successRate": 1,
+        "toolCalls": 12,
+        "turns": 10
+      }
+    ],
+    "acceptedCycles": 1,
+    "healCycles": 1,
+    "patchAttemptsMean": 1,
+    "patchAttemptsMedian": 1,
+    "plausibleAt1": 1,
+    "refactorAccepted": 0,
+    "refactorCycles": 0,
+    "rejections": {},
+    "successRate": 1,
+    "toolCallsMean": 12,
+    "turnsMean": 10,
+    "turnsMedian": 10,
+    "turnsP95": 10
+  },
+  "heldout": {
+    "generations": 1,
+    "lastPassRate": 1,
+    "lastPassed": 30,
+    "lastTotal": 30,
+    "maxDeltaPP": 0,
+    "meanDeltaPP": 0,
+    "minDeltaPP": 0,
+    "regressionEvents": 0
+  },
+  "mitigation": {
+    "admittedSchedules": 1,
+    "evaluated": true,
+    "inCycleFailures": 2,
+    "inCycleHealRate": 1,
+    "inCycleHealed": 2,
+    "linearizableOk": 75,
+    "linearizableTotal": 75,
+    "mitigated": 1,
+    "mitigationRate": 1,
+    "storeDir": "agents/archive/testdata/gen-004"
+  },
+  "modelRouting": {
+    "deepseek-v4p1-flash-1214-ultrafast": 185,
+    "glm-5p3": 15
+  },
+  "resultsDir": "runs/run-3-gen004/results"
+}

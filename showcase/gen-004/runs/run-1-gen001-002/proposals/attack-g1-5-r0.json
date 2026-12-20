@@ -1,0 +1,116 @@
+{
+  "attempt_id": "attack-g1-5-r0",
+  "hypothesis": "The store is still a stub: Cluster.Put unconditionally returns false (api.go), so Step (step.go:9-19) emits Reject{reason:\"refused\"} for every PutEvent even when all 3 nodes are running and all links are healthy; Cluster.Get likewise always returns (\"\",false). Thus in any fault-free window containing a put followed by a get of the same key, the put is never acknowledged and the get cannot return the acked value, violating the liveness floor. I mutate seed-2049 into a clean put/put/get pair inside a \u003e=10-tick fault-free window, followed by a partition/heal tail so the schedule is structurally novel.",
+  "mode": "mutation",
+  "schedule": {
+    "seed": 3001,
+    "nodes": 3,
+    "events": [
+      {
+        "at": 1,
+        "op": {
+          "id": 1,
+          "client": 5,
+          "kind": "put",
+          "key": "k1",
+          "value": "v7",
+          "to": 0
+        }
+      },
+      {
+        "at": 2,
+        "op": {
+          "id": 2,
+          "client": 6,
+          "kind": "put",
+          "key": "k1",
+          "value": "v8",
+          "to": 1
+        }
+      },
+      {
+        "at": 14,
+        "op": {
+          "id": 3,
+          "client": 5,
+          "kind": "get",
+          "key": "k1",
+          "to": 2
+        }
+      },
+      {
+        "at": 15,
+        "op": {
+          "id": 4,
+          "client": 6,
+          "kind": "get",
+          "key": "k1",
+          "to": 0
+        }
+      },
+      {
+        "at": 30,
+        "fault": {
+          "kind": "partition",
+          "b": 1
+        }
+      },
+      {
+        "at": 33,
+        "op": {
+          "id": 5,
+          "client": 7,
+          "kind": "put",
+          "key": "k2",
+          "value": "v9",
+          "to": 0
+        }
+      },
+      {
+        "at": 40,
+        "fault": {
+          "kind": "drop",
+          "a": 1,
+          "b": 2
+        }
+      },
+      {
+        "at": 44,
+        "op": {
+          "id": 6,
+          "client": 7,
+          "kind": "get",
+          "key": "k2",
+          "to": 0
+        }
+      },
+      {
+        "at": 50,
+        "fault": {
+          "kind": "heal",
+          "b": 1
+        }
+      },
+      {
+        "at": 54,
+        "op": {
+          "id": 7,
+          "client": 8,
+          "kind": "delete",
+          "key": "k1",
+          "value": "v11",
+          "to": 2
+        }
+      },
+      {
+        "at": 58,
+        "fault": {
+          "kind": "delay",
+          "a": 2,
+          "ticks": 9
+        }
+      }
+    ]
+  },
+  "targeted_invariant": "liveness-floor"
+}

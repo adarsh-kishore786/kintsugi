@@ -1,0 +1,207 @@
+{
+  "seed": 41773,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "alpha",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 2,
+        "client": 1,
+        "kind": "get",
+        "key": "alpha",
+        "to": 0
+      }
+    },
+    {
+      "at": 30,
+      "op": {
+        "id": 3,
+        "client": 2,
+        "kind": "put",
+        "key": "beta",
+        "value": "b1",
+        "to": 0
+      }
+    },
+    {
+      "at": 30,
+      "op": {
+        "id": 4,
+        "client": 3,
+        "kind": "put",
+        "key": "beta",
+        "value": "b2",
+        "to": 1
+      }
+    },
+    {
+      "at": 30,
+      "fault": {
+        "kind": "duplicate",
+        "b": 1
+      }
+    },
+    {
+      "at": 31,
+      "fault": {
+        "kind": "reorder",
+        "b": 2
+      }
+    },
+    {
+      "at": 31,
+      "fault": {
+        "kind": "duplicate",
+        "a": 1,
+        "b": 2
+      }
+    },
+    {
+      "at": 32,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 33,
+      "op": {
+        "id": 5,
+        "client": 4,
+        "kind": "put",
+        "key": "gamma",
+        "value": "g1",
+        "to": 2
+      }
+    },
+    {
+      "at": 33,
+      "op": {
+        "id": 6,
+        "client": 5,
+        "kind": "put",
+        "key": "gamma",
+        "value": "g2",
+        "to": 0
+      }
+    },
+    {
+      "at": 34,
+      "fault": {
+        "kind": "reorder",
+        "a": 2
+      }
+    },
+    {
+      "at": 34,
+      "fault": {
+        "kind": "duplicate",
+        "a": 2,
+        "b": 1
+      }
+    },
+    {
+      "at": 35,
+      "op": {
+        "id": 7,
+        "client": 2,
+        "kind": "get",
+        "key": "beta",
+        "to": 2
+      }
+    },
+    {
+      "at": 36,
+      "op": {
+        "id": 8,
+        "client": 4,
+        "kind": "get",
+        "key": "gamma",
+        "to": 1
+      }
+    },
+    {
+      "at": 40,
+      "op": {
+        "id": 9,
+        "client": 6,
+        "kind": "put",
+        "key": "delta",
+        "value": "d1",
+        "to": 1
+      }
+    },
+    {
+      "at": 40,
+      "op": {
+        "id": 10,
+        "client": 7,
+        "kind": "put",
+        "key": "delta",
+        "value": "d2",
+        "to": 2
+      }
+    },
+    {
+      "at": 41,
+      "fault": {
+        "kind": "drop",
+        "a": 1
+      }
+    },
+    {
+      "at": 41,
+      "fault": {
+        "kind": "drop",
+        "a": 2
+      }
+    },
+    {
+      "at": 42,
+      "fault": {
+        "kind": "duplicate",
+        "a": 1,
+        "b": 2
+      }
+    },
+    {
+      "at": 43,
+      "fault": {
+        "kind": "reorder",
+        "a": 1,
+        "b": 2
+      }
+    },
+    {
+      "at": 45,
+      "op": {
+        "id": 11,
+        "client": 6,
+        "kind": "get",
+        "key": "delta",
+        "to": 0
+      }
+    },
+    {
+      "at": 50,
+      "op": {
+        "id": 12,
+        "client": 1,
+        "kind": "get",
+        "key": "alpha",
+        "to": 1
+      }
+    }
+  ]
+}

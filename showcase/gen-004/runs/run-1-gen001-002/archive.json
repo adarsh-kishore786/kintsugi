@@ -1,0 +1,70 @@
+{
+  "entries": [
+    {
+      "generation": 1,
+      "branch": "kintsugi/gen-001",
+      "commit": "1a94b21",
+      "fullCommit": "1a94b21c237600e458710e2a88843fc128b1bc59",
+      "snapshotDir": "/home/madhav/Documents/repos/competitions/kintsugi/agents/archive/testdata/gen-001",
+      "passed": 27,
+      "total": 67,
+      "heldoutPassed": 10,
+      "heldoutTotal": 30,
+      "msgsPerWrite": 3.939814814814815,
+      "ticksP95": 8,
+      "throughputAtSla": 0.128,
+      "readAmp": 5.909722222222222,
+      "diffHash": "6c200b30c3a042ff",
+      "accepted": true
+    },
+    {
+      "generation": 2,
+      "branch": "kintsugi/gen-002",
+      "commit": "00bdcbd",
+      "fullCommit": "00bdcbd29f7981e07b47f616fe83561cda98d59c",
+      "snapshotDir": "/home/madhav/Documents/repos/competitions/kintsugi/agents/archive/testdata/gen-002",
+      "passed": 46,
+      "total": 72,
+      "heldoutPassed": 18,
+      "heldoutTotal": 30,
+      "msgsPerWrite": 2.0308370044052864,
+      "ticksP95": 4,
+      "throughputAtSla": 0.12853907134767836,
+      "readAmp": 3.0328947368421053,
+      "diffHash": "4f483e24d5f7e22c",
+      "accepted": true
+    },
+    {
+      "generation": 3,
+      "branch": "kintsugi/gen-003",
+      "commit": "",
+      "passed": 46,
+      "total": 72,
+      "heldoutPassed": 18,
+      "heldoutTotal": 30,
+      "msgsPerWrite": 2.0308370044052864,
+      "ticksP95": 4,
+      "throughputAtSla": 0.12853907134767836,
+      "readAmp": 3.0328947368421053,
+      "accepted": false,
+      "detail": "error: heal agent run: max number of llm calls exceeded: limit is 20"
+    },
+    {
+      "generation": 3,
+      "branch": "kintsugi/gen-003",
+      "commit": "1c9801a",
+      "fullCommit": "1c9801a31dfe41369a084757f97764e493f65db1",
+      "snapshotDir": "/home/madhav/Documents/repos/competitions/kintsugi/agents/archive/testdata/gen-003",
+      "passed": 53,
+      "total": 72,
+      "heldoutPassed": 20,
+      "heldoutTotal": 30,
+      "msgsPerWrite": 1.0834312573443008,
+      "ticksP95": 23,
+      "throughputAtSla": 0.24093997734994338,
+      "readAmp": 3.0328947368421053,
+      "diffHash": "c9a8aaff216b2a9e",
+      "accepted": true
+    }
+  ]
+}

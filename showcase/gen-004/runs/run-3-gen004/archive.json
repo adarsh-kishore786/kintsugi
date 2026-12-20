@@ -1,0 +1,54 @@
+{
+  "entries": [
+    {
+      "generation": 4,
+      "branch": "kintsugi/gen-004",
+      "commit": "759da4d",
+      "fullCommit": "759da4d5d19f38e8871b3f9d4aeb4f0b50b8ee68",
+      "snapshotDir": "/home/madhav/Documents/repos/competitions/kintsugi/agents/archive/testdata/gen-004",
+      "passed": 75,
+      "total": 75,
+      "heldoutPassed": 30,
+      "heldoutTotal": 30,
+      "throughputAtSla": 0.1283891547049442,
+      "diffHash": "0a1e72c1f119e032",
+      "accepted": true
+    },
+    {
+      "generation": 5,
+      "branch": "kintsugi/gen-005",
+      "commit": "",
+      "passed": 75,
+      "total": 75,
+      "heldoutPassed": 30,
+      "heldoutTotal": 30,
+      "throughputAtSla": 0.1283891547049442,
+      "accepted": false,
+      "detail": ": "
+    },
+    {
+      "generation": 5,
+      "branch": "kintsugi/gen-005",
+      "commit": "",
+      "passed": 75,
+      "total": 75,
+      "heldoutPassed": 30,
+      "heldoutTotal": 30,
+      "throughputAtSla": 0.1283891547049442,
+      "accepted": false,
+      "detail": ": "
+    },
+    {
+      "generation": 5,
+      "branch": "kintsugi/gen-005",
+      "commit": "",
+      "passed": 75,
+      "total": 75,
+      "heldoutPassed": 30,
+      "heldoutTotal": 30,
+      "throughputAtSla": 0.1283891547049442,
+      "accepted": false,
+      "detail": ": "
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "seed": 9101,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "k1",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 30,
+      "op": {
+        "id": 3,
+        "client": 2,
+        "kind": "put",
+        "key": "k1",
+        "value": "v2",
+        "to": 0
+      }
+    },
+    {
+      "at": 36,
+      "op": {
+        "id": 5,
+        "client": 2,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    }
+  ]
+}

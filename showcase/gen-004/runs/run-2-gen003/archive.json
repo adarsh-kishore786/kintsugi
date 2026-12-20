@@ -1,0 +1,61 @@
+{
+  "entries": [
+    {
+      "generation": 3,
+      "branch": "kintsugi/gen-003",
+      "commit": "",
+      "passed": 72,
+      "total": 73,
+      "heldoutPassed": 30,
+      "heldoutTotal": 30,
+      "msgsPerWrite": 2.039301310043668,
+      "ticksP95": 4,
+      "throughputAtSla": 0.1220682302771855,
+      "readAmp": 3.0324675324675323,
+      "accepted": false,
+      "detail": "error: heal agent run: max number of llm calls exceeded: limit is 10"
+    },
+    {
+      "generation": 3,
+      "branch": "kintsugi/gen-003",
+      "commit": "c23d0a9",
+      "fullCommit": "c23d0a91093ffa6a0b4fdebf938385797fa8765d",
+      "snapshotDir": "/home/madhav/Documents/repos/competitions/kintsugi/agents/archive/testdata/gen-003",
+      "passed": 73,
+      "total": 74,
+      "heldoutPassed": 30,
+      "heldoutTotal": 30,
+      "msgsPerWrite": 2,
+      "throughputAtSla": 0.12357217030114226,
+      "readAmp": 3.0415335463258786,
+      "diffHash": "42d5c96308030737",
+      "accepted": true
+    },
+    {
+      "generation": 4,
+      "branch": "kintsugi/gen-004",
+      "commit": "710361f",
+      "fullCommit": "710361fdabaae83e18a39ac7b7877861681fd52c",
+      "snapshotDir": "/home/madhav/Documents/repos/competitions/kintsugi/agents/archive/testdata/gen-004",
+      "passed": 74,
+      "total": 74,
+      "heldoutPassed": 30,
+      "heldoutTotal": 30,
+      "throughputAtSla": 0.12823275862068967,
+      "diffHash": "d1a9cbbd50b4ad3d",
+      "accepted": true
+    },
+    {
+      "generation": 5,
+      "branch": "kintsugi/gen-005",
+      "commit": "",
+      "passed": 74,
+      "total": 74,
+      "heldoutPassed": 30,
+      "heldoutTotal": 30,
+      "throughputAtSla": 0.12823275862068967,
+      "accepted": false,
+      "detail": ": "
+    }
+  ]
+}

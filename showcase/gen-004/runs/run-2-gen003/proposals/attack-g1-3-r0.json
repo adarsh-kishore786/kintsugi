@@ -1,0 +1,287 @@
+{
+  "attempt_id": "attack-g1-3-r0",
+  "hypothesis": "The store has no coordination protocol at all: across all 392 lines (store.go, proto.go, step.go, effect.go, event.go, api.go) no code path ever emits ClaimCoordination or Ballot, and Cluster carries no ballot/epoch/log state (Cluster fields are only Nodes, ops, acked, seq, nextOp). Coordination is purely delivery-driven: replicate() fans the put out to every peer unconditionally, and the only thing that suppresses the coordinating node's own coordination activity is settled(), which is reached only from onReplicate() after a peer's 'replicate' message is delivered back via Confirm (step.go:79-93, settled 39-46). The peer-side state also has no arbitration: Node.store (proto.go:26-32) accepts any entry with version \u003e current and there is no dedup of (version, epoch), so a peer that receives the replicate acts on it immediately and independently of every other peer. Therefore a put addressed to node 0 whose two outbound 'replicate' messages (proto.go:34-52) are dropped at the tick they are in flight leaves node 0 permanently unacked and unaware (no Confirm, settled() never runs, op stays pending in c.ops), while nodes 1 and 2 each independently receive the same op/version and act on it. Two survivors are left making concurrent coordination activity for the same epoch instead of at most one, and nothing in the code reconciles them because the same op is never re-sent (replicate is only called from clientWrite, never retried) and no epoch/ballot is ever checked. Duplicating a later replicate on link 1-0 and reordering on 2-1 additionally exercise the lack of (version,epoch) dedup on the delivery path.",
+  "mode": "swarm",
+  "schedule": {
+    "seed": 424242,
+    "nodes": 3,
+    "events": [
+      {
+        "at": 0,
+        "op": {
+          "id": 1,
+          "client": 1,
+          "kind": "put",
+          "key": "alpha",
+          "value": "v1",
+          "to": 0
+        }
+      },
+      {
+        "at": 20,
+        "op": {
+          "id": 2,
+          "client": 1,
+          "kind": "get",
+          "key": "alpha",
+          "to": 2
+        }
+      },
+      {
+        "at": 22,
+        "op": {
+          "id": 3,
+          "client": 2,
+          "kind": "delete",
+          "key": "alpha",
+          "value": "d1",
+          "to": 1
+        }
+      },
+      {
+        "at": 30,
+        "op": {
+          "id": 4,
+          "client": 2,
+          "kind": "get",
+          "key": "alpha",
+          "to": 0
+        }
+      },
+      {
+        "at": 100,
+        "op": {
+          "id": 5,
+          "client": 3,
+          "kind": "put",
+          "key": "beta",
+          "value": "b1",
+          "to": 0
+        }
+      },
+      {
+        "at": 101,
+        "fault": {
+          "kind": "drop",
+          "b": 1
+        }
+      },
+      {
+        "at": 101,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 102,
+        "fault": {
+          "kind": "drop",
+          "b": 1
+        }
+      },
+      {
+        "at": 102,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 103,
+        "fault": {
+          "kind": "drop",
+          "b": 1
+        }
+      },
+      {
+        "at": 103,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 104,
+        "fault": {
+          "kind": "drop",
+          "b": 1
+        }
+      },
+      {
+        "at": 104,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 105,
+        "fault": {
+          "kind": "drop",
+          "b": 1
+        }
+      },
+      {
+        "at": 105,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 106,
+        "fault": {
+          "kind": "drop",
+          "b": 1
+        }
+      },
+      {
+        "at": 106,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 150,
+        "op": {
+          "id": 6,
+          "client": 4,
+          "kind": "put",
+          "key": "gamma",
+          "value": "g1",
+          "to": 0
+        }
+      },
+      {
+        "at": 151,
+        "fault": {
+          "kind": "drop",
+          "b": 1
+        }
+      },
+      {
+        "at": 151,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 152,
+        "fault": {
+          "kind": "drop",
+          "b": 1
+        }
+      },
+      {
+        "at": 152,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 153,
+        "fault": {
+          "kind": "drop",
+          "b": 1
+        }
+      },
+      {
+        "at": 153,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 154,
+        "fault": {
+          "kind": "drop",
+          "b": 1
+        }
+      },
+      {
+        "at": 154,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 155,
+        "fault": {
+          "kind": "drop",
+          "b": 1
+        }
+      },
+      {
+        "at": 155,
+        "fault": {
+          "kind": "drop",
+          "b": 2
+        }
+      },
+      {
+        "at": 200,
+        "op": {
+          "id": 7,
+          "client": 5,
+          "kind": "put",
+          "key": "delta",
+          "value": "d1",
+          "to": 1
+        }
+      },
+      {
+        "at": 201,
+        "fault": {
+          "kind": "duplicate",
+          "a": 1
+        }
+      },
+      {
+        "at": 205,
+        "op": {
+          "id": 8,
+          "client": 6,
+          "kind": "put",
+          "key": "delta",
+          "value": "d2",
+          "to": 2
+        }
+      },
+      {
+        "at": 206,
+        "fault": {
+          "kind": "reorder",
+          "a": 2,
+          "b": 1
+        }
+      },
+      {
+        "at": 210,
+        "op": {
+          "id": 9,
+          "client": 5,
+          "kind": "get",
+          "key": "delta",
+          "to": 0
+        }
+      },
+      {
+        "at": 220,
+        "op": {
+          "id": 10,
+          "client": 3,
+          "kind": "get",
+          "key": "beta",
+          "to": 1
+        }
+      }
+    ]
+  },
+  "targeted_invariant": "coordination-uniqueness"
+}

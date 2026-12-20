@@ -1,0 +1,44 @@
+{
+  "attempt_id": "attack-g2-6-r0",
+  "hypothesis": "In store/proto.go `read()` falls back to `readLocal(key,node)` whenever `readMajority` finds no single version of the key durable on \u003e=quorum nodes, and `onReplicate` (store/step.go) unconditionally emits a Confirm/reply even when `n.store` silently drops the write because `version \u003c= n.version` (n.version is one global per-node counter bumped by writes to *any* key). So a put can be acked by a peer that did not durably store it (acked value lives on only the initiator), leaving every version of the key on exactly one node: readMajority then always fails and reads are answered from whichever single node the client happens to hit. Interleaving a same-tick write to a different key on the peer raises that peer's n.version above the acked put's version, so the replicate is dropped yet still acked; a later get on the initiator returns the previous value instead of the acked one. A partition of node 2 additionally leaves it holding a stale copy that readLocal exposes after an acked delete (delete only lands on the majority side).",
+  "mode": "swarm",
+  "schedule": {
+    "seed": 9101,
+    "nodes": 3,
+    "events": [
+      {
+        "at": 0,
+        "op": {
+          "id": 1,
+          "client": 1,
+          "kind": "put",
+          "key": "k1",
+          "value": "v1",
+          "to": 0
+        }
+      },
+      {
+        "at": 30,
+        "op": {
+          "id": 3,
+          "client": 2,
+          "kind": "put",
+          "key": "k1",
+          "value": "v2",
+          "to": 0
+        }
+      },
+      {
+        "at": 36,
+        "op": {
+          "id": 5,
+          "client": 2,
+          "kind": "get",
+          "key": "k1",
+          "to": 0
+        }
+      }
+    ]
+  },
+  "targeted_invariant": "no-lost-acknowledged-write"
+}

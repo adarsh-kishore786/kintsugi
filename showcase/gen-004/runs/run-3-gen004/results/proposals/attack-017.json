@@ -1,0 +1,131 @@
+{
+  "seed": 4242,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "k1",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 2,
+      "op": {
+        "id": 2,
+        "client": 1,
+        "kind": "put",
+        "key": "k2",
+        "value": "w1",
+        "to": 1
+      }
+    },
+    {
+      "at": 5,
+      "op": {
+        "id": 3,
+        "client": 1,
+        "kind": "put",
+        "key": "k4",
+        "value": "z",
+        "to": 1
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 4,
+        "client": 1,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    },
+    {
+      "at": 22,
+      "op": {
+        "id": 5,
+        "client": 2,
+        "kind": "delete",
+        "key": "k2",
+        "value": "w1",
+        "to": 1
+      }
+    },
+    {
+      "at": 30,
+      "fault": {
+        "kind": "crash",
+        "node": 1
+      }
+    },
+    {
+      "at": 35,
+      "fault": {
+        "kind": "restart",
+        "node": 1
+      }
+    },
+    {
+      "at": 40,
+      "op": {
+        "id": 6,
+        "client": 3,
+        "kind": "put",
+        "key": "k1",
+        "value": "v2",
+        "to": 1
+      }
+    },
+    {
+      "at": 45,
+      "op": {
+        "id": 7,
+        "client": 3,
+        "kind": "get",
+        "key": "k1",
+        "to": 1
+      }
+    },
+    {
+      "at": 50,
+      "fault": {
+        "kind": "crash"
+      }
+    },
+    {
+      "at": 55,
+      "fault": {
+        "kind": "restart"
+      }
+    },
+    {
+      "at": 60,
+      "fault": {
+        "kind": "crash",
+        "node": 2
+      }
+    },
+    {
+      "at": 65,
+      "fault": {
+        "kind": "restart",
+        "node": 2
+      }
+    },
+    {
+      "at": 70,
+      "op": {
+        "id": 8,
+        "client": 4,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    }
+  ]
+}

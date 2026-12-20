@@ -1,0 +1,140 @@
+{
+  "seed": 2058,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 1,
+      "op": {
+        "id": 3,
+        "client": 53,
+        "kind": "get",
+        "key": "k3",
+        "to": 2
+      }
+    },
+    {
+      "at": 5,
+      "op": {
+        "id": 1,
+        "client": 80,
+        "kind": "put",
+        "key": "k2",
+        "value": "v2",
+        "to": 1
+      }
+    },
+    {
+      "at": 18,
+      "op": {
+        "id": 2,
+        "client": 80,
+        "kind": "get",
+        "key": "k2",
+        "to": 2
+      }
+    },
+    {
+      "at": 20,
+      "fault": {
+        "kind": "delay",
+        "b": 2,
+        "ticks": 20
+      }
+    },
+    {
+      "at": 21,
+      "fault": {
+        "kind": "duplicate",
+        "a": 2,
+        "b": 1
+      }
+    },
+    {
+      "at": 24,
+      "op": {
+        "id": 4,
+        "client": 10,
+        "kind": "get",
+        "key": "k3",
+        "to": 1
+      }
+    },
+    {
+      "at": 26,
+      "op": {
+        "id": 5,
+        "client": 16,
+        "kind": "put",
+        "key": "k4",
+        "value": "v7",
+        "to": 2
+      }
+    },
+    {
+      "at": 27,
+      "fault": {
+        "kind": "duplicate",
+        "a": 2
+      }
+    },
+    {
+      "at": 30,
+      "op": {
+        "id": 6,
+        "client": 3,
+        "kind": "delete",
+        "key": "k3",
+        "value": "v88",
+        "to": 1
+      }
+    },
+    {
+      "at": 34,
+      "op": {
+        "id": 7,
+        "client": 65,
+        "kind": "delete",
+        "key": "k2",
+        "value": "v24",
+        "to": 1
+      }
+    },
+    {
+      "at": 38,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 41,
+      "op": {
+        "id": 8,
+        "client": 43,
+        "kind": "delete",
+        "key": "k3",
+        "value": "v3",
+        "to": 0
+      }
+    },
+    {
+      "at": 44,
+      "op": {
+        "id": 9,
+        "client": 55,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v39",
+        "to": 1
+      }
+    },
+    {
+      "at": 48,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "ticks": 1
+      }
+    }
+  ]
+}

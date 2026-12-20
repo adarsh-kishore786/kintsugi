@@ -1,0 +1,149 @@
+{
+  "seed": 2010,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 1,
+      "op": {
+        "id": 3,
+        "client": 83,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v25",
+        "to": 1
+      }
+    },
+    {
+      "at": 5,
+      "op": {
+        "id": 4,
+        "client": 30,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v83",
+        "to": 0
+      }
+    },
+    {
+      "at": 6,
+      "op": {
+        "id": 1,
+        "client": 20,
+        "kind": "put",
+        "key": "k3",
+        "value": "v47",
+        "to": 0
+      }
+    },
+    {
+      "at": 19,
+      "op": {
+        "id": 2,
+        "client": 20,
+        "kind": "get",
+        "key": "k3",
+        "to": 0
+      }
+    },
+    {
+      "at": 22,
+      "op": {
+        "id": 5,
+        "client": 71,
+        "kind": "delete",
+        "key": "k4",
+        "value": "v36",
+        "to": 1
+      }
+    },
+    {
+      "at": 24,
+      "op": {
+        "id": 6,
+        "client": 66,
+        "kind": "get",
+        "key": "k3",
+        "to": 0
+      }
+    },
+    {
+      "at": 25,
+      "fault": {
+        "kind": "delay",
+        "a": 2,
+        "b": 1,
+        "ticks": 18
+      }
+    },
+    {
+      "at": 26,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "ticks": 3
+      }
+    },
+    {
+      "at": 27,
+      "op": {
+        "id": 7,
+        "client": 8,
+        "kind": "get",
+        "key": "k4",
+        "to": 2
+      }
+    },
+    {
+      "at": 29,
+      "op": {
+        "id": 8,
+        "client": 82,
+        "kind": "put",
+        "key": "k3",
+        "value": "v57",
+        "to": 0
+      }
+    },
+    {
+      "at": 31,
+      "op": {
+        "id": 9,
+        "client": 93,
+        "kind": "get",
+        "key": "k4",
+        "to": 2
+      }
+    },
+    {
+      "at": 34,
+      "op": {
+        "id": 10,
+        "client": 38,
+        "kind": "get",
+        "key": "k1",
+        "to": 2
+      }
+    },
+    {
+      "at": 37,
+      "op": {
+        "id": 11,
+        "client": 19,
+        "kind": "put",
+        "key": "k4",
+        "value": "v88",
+        "to": 2
+      }
+    },
+    {
+      "at": 41,
+      "op": {
+        "id": 12,
+        "client": 63,
+        "kind": "get",
+        "key": "k3",
+        "to": 1
+      }
+    }
+  ]
+}

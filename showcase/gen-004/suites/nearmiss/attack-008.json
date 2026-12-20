@@ -1,0 +1,124 @@
+{
+  "seed": 4242,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "k1",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 2,
+      "op": {
+        "id": 2,
+        "client": 1,
+        "kind": "put",
+        "key": "k2",
+        "value": "w1",
+        "to": 0
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 3,
+        "client": 1,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    },
+    {
+      "at": 22,
+      "op": {
+        "id": 4,
+        "client": 2,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 24,
+      "fault": {
+        "kind": "drop",
+        "b": 1
+      }
+    },
+    {
+      "at": 25,
+      "fault": {
+        "kind": "duplicate",
+        "b": 2
+      }
+    },
+    {
+      "at": 26,
+      "fault": {
+        "kind": "reorder",
+        "a": 1,
+        "b": 2
+      }
+    },
+    {
+      "at": 30,
+      "fault": {
+        "kind": "crash"
+      }
+    },
+    {
+      "at": 40,
+      "fault": {
+        "kind": "restart"
+      }
+    },
+    {
+      "at": 45,
+      "op": {
+        "id": 5,
+        "client": 3,
+        "kind": "get",
+        "key": "k1",
+        "to": 0
+      }
+    },
+    {
+      "at": 50,
+      "op": {
+        "id": 6,
+        "client": 3,
+        "kind": "get",
+        "key": "k2",
+        "to": 0
+      }
+    },
+    {
+      "at": 60,
+      "op": {
+        "id": 7,
+        "client": 4,
+        "kind": "put",
+        "key": "k3",
+        "value": "x1",
+        "to": 1
+      }
+    },
+    {
+      "at": 75,
+      "op": {
+        "id": 8,
+        "client": 4,
+        "kind": "get",
+        "key": "k3",
+        "to": 1
+      }
+    }
+  ]
+}

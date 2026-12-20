@@ -1,0 +1,148 @@
+{
+  "seed": 2014,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 1,
+      "op": {
+        "id": 3,
+        "client": 68,
+        "kind": "get",
+        "key": "k4",
+        "to": 0
+      }
+    },
+    {
+      "at": 4,
+      "op": {
+        "id": 4,
+        "client": 82,
+        "kind": "put",
+        "key": "k1",
+        "value": "v33",
+        "to": 1
+      }
+    },
+    {
+      "at": 5,
+      "op": {
+        "id": 5,
+        "client": 70,
+        "kind": "delete",
+        "key": "k1",
+        "value": "v32",
+        "to": 0
+      }
+    },
+    {
+      "at": 7,
+      "op": {
+        "id": 1,
+        "client": 6,
+        "kind": "put",
+        "key": "k3",
+        "value": "v84",
+        "to": 0
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 2,
+        "client": 6,
+        "kind": "get",
+        "key": "k3",
+        "to": 2
+      }
+    },
+    {
+      "at": 24,
+      "op": {
+        "id": 6,
+        "client": 53,
+        "kind": "delete",
+        "key": "k4",
+        "value": "v43",
+        "to": 1
+      }
+    },
+    {
+      "at": 26,
+      "op": {
+        "id": 7,
+        "client": 88,
+        "kind": "put",
+        "key": "k4",
+        "value": "v88",
+        "to": 0
+      }
+    },
+    {
+      "at": 27,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 1
+      }
+    },
+    {
+      "at": 29,
+      "op": {
+        "id": 8,
+        "client": 62,
+        "kind": "put",
+        "key": "k2",
+        "value": "v62",
+        "to": 0
+      }
+    },
+    {
+      "at": 31,
+      "op": {
+        "id": 9,
+        "client": 39,
+        "kind": "get",
+        "key": "k3",
+        "to": 2
+      }
+    },
+    {
+      "at": 34,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "ticks": 2
+      }
+    },
+    {
+      "at": 37,
+      "fault": {
+        "kind": "delay",
+        "a": 1,
+        "ticks": 19
+      }
+    },
+    {
+      "at": 39,
+      "op": {
+        "id": 10,
+        "client": 51,
+        "kind": "delete",
+        "key": "k4",
+        "value": "v20",
+        "to": 1
+      }
+    },
+    {
+      "at": 40,
+      "op": {
+        "id": 11,
+        "client": 11,
+        "kind": "delete",
+        "key": "k3",
+        "value": "v60",
+        "to": 1
+      }
+    }
+  ]
+}

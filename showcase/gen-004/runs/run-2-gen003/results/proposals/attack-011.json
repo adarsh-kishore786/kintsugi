@@ -1,0 +1,143 @@
+{
+  "seed": 9102,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "k",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 0,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 40
+      }
+    },
+    {
+      "at": 0,
+      "fault": {
+        "kind": "delay",
+        "b": 2,
+        "ticks": 40
+      }
+    },
+    {
+      "at": 1,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 40
+      }
+    },
+    {
+      "at": 1,
+      "fault": {
+        "kind": "delay",
+        "b": 2,
+        "ticks": 40
+      }
+    },
+    {
+      "at": 2,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 40
+      }
+    },
+    {
+      "at": 2,
+      "fault": {
+        "kind": "delay",
+        "b": 2,
+        "ticks": 40
+      }
+    },
+    {
+      "at": 3,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 40
+      }
+    },
+    {
+      "at": 3,
+      "fault": {
+        "kind": "delay",
+        "b": 2,
+        "ticks": 40
+      }
+    },
+    {
+      "at": 5,
+      "op": {
+        "id": 2,
+        "client": 2,
+        "kind": "put",
+        "key": "k",
+        "value": "v2",
+        "to": 1
+      }
+    },
+    {
+      "at": 20,
+      "op": {
+        "id": 3,
+        "client": 1,
+        "kind": "get",
+        "key": "k",
+        "to": 0
+      }
+    },
+    {
+      "at": 250,
+      "op": {
+        "id": 4,
+        "client": 1,
+        "kind": "get",
+        "key": "k",
+        "to": 0
+      }
+    },
+    {
+      "at": 260,
+      "op": {
+        "id": 5,
+        "client": 4,
+        "kind": "get",
+        "key": "k",
+        "to": 2
+      }
+    },
+    {
+      "at": 400,
+      "op": {
+        "id": 6,
+        "client": 3,
+        "kind": "put",
+        "key": "z",
+        "value": "z1",
+        "to": 0
+      }
+    },
+    {
+      "at": 420,
+      "op": {
+        "id": 7,
+        "client": 3,
+        "kind": "get",
+        "key": "z",
+        "to": 2
+      }
+    }
+  ]
+}

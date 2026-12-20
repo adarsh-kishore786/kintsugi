@@ -1,0 +1,102 @@
+{
+  "seed": 4242,
+  "nodes": 3,
+  "events": [
+    {
+      "at": 0,
+      "op": {
+        "id": 1,
+        "client": 1,
+        "kind": "put",
+        "key": "k",
+        "value": "v1",
+        "to": 0
+      }
+    },
+    {
+      "at": 0,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 50
+      }
+    },
+    {
+      "at": 1,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 50
+      }
+    },
+    {
+      "at": 2,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 50
+      }
+    },
+    {
+      "at": 3,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 50
+      }
+    },
+    {
+      "at": 4,
+      "fault": {
+        "kind": "delay",
+        "b": 1,
+        "ticks": 50
+      }
+    },
+    {
+      "at": 5,
+      "op": {
+        "id": 2,
+        "client": 1,
+        "kind": "delete",
+        "key": "k",
+        "to": 1
+      }
+    },
+    {
+      "at": 10,
+      "op": {
+        "id": 3,
+        "client": 2,
+        "kind": "put",
+        "key": "m",
+        "value": "w1",
+        "to": 2
+      }
+    },
+    {
+      "at": 30,
+      "op": {
+        "id": 4,
+        "client": 2,
+        "kind": "get",
+        "key": "m",
+        "to": 0
+      }
+    },
+    {
+      "at": 60,
+      "fault": {
+        "kind": "crash",
+        "node": 1
+      }
+    },
+    {
+      "at": 70,
+      "fault": {
+        "kind": "restart",
+        "node": 1
+      }
+    }
+  ]
+}
