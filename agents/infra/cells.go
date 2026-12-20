@@ -2,6 +2,7 @@ package infra
 
 import (
 	"encoding/json"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"sort"
@@ -35,7 +36,7 @@ var freeCell = attackCell{Key: "free", Free: true}
 
 func allCells() []attackCell {
 	var out []attackCell
-	for _, inv := range invariantOrder {
+	for _, inv := range attackableInvariants {
 		for _, fam := range faultFamilies {
 			out = append(out, attackCell{
 				Key:       inv + "|" + fam.Name,
@@ -102,78 +103,111 @@ func saveCellLedger(resultsDir string, ledger map[string]cellStats) error {
 	return os.WriteFile(cellLedgerPath(resultsDir), []byte(b.String()), 0o644)
 }
 
-// assignCells picks one target cell per attack agent slot. The split is
-// deterministic: about 50% empty cells (never attempted), 30% sparse
-// cells (attempted, zero admissions), 20% free exploration. Selection is
-// driven by ledger state, so later cycles move to new cells.
+// assignCells picks one target cell per attack agent slot. It randomly
+// selects three of the five attackable safety invariants for the cycle
+// (all five when the fan-out needs more than 12 unique cells) and assigns
+// unique invariant/fault-family cells without replacement. Selection is
+// weighted toward under-attempted and under-admitted cells and spreads
+// choices across invariants and fault families. liveness-floor is never
+// in the cell universe.
 func assignCells(ledger map[string]cellStats, fanout int) []attackCell {
+	return assignCellsRand(ledger, fanout, rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
+}
+
+func assignCellsRand(ledger map[string]cellStats, fanout int, rng *rand.Rand) []attackCell {
 	if fanout <= 0 {
 		return nil
 	}
 	cells := allCells()
-	freeN := (fanout + 2) / 5
-	remaining := fanout - freeN
-	emptyN := (remaining + 1) / 2
-	sparseN := remaining - emptyN
-
-	var empty, sparse, occupied []attackCell
+	if len(cells) == 0 {
+		return nil
+	}
+	nInv := 3
+	if fanout > nInv*len(faultFamilies) {
+		nInv = len(attackableInvariants)
+	}
+	focus := pickFocusInvariants(ledger, nInv, rng)
+	allowed := map[string]bool{}
+	for _, inv := range focus {
+		allowed[inv] = true
+	}
+	remaining := make([]attackCell, 0, len(focus)*len(faultFamilies))
 	for _, c := range cells {
-		st := ledger[c.Key]
-		switch {
-		case st.Attempts == 0:
-			empty = append(empty, c)
-		case st.Admitted == 0:
-			sparse = append(sparse, c)
-		default:
-			occupied = append(occupied, c)
+		if allowed[c.Invariant] {
+			remaining = append(remaining, c)
 		}
 	}
-	sortCells := func(list []attackCell) {
-		sort.SliceStable(list, func(i, j int) bool {
-			si, sj := ledger[list[i].Key], ledger[list[j].Key]
-			if si.Attempts != sj.Attempts {
-				return si.Attempts < sj.Attempts
-			}
-			if si.Admitted != sj.Admitted {
-				return si.Admitted < sj.Admitted
-			}
-			if si.LastGen != sj.LastGen {
-				return si.LastGen < sj.LastGen
-			}
-			return list[i].Key < list[j].Key
-		})
-	}
-	sortCells(empty)
-	sortCells(sparse)
-	sortCells(occupied)
 
-	var out []attackCell
-	take := func(n int, pools ...*[]attackCell) {
-		for n > 0 {
-			progressed := false
-			for _, p := range pools {
-				if len(*p) > 0 {
-					out = append(out, (*p)[0])
-					*p = (*p)[1:]
-					n--
-					progressed = true
-					break
-				}
-			}
-			if !progressed {
-				break
-			}
+	out := make([]attackCell, 0, fanout)
+	chosenInv := map[string]int{}
+	chosenFam := map[string]int{}
+	for len(out) < fanout && len(remaining) > 0 {
+		weights := make([]float64, len(remaining))
+		total := 0.0
+		for i, c := range remaining {
+			st := ledger[c.Key]
+			w := 1.0/(1.0+float64(st.Attempts)) + 0.5/(1.0+float64(st.Admitted))
+			w /= float64(1 + chosenInv[c.Invariant])
+			w /= float64(1 + chosenFam[c.Family])
+			w *= 0.5 + rng.Float64()
+			weights[i] = w
+			total += w
+		}
+		pick := weightedIndex(weights, total, rng)
+		c := remaining[pick]
+		out = append(out, c)
+		chosenInv[c.Invariant]++
+		chosenFam[c.Family]++
+		remaining = append(remaining[:pick], remaining[pick+1:]...)
+	}
+	// Scale runs can exceed the 20-cell universe; only then allow repeats.
+	for len(out) < fanout {
+		out = append(out, cells[rng.IntN(len(cells))])
+	}
+	return out
+}
+
+func pickFocusInvariants(ledger map[string]cellStats, n int, rng *rand.Rand) []string {
+	attempts := map[string]int{}
+	admitted := map[string]int{}
+	for key, st := range ledger {
+		if i := strings.IndexByte(key, '|'); i > 0 {
+			inv := key[:i]
+			attempts[inv] += st.Attempts
+			admitted[inv] += st.Admitted
 		}
 	}
-	take(emptyN, &empty, &sparse, &occupied)
-	take(sparseN, &sparse, &empty, &occupied)
-	for i := 0; i < freeN; i++ {
-		out = append(out, freeCell)
+	remaining := append([]string(nil), attackableInvariants...)
+	out := make([]string, 0, n)
+	for len(out) < n && len(remaining) > 0 {
+		weights := make([]float64, len(remaining))
+		total := 0.0
+		for i, inv := range remaining {
+			w := 1.0/(1.0+float64(attempts[inv])) + 0.75/(1.0+float64(admitted[inv]))
+			w *= 0.5 + rng.Float64()
+			weights[i] = w
+			total += w
+		}
+		pick := weightedIndex(weights, total, rng)
+		out = append(out, remaining[pick])
+		remaining = append(remaining[:pick], remaining[pick+1:]...)
 	}
-	for len(out) < fanout {
-		out = append(out, freeCell)
+	return out
+}
+
+func weightedIndex(weights []float64, total float64, rng *rand.Rand) int {
+	if total <= 0 {
+		return rng.IntN(len(weights))
 	}
-	return out[:fanout]
+	r := rng.Float64() * total
+	acc := 0.0
+	for i, w := range weights {
+		acc += w
+		if r <= acc {
+			return i
+		}
+	}
+	return len(weights) - 1
 }
 
 // pickParent returns one parent schedule for a mutation attempt: the

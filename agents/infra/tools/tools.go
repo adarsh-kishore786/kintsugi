@@ -367,6 +367,11 @@ func (t *InfraTools) Admit(proposalPath string, generation int) (AdmitResult, er
 	if err != nil {
 		return AdmitResult{}, fmt.Errorf("%s: %w", proposalPath, err)
 	}
+	if prov, ok := provenance.(map[string]any); ok {
+		if target, _ := prov["targeted_invariant"].(string); target == "liveness-floor" {
+			return AdmitResult{}, fmt.Errorf("%s: liveness-floor is system-checked, not an attack target", proposalPath)
+		}
+	}
 	s, err := sim.ParseSchedule(scheduleRaw)
 	if err != nil {
 		return AdmitResult{}, fmt.Errorf("%s: %w", proposalPath, err)

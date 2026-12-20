@@ -28,6 +28,26 @@ var invariantOrder = []string{
 	"durable-write-survive-restart",
 }
 
+// attackableInvariants are the five safety invariants that attack agents
+// may target. liveness-floor is checked by the system as the testbed floor
+// and is never an attack target.
+var attackableInvariants = []string{
+	"no-lost-acknowledged-write",
+	"monotonic-reads",
+	"coordination-uniqueness",
+	"history-prefix-agreement",
+	"durable-write-survive-restart",
+}
+
+func isAttackableInvariant(slug string) bool {
+	for _, inv := range attackableInvariants {
+		if inv == slug {
+			return true
+		}
+	}
+	return false
+}
+
 // checkerRegimeRules is the frozen checker contract from sim/invariants.md.
 // The heal agent cannot read the checker, so the prompt states these rules
 // once per session.
@@ -471,31 +491,44 @@ type suiteEntry struct {
 }
 
 type attackInput struct {
-	StoreDir      string
-	Generation    int
-	Mode          string // hypothesis | mutation | swarm
-	AllowedFaults []string
-	Cell          attackCell
-	Parent        *suiteEntry
-	Failure       *tools.ScheduleResult
+	StoreDir        string
+	Generation      int
+	Mode            string // hypothesis | mutation | swarm
+	AllowedFaults   []string
+	Cell            attackCell
+	Parent          *suiteEntry
+	Failure         *tools.ScheduleResult
+	Coverage        map[string]int
+	RecentAttacks   []string
 }
 
 func attackSystemPrompt() string {
 	return `You are an adversarial distributed-systems researcher attacking a 3-node replicated key-value store in Go inside a deterministic fault simulator.
 
-You propose ONE new fault schedule that makes the current store violate one of the invariants or the liveness floor. State the mechanism in the code first, then the schedule.
+You propose ONE new fault schedule that makes the current store violate one of the five attackable safety invariants. liveness-floor is checked by the system as the testbed floor and is NOT an attack target: never set targeted_invariant to "liveness-floor" and never submit a schedule whose failure is only a liveness-floor violation.
+
+Targeted invariants must be one of:
+- no-lost-acknowledged-write
+- monotonic-reads
+- coordination-uniqueness
+- history-prefix-agreement
+- durable-write-survive-restart
+
+State the mechanism in the code first, then the schedule. Maintain variety: vary the invariant, fault family, and mechanism across attempts; do not repeatedly submit near-identical acknowledgement-loss attacks.
 
 You have tools: read_store_file (read files under store/), read_schedule (read one suite or near-miss schedule), and list_schedules (list schedule names). Use them when the code map or the prompt is not enough.
 Return ONLY a JSON object, no prose and no markdown fences:
-{"hypothesis": "<mechanism in the current store code that should fail>", "targeted_invariant": "<invariant slug>", "schedule": {"seed": <int>, "nodes": 3, "events": [...]}}`
+{"hypothesis": "<mechanism in the current store code that should fail>", "targeted_invariant": "<one of the five safety slugs>", "schedule": {"seed": <int>, "nodes": 3, "events": [...]}}`
 }
 
 func attackUserPrompt(in attackInput) (string, error) {
 	var user strings.Builder
-	user.WriteString("## INVARIANTS\n")
-	for _, inv := range invariantOrder {
+	user.WriteString("## ATTACKABLE INVARIANTS\n")
+	for _, inv := range attackableInvariants {
 		fmt.Fprintf(&user, "- %s: %s\n", inv, invariantDefs[inv])
 	}
+	user.WriteString("\n## SYSTEM-CHECKED FLOOR (NOT ATTACKABLE)\n")
+	user.WriteString("- liveness-floor is checked by the system and must NOT be targeted. Do not set targeted_invariant to liveness-floor. The non-degeneracy clean-window rule below is still required, but your hypothesis and violation must be a safety invariant during a fault-active window or an interleaving the suite misses.\n")
 
 	user.WriteString("\n## STORE CODE MAP\n")
 	codemap, err := codeMapYAML(in.StoreDir)
@@ -530,11 +563,30 @@ The client operation `+"`to`"+` is the node the client contacts (it may be any n
 
 	user.WriteString("\n## TARGET CELL\n")
 	if in.Cell.Free || in.Cell.Key == "" {
-		user.WriteString("Free exploration: choose any invariant and any fault family.\n")
+		user.WriteString("Free exploration: choose an under-covered safety invariant and a fault family different from the other agents this cycle. Never choose liveness-floor.\n")
 	} else {
 		fmt.Fprintf(&user, "Target invariant: %s\n", in.Cell.Invariant)
 		fmt.Fprintf(&user, "Fault family: %s (fault kinds: %s)\n", in.Cell.Family, strings.Join(in.Cell.Faults, ", "))
-		user.WriteString("Aim for a schedule that uses this fault family and breaks this invariant.\n")
+		user.WriteString("This cell is assigned to you uniquely for this cycle; no other agent is targeting the same invariant/fault-family cell. Aim for a schedule that uses this fault family and breaks this invariant.\n")
+	}
+
+	user.WriteString("\n## DIVERSITY\n")
+	user.WriteString("Maintain variety across invariants, fault families, and failure mechanisms. Do not copy a recent hypothesis or repeat an already-covered cell. Prefer a mechanism the current suite does not already exercise.\n")
+	if len(in.Coverage) > 0 {
+		user.WriteString("Admitted attack coverage so far (count by invariant):\n")
+		for _, inv := range attackableInvariants {
+			fmt.Fprintf(&user, "- %s: %d\n", inv, in.Coverage[inv])
+		}
+	}
+	if len(in.RecentAttacks) > 0 {
+		user.WriteString("Recent attack attempts (avoid repeating these; vary invariant/family/mechanism):\n")
+		lim := len(in.RecentAttacks)
+		if lim > 8 {
+			lim = 8
+		}
+		for _, line := range in.RecentAttacks[len(in.RecentAttacks)-lim:] {
+			fmt.Fprintf(&user, "- %s\n", truncate(line, 180))
+		}
 	}
 
 	switch in.Mode {
@@ -559,6 +611,6 @@ The client operation `+"`to`"+` is the node the client contacts (it may be any n
 		fmt.Fprintf(&user, "- %s [%s] op=%d: %s\n", f.Schedule, f.Invariant, f.Op, truncate(f.Detail, 160))
 	}
 
-	fmt.Fprintf(&user, "\n## TASK\nGeneration %d. Mode: %s. Propose a schedule that the existing suite misses and that breaks the current store. Prefer a concrete mechanism visible in the code. Return ONLY the JSON object.\n", in.Generation, in.Mode)
+	fmt.Fprintf(&user, "\n## TASK\nGeneration %d. Mode: %s. Propose a schedule that the existing suite misses and that breaks the current store on a safety invariant (never liveness-floor). Prefer a concrete mechanism visible in the code. Return ONLY the JSON object.\n", in.Generation, in.Mode)
 	return user.String(), nil
 }

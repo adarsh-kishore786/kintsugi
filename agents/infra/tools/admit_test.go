@@ -30,7 +30,7 @@ func writeAdmissionProposal(t *testing.T, dir string, s sim.Schedule, attemptID,
 		t.Fatal(err)
 	}
 	envelope := fmt.Sprintf(
-		`{"hypothesis":"stub refuses writes","targeted_invariant":"liveness-floor","attempt_id":%q,"mode":%q,"schedule":%s}`,
+		`{"hypothesis":"stale read after ack","targeted_invariant":"no-lost-acknowledged-write","attempt_id":%q,"mode":%q,"schedule":%s}`,
 		attemptID, mode, raw,
 	)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -96,6 +96,28 @@ func TestAdmitEnvelopeWritesScheduleAndManifestWithProvenance(t *testing.T) {
 	// Re-admitting the same proposal is rejected as a duplicate.
 	if _, err := tr.Admit(proposal, 1); err == nil || !strings.Contains(err.Error(), "duplicate") {
 		t.Fatalf("duplicate admit err = %v, want duplicate error", err)
+	}
+}
+
+func TestAdmitRejectsLivenessFloorTarget(t *testing.T) {
+	root := t.TempDir()
+	tr := &InfraTools{Root: root}
+	s := admissionSchedule(903, "admit-liveness")
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "proposals")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "attack-liveness.json")
+	envelope := fmt.Sprintf(`{"hypothesis":"stub refuses writes","targeted_invariant":"liveness-floor","attempt_id":"attack-liveness","mode":"swarm","schedule":%s}`, raw)
+	if err := os.WriteFile(path, []byte(envelope), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tr.Admit(path, 1); err == nil || !strings.Contains(err.Error(), "liveness-floor") {
+		t.Fatalf("liveness-floor admit err = %v, want rejection", err)
 	}
 }
 

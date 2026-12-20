@@ -13,9 +13,9 @@ import (
 // TestEntrypointEndToEndSanity exercises the complete backend flow through
 // the root entrypoint flags (--agents / --loops) against a fake Nexus server:
 //
-//	cycle 1: baseline suite -> 2 attack agents admitted -> heal patch
-//	         cascade accepted -> committed on kintsugi/gen-001
-//	cycle 2: green suite -> 2 attack near-misses -> no heal -> gen-002 cleaned up
+//	cycle 1: baseline suite -> attack agents rejected on liveness-floor
+//	         verdict -> heal patch cascade accepted -> committed on kintsugi/gen-001
+//	cycle 2: green suite -> attacks rejected on liveness verdict -> no heal -> gen-002 cleaned up
 //
 // It also checks the admission manifest, worktree/main-store separation,
 // telemetry logs, novelty ledger, archive, and report generation.
@@ -39,7 +39,7 @@ func TestEntrypointEndToEndSanity(t *testing.T) {
 		i := attackSeq
 		mu.Unlock()
 		proposal := fmt.Sprintf(
-			`{"hypothesis":"stub rejects every write","targeted_invariant":"liveness-floor","schedule":{"seed":%d,"nodes":3,"events":[{"at":0,"op":{"id":1,"client":1,"kind":"put","key":"k%d","value":"v1","to":0}},{"at":20,"op":{"id":2,"client":1,"kind":"get","key":"k%d","to":0}}]}}`,
+			`{"hypothesis":"stub rejects every write","targeted_invariant":"no-lost-acknowledged-write","schedule":{"seed":%d,"nodes":3,"events":[{"at":0,"op":{"id":1,"client":1,"kind":"put","key":"k%d","value":"v1","to":0}},{"at":20,"op":{"id":2,"client":1,"kind":"get","key":"k%d","to":0}}]}}`,
 			100+i, i, i,
 		)
 		return fakeContentResponse("fake-model-attack", proposal)
@@ -89,50 +89,20 @@ func TestEntrypointEndToEndSanity(t *testing.T) {
 		t.Fatalf("main checkout store was modified:\n%s", mainAPI)
 	}
 
-	// Admission door: exactly the 2 cycle-1 attacks were admitted, with
-	// content-hash files, manifest lines, and proposal provenance.
-	manifestRaw, err := os.ReadFile(manifestPath)
-	if err != nil {
-		t.Fatalf("manifest: %v", err)
+	// Admission door: liveness-floor verdicts are never admitted, so the
+	// manifest and proposals stay absent and the suite keeps its 3 anchors.
+	if _, err := os.Stat(manifestPath); !os.IsNotExist(err) {
+		t.Fatalf("manifest should not exist when only liveness-floor schedules were proposed: %v", err)
 	}
-	manifestLines := strings.Split(strings.TrimSpace(string(manifestRaw)), "\n")
-	if len(manifestLines) != 2 {
-		t.Fatalf("manifest lines = %d, want 2:\n%s", len(manifestLines), manifestRaw)
-	}
-	seenHashes := map[string]bool{}
-	for _, line := range manifestLines {
-		var entry struct {
-			Hash       string         `json:"hash"`
-			Generation int            `json:"generation"`
-			Provenance map[string]any `json:"provenance"`
-		}
-		if err := json.Unmarshal([]byte(line), &entry); err != nil {
-			t.Fatalf("manifest line %q: %v", line, err)
-		}
-		if entry.Generation != 1 || entry.Hash == "" {
-			t.Fatalf("unexpected manifest entry: %+v", entry)
-		}
-		if entry.Provenance["attempt_id"] == nil || entry.Provenance["mode"] == nil {
-			t.Fatalf("manifest entry missing provenance: %+v", entry)
-		}
-		if seenHashes[entry.Hash] {
-			t.Fatalf("duplicate manifest hash %s", entry.Hash)
-		}
-		seenHashes[entry.Hash] = true
-		if _, err := os.Stat(filepath.Join(suiteDir, entry.Hash+".json")); err != nil {
-			t.Fatalf("admitted schedule missing: %v", err)
-		}
-	}
-	if entries, err := os.ReadDir(filepath.Join(root, "proposals")); err != nil || len(entries) != 2 {
-		t.Fatalf("proposals dir entries = %d, err = %v, want 2", len(entries), err)
+	if entries, err := os.ReadDir(filepath.Join(root, "proposals")); err == nil && len(entries) != 0 {
+		t.Fatalf("proposals dir entries = %d, want 0", len(entries))
 	}
 	entries, err := os.ReadDir(suiteDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 3 anchor seeds + 2 admitted attacks; cycle-2 near-misses are not admitted.
-	if len(entries) != 5 {
-		t.Fatalf("suite has %d files, want 5", len(entries))
+	if len(entries) != 3 {
+		t.Fatalf("suite has %d files, want 3", len(entries))
 	}
 
 	// Cycle telemetry.
@@ -152,11 +122,11 @@ func TestEntrypointEndToEndSanity(t *testing.T) {
 		t.Fatal(err)
 	}
 	if c1.Branch != "kintsugi/gen-001" || c1.Base != "main" || !c1.HealAccepted ||
-		c1.AttackAdmitted != 2 || c1.PassedBefore != 0 || c1.Total != 5 || c1.PassedAfter != 5 || c1.Commit == "" {
+		c1.AttackAdmitted != 0 || c1.PassedBefore != 0 || c1.Total != 3 || c1.PassedAfter != 3 || c1.Commit == "" {
 		t.Fatalf("unexpected cycle 1 record: %+v", c1)
 	}
 	if c2.Branch != "kintsugi/gen-002" || c2.Base != "kintsugi/gen-001" || c2.HealAccepted ||
-		c2.AttackAdmitted != 0 || c2.PassedBefore != 5 || c2.Total != 5 || c2.PassedAfter != 5 || c2.Failures != 0 {
+		c2.AttackAdmitted != 0 || c2.PassedBefore != 3 || c2.Total != 3 || c2.PassedAfter != 3 || c2.Failures != 0 {
 		t.Fatalf("unexpected cycle 2 record: %+v", c2)
 	}
 
@@ -187,8 +157,8 @@ func TestEntrypointEndToEndSanity(t *testing.T) {
 			toolCalls++
 		}
 	}
-	if attackAccepted != 2 {
-		t.Fatalf("accepted attack attempts = %d, want 2", attackAccepted)
+	if attackAccepted != 0 {
+		t.Fatalf("accepted attack attempts = %d, want 0 (liveness-floor not attackable)", attackAccepted)
 	}
 	if healAccepted < 1 {
 		t.Fatalf("accepted heal attempts = %d, want >= 1", healAccepted)

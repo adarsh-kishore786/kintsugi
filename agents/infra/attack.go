@@ -40,6 +40,7 @@ type attackConfig struct {
 	MaxModelCalls int
 	Temperature   float64
 	Failures      []tools.ScheduleResult
+	AttackHistory []string
 	ArchiveDirs   []string
 	NextSeq       int
 	submitted     *atomic.Int64
@@ -66,6 +67,7 @@ func runAttackFanout(ctx context.Context, cfg attackConfig) attackOutcome {
 	cfg.admitMu = &admMu
 	ledger := loadCellLedger(cfg.ResultsDir)
 	cells := assignCells(ledger, cfg.Fanout)
+	coverage := invariantCoverage(ledger)
 	results := make([]attackAttemptResult, cfg.Fanout)
 	var wg sync.WaitGroup
 	for i := 0; i < cfg.Fanout; i++ {
@@ -75,7 +77,7 @@ func runAttackFanout(ctx context.Context, cfg attackConfig) attackOutcome {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[i] = runAttackAttempt(ctx, cfg, i, mode, cell, ledger)
+			results[i] = runAttackAttempt(ctx, cfg, i, mode, cell, ledger, coverage)
 		}()
 	}
 	wg.Wait()
@@ -147,7 +149,17 @@ func parseAttackProposal(content string) (attackProposal, error) {
 	return prop, nil
 }
 
-func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode string, cell attackCell, ledger map[string]cellStats) attackAttemptResult {
+func invariantCoverage(ledger map[string]cellStats) map[string]int {
+	out := map[string]int{}
+	for key, st := range ledger {
+		if i := strings.IndexByte(key, '|'); i > 0 {
+			out[key[:i]] += st.Admitted
+		}
+	}
+	return out
+}
+
+func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode string, cell attackCell, ledger map[string]cellStats, coverage map[string]int) attackAttemptResult {
 	var res attackAttemptResult
 	res.Cell = cell.Key
 	baseRec := attemptRecord{
@@ -189,6 +201,8 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 		Cell:          cell,
 		Parent:        parent,
 		Failure:       oneFailure,
+		Coverage:      coverage,
+		RecentAttacks: cfg.AttackHistory,
 	})
 	if err != nil {
 		rec := baseRec
@@ -423,6 +437,11 @@ func runAttackAttempt(ctx context.Context, cfg attackConfig, idx int, mode strin
 		last.Detail = "schedule passed on current store (near-miss)"
 		return res
 	}
+	if v.Invariant == "liveness-floor" {
+		last.Rejection = "liveness_floor"
+		last.Detail = "liveness-floor is system-checked, not an attack target; schedule not admitted"
+		return res
+	}
 
 	// POET-style discrimination filter: when archived store variants exist,
 	// at least one of them must pass this schedule (not-too-hard); the
@@ -534,11 +553,11 @@ func modeTemperature(mode string, override float64) float64 {
 	}
 	switch mode {
 	case "mutation":
-		return 0.2
+		return 0.6
 	case "hypothesis":
-		return 0.8
+		return 0.9
 	case "swarm":
-		return 1.0
+		return 1.2
 	}
 	return -1
 }
@@ -623,6 +642,9 @@ func parseProposalAndValidate(content string, tr tools.Tools, generation int, su
 	prop, err := parseAttackProposal(content)
 	if err != nil {
 		return prop, sim.Schedule{}, err
+	}
+	if !isAttackableInvariant(prop.TargetedInvariant) {
+		return prop, sim.Schedule{}, fmt.Errorf("targeted_invariant %q is not attackable: liveness-floor is checked by the system and must not be attacked; choose one of %v", prop.TargetedInvariant, attackableInvariants)
 	}
 	var sched sim.Schedule
 	if err := json.Unmarshal(prop.Schedule, &sched); err != nil {

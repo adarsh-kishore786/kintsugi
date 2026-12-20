@@ -122,6 +122,7 @@ func runCycleWorkflow(ctx context.Context, cfg runConfig, client *nexusClient, t
 			MaxModelCalls: cfg.attackModelCalls,
 			Temperature:   cfg.temperature,
 			Failures:      failingResults(st.Results),
+			AttackHistory: st.AttackHistory,
 			ArchiveDirs:   archiveStoreDirsForBase(cfg.resultsDir, bi.Base, 4),
 			NextSeq:       st.AttackSeq + 1,
 		})

@@ -15,8 +15,8 @@ func TestAttackPromptUsesCellNotGlobalDumps(t *testing.T) {
 		Generation: 1,
 		Mode:       "mutation",
 		Cell: attackCell{
-			Key:       "liveness-floor|delay",
-			Invariant: "liveness-floor",
+			Key:       "no-lost-acknowledged-write|delay",
+			Invariant: "no-lost-acknowledged-write",
 			Family:    "delay",
 			Faults:    []string{"delay"},
 		},
@@ -26,9 +26,13 @@ func TestAttackPromptUsesCellNotGlobalDumps(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
+		"## ATTACKABLE INVARIANTS",
+		"## SYSTEM-CHECKED FLOOR (NOT ATTACKABLE)",
+		"liveness-floor is checked by the system and must NOT be targeted",
 		"## TARGET CELL",
-		"Target invariant: liveness-floor",
+		"Target invariant: no-lost-acknowledged-write",
 		"Fault family: delay",
+		"## DIVERSITY",
 		"Fault timing: delay/drop/duplicate/reorder only affect messages already in flight",
 		"### PARENT SCHEDULE",
 		"seed-001.json",

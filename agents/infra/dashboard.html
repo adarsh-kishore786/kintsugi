@@ -53,6 +53,7 @@
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ms = v => v >= 1000 ? (v/1000).toFixed(1)+"s" : v+"ms";
 const usd = v => "$"+(v ?? 0).toFixed(4);
+const tok = v => v >= 1e6 ? (v/1e6).toFixed(2)+"M" : v >= 1e3 ? (v/1e3).toFixed(0)+"k" : String(v ?? 0);
 
 function card(v, label){ return `<div class="card"><b>${esc(v)}</b><span>${esc(label)}</span></div>`; }
 
@@ -123,6 +124,7 @@ async function tick(){
       card(sum.admittedSchedules, "schedules admitted") +
       card(sum.modelCalls, "model calls") +
       card(sum.toolCalls, "tool calls") +
+      card(tok(sum.totalPromptTokens||0)+" / "+tok(sum.totalCompletionTokens||0), "tokens (p/c)") +
       card(usd(sum.totalCostUsd), "Nexus spend");
     renderGrow(s.cycles||[]); renderCycles(s.cycles||[]);
     renderRouting(s.routing||[]); renderFeed(s.attempts||[]);

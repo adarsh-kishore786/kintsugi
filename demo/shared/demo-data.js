@@ -1,9 +1,9 @@
-// Shared demo data for the visualization pages. Real values from
-// agents/results/report.json, cycles.jsonl and attempts.jsonl, plus the
-// worked examples from sim/contract.md.
+// Shared demo data for the visualization pages. Hardcoded snapshot from
+// showcase/gen-004 (the deterministic gen-001..gen-004 run logs and
+// report), plus the worked examples from sim/contract.md.
 window.KINTSUGI = {
   _live: false,
-  generatedAt: "2026-12-18T16:34:56Z",
+  generatedAt: "2026-12-20T10:54:14Z",
   invariants: [
     { slug: "no-lost-acknowledged-write", key: "no-lost-acknowledged-write", short: "No lost acked write", icon: "🔒",
       desc: "Once a write is acked, every later get for that key returns that value or a newer acked one." },
@@ -21,34 +21,78 @@ window.KINTSUGI = {
   cycles: [
     {
       cycle: 1, branch: "kintsugi/gen-001", base: "main",
-      ts: "2026-12-18T16:25:26Z", passedBefore: 0, total: 6, failures: 6,
-      attackAdmitted: 3, healAccepted: true, passedAfter: 6,
-      patchAttempts: 4, toolCalls: 16, diffHash: "4dd1f38bbecd1330", commit: "e05c2ed",
-      model: "deepseek-v4p1-flash-1214-ultrafast", healAttemptId: "heal-g1-m12"
+      ts: "2026-12-19T11:24:43Z", passedBefore: 0, total: 67, failures: 67,
+      attackAdmitted: 4, healAccepted: true, passedAfter: 27,
+      heldoutPassed: 10, heldoutTotal: 30,
+      patchAttempts: 7, toolCalls: 16, modelCalls: 45, promptTokens: 454312, completionTokens: 39896, costUsd: 0.253001,
+      diffHash: "6c200b30c3a042ff", commit: "1a94b21",
+      msgsPerWrite: 3.939814814814815, readAmp: 5.909722222222222,
+      throughputAtSla: 0.128, ticksToCommitP95: 8,
+      model: "glm-5p3", healAttemptId: "heal-g1-m17",
+      run: "run-1", runCycle: 1, globalCycle: 1, inFinalChain: true
     },
     {
       cycle: 2, branch: "kintsugi/gen-002", base: "kintsugi/gen-001",
-      ts: "2026-12-18T16:34:56Z", passedBefore: 6, total: 9, failures: 3,
-      attackAdmitted: 3, healAccepted: true, passedAfter: 9,
-      patchAttempts: 1, toolCalls: 11, diffHash: "dc9a8e06f9e0f64d", commit: "078b7ce",
-      model: "deepseek-v4p1-flash-1214-ultrafast", healAttemptId: "heal-g2-m8"
+      ts: "2026-12-19T11:33:03Z", passedBefore: 27, total: 72, failures: 45,
+      attackAdmitted: 5, healAccepted: true, passedAfter: 46,
+      heldoutPassed: 18, heldoutTotal: 30,
+      patchAttempts: 2, toolCalls: 16, modelCalls: 33, promptTokens: 751313, completionTokens: 289854, costUsd: 0.816834,
+      diffHash: "4f483e24d5f7e22c", commit: "00bdcbd",
+      msgsPerWrite: 2.0308370044052864, readAmp: 3.0328947368421053,
+      throughputAtSla: 0.12853907134767836, ticksToCommitP95: 4,
+      model: "glm-5p3", healAttemptId: "heal-g2-m12",
+      run: "run-1", runCycle: 2, globalCycle: 2, inFinalChain: true
+    },
+    {
+      cycle: 3, branch: "kintsugi/gen-003", base: "kintsugi/gen-002",
+      ts: "2026-12-20T10:21:27Z", passedBefore: 72, total: 74, failures: 2,
+      attackAdmitted: 2, healAccepted: true, passedAfter: 73,
+      heldoutPassed: 30, heldoutTotal: 30,
+      patchAttempts: 1, toolCalls: 18, modelCalls: 48, promptTokens: 333521, completionTokens: 114438, costUsd: 0.216632,
+      diffHash: "42d5c96308030737", commit: "c23d0a9",
+      msgsPerWrite: 2, readAmp: 3.0415335463258786,
+      throughputAtSla: 0.12357217030114226, ticksToCommitP95: null,
+      model: "deepseek-v4p1-flash-1214-ultrafast", healAttemptId: "heal-g2-m6",
+      run: "run-2", runCycle: 2, globalCycle: 6, inFinalChain: true
+    },
+    {
+      cycle: 4, branch: "kintsugi/gen-004", base: "kintsugi/gen-003",
+      ts: "2026-12-20T10:51:59Z", passedBefore: 73, total: 75, failures: 2,
+      attackAdmitted: 1, healAccepted: true, passedAfter: 75,
+      heldoutPassed: 30, heldoutTotal: 30,
+      patchAttempts: 1, toolCalls: 12, modelCalls: 55, promptTokens: 416875, completionTokens: 211946, costUsd: 0.401579,
+      diffHash: "0a1e72c1f119e032", commit: "759da4d",
+      msgsPerWrite: null, readAmp: null,
+      throughputAtSla: 0.1283891547049442, ticksToCommitP95: null,
+      model: "deepseek-v4p1-flash-1214-ultrafast", healAttemptId: "heal-g1-m10",
+      run: "run-3", runCycle: 1, globalCycle: 9, inFinalChain: true
     }
   ],
   routing: [
-    { model: "deepseek-v4p1-flash-1214-ultrafast", calls: 18, healCalls: 15, attackCalls: 3,
-      healAccepted: 2, attackViolations: 3, avgLatencyMs: 7228, costUsd: 0.189245025 },
-    { model: "glm-5p3", calls: 8, healCalls: 5, attackCalls: 3,
-      healAccepted: 0, attackViolations: 3, avgLatencyMs: 73963, costUsd: 0.32108602 }
+    { model: "(call failed)", calls: 7, healCalls: 0, attackCalls: 7,
+      healAccepted: 0, attackViolations: 0, avgLatencyMs: 0, promptTokens: 0, completionTokens: 0, costUsd: 0 },
+    { model: "deepseek-v4p1-flash-1214-ultrafast", calls: 536, healCalls: 89, attackCalls: 447,
+      healAccepted: 4, attackViolations: 11, avgLatencyMs: 4175, promptTokens: 5194002, completionTokens: 1972911, costUsd: 3.525282705 },
+    { model: "glm-5p3", calls: 64, healCalls: 34, attackCalls: 30,
+      healAccepted: 2, attackViolations: 1, avgLatencyMs: 12164, promptTokens: 1095413, completionTokens: 175244, costUsd: 1.21431393 }
   ],
-  totalCalls: 26,
-  totalCostUsd: 0.510331045,
+  totalCalls: 607,
+  totalPromptTokens: 6289415,
+  totalCompletionTokens: 2148155,
+  totalCostUsd: 4.739596635,
   attacks: [
-    { name: "attack-001.json", cycle: 1, mode: "hypothesis", invariant: "liveness-floor", faults: ["put", "delete", "get"], seed: 7 },
-    { name: "attack-002.json", cycle: 1, mode: "mutation", invariant: "liveness-floor", faults: ["put", "get"], seed: 19 },
-    { name: "attack-003.json", cycle: 1, mode: "swarm", invariant: "liveness-floor", faults: ["put", "delete"], seed: 31 },
-    { name: "attack-004.json", cycle: 2, mode: "hypothesis", invariant: "no-lost-acknowledged-write", faults: ["put", "crash", "get"], seed: 43 },
-    { name: "attack-005.json", cycle: 2, mode: "mutation", invariant: "liveness-floor", faults: ["put", "partition", "get"], seed: 57 },
-    { name: "attack-006.json", cycle: 2, mode: "swarm", invariant: "no-lost-acknowledged-write", faults: ["put", "delay", "drop", "get"], seed: 71 }
+    { name: "b59ccdedf195.json", cycle: 1, mode: "hypothesis", invariant: "liveness-floor", faults: ["crash", "duplicate", "heal", "partition", "restart"], seed: 3001 },
+    { name: "c9a97e0cb79f.json", cycle: 1, mode: "swarm", invariant: "liveness-floor", faults: ["delay", "drop", "heal", "partition"], seed: 3301 },
+    { name: "392d4433f5b7.json", cycle: 1, mode: "hypothesis", invariant: "liveness-floor", faults: ["crash", "delay", "drop", "duplicate", "heal", "partition", "reorder", "restart"], seed: 7301 },
+    { name: "adcebae9d0bf.json", cycle: 1, mode: "mutation", invariant: "liveness-floor", faults: ["delay", "drop", "heal", "partition"], seed: 3001 },
+    { name: "f4de655af496.json", cycle: 2, mode: "hypothesis", invariant: "no-lost-acknowledged-write", faults: ["heal", "partition"], seed: 3301 },
+    { name: "d12aff34669d.json", cycle: 2, mode: "mutation", invariant: "no-lost-acknowledged-write", faults: [], seed: 4096 },
+    { name: "ddaf797a4323.json", cycle: 2, mode: "swarm", invariant: "liveness-floor", faults: ["heal", "partition"], seed: 9101 },
+    { name: "f3f068542639.json", cycle: 2, mode: "hypothesis", invariant: "liveness-floor", faults: ["delay", "drop"], seed: 7717 },
+    { name: "48381b548002.json", cycle: 2, mode: "swarm", invariant: "no-lost-acknowledged-write", faults: [], seed: 9101 },
+    { name: "cf62b120b4f4.json", cycle: 3, mode: "swarm", invariant: "liveness-floor", faults: ["drop", "duplicate", "reorder"], seed: 424242 },
+    { name: "3d061115b5c6.json", cycle: 3, mode: "swarm", invariant: "liveness-floor", faults: ["heal", "partition", "reorder"], seed: 7717 },
+    { name: "1251aff968c3.json", cycle: 4, mode: "swarm", invariant: "liveness-floor", faults: ["drop", "duplicate", "reorder"], seed: 41773 }
   ],
   seeds: [
     { name: "seed-001.json", seed: 101, mode: "seed" },
@@ -120,8 +164,10 @@ window.KINTSUGI = {
     }
   },
   heals: [
-    { cycle: 1, attempts: 4, toolCalls: 16, accepted: "heal-g1-m12", rejected: ["regression", "no_improvement", "regression"], diffHash: "4dd1f38bbecd1330" },
-    { cycle: 2, attempts: 1, toolCalls: 11, accepted: "heal-g2-m8", rejected: [], diffHash: "dc9a8e06f9e0f64d" }
+    { cycle: 1, attempts: 7, toolCalls: 16, accepted: "heal-g1-m17", rejected: ["compile_error", "quality_gate", "compile_error", "patch_parse", "patch_apply", "no_improvement"], diffHash: "6c200b30c3a042ff" },
+    { cycle: 2, attempts: 2, toolCalls: 16, accepted: "heal-g2-m12", rejected: ["regression"], diffHash: "4f483e24d5f7e22c" },
+    { cycle: 3, attempts: 1, toolCalls: 18, accepted: "heal-g2-m6", rejected: [], diffHash: "42d5c96308030737" },
+    { cycle: 4, attempts: 1, toolCalls: 12, accepted: "heal-g1-m10", rejected: [], diffHash: "0a1e72c1f119e032" }
   ]
 };
 

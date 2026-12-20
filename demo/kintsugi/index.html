@@ -612,6 +612,9 @@
           <dt>Attacks admitted</dt><dd id="kAttacks">0</dd>
           <dt>Patch attempts</dt><dd id="kAttempts">0</dd>
           <dt>Tool calls</dt><dd id="kTools">0</dd>
+          <dt>Model calls</dt><dd id="kModelCalls">0</dd>
+          <dt>Tokens (p/c)</dt><dd id="kTokens">—</dd>
+          <dt>Nexus spend</dt><dd id="kSpend">—</dd>
           <dt>Diff hash</dt><dd id="kDiff" class="mono">—</dd>
           <dt>Commit</dt><dd id="kCommit" class="mono">—</dd>
         </dl>
@@ -1222,6 +1225,10 @@
       if (window.VizShell && VizShell.sound) VizShell.sound("gold");
       $("kAttempts").textContent = c.patchAttempts != null ? c.patchAttempts : 0;
       $("kTools").textContent = c.toolCalls != null ? c.toolCalls : 0;
+      $("kModelCalls").textContent = c.modelCalls != null ? c.modelCalls : "—";
+      const fmtTok = v => v >= 1e6 ? (v/1e6).toFixed(2)+"M" : v >= 1e3 ? (v/1e3).toFixed(0)+"k" : String(v || 0);
+      $("kTokens").textContent = c.promptTokens != null ? `${fmtTok(c.promptTokens)} / ${fmtTok(c.completionTokens || 0)}` : "—";
+      $("kSpend").textContent = c.costUsd != null ? "$" + Number(c.costUsd).toFixed(4) : "—";
       $("seismic").classList.remove("wild");
       animateSeismic("calm");
       setCracks(new Set());

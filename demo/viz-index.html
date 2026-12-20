@@ -368,6 +368,10 @@
       <div class="stat"><div class="k">Attacks</div><div class="v"><em id="statAttacks">—</em> fault hammers</div></div>
       <div class="stat"><div class="k">Heal</div><div class="v"><em>1</em> kintsugi artisan</div></div>
       <div class="stat"><div class="k">Determinism</div><div class="v">Same input ⇒ <em>same gold</em></div></div>
+      <div class="stat"><div class="k">Model calls</div><div class="v"><em id="statModelCalls">—</em> Nexus calls</div></div>
+      <div class="stat"><div class="k">Tool calls</div><div class="v"><em id="statToolCalls">—</em> tools</div></div>
+      <div class="stat"><div class="k">Tokens (p/c)</div><div class="v"><em id="statTokens">—</em></div></div>
+      <div class="stat"><div class="k">Nexus spend</div><div class="v"><em id="statSpend">—</em></div></div>
     </section>
 
     <div class="foot">
@@ -681,6 +685,16 @@
     }
     statAttacks.textContent = maxAttacks ? String(maxAttacks) : "—";
   }
+
+  const fmtTok = v => v >= 1e6 ? (v/1e6).toFixed(2)+"M" : v >= 1e3 ? (v/1e3).toFixed(0)+"k" : String(v || 0);
+  const statModelCalls = document.getElementById("statModelCalls");
+  if (statModelCalls) statModelCalls.textContent = D.totalCalls != null ? String(D.totalCalls) : "—";
+  const statToolCalls = document.getElementById("statToolCalls");
+  if (statToolCalls) statToolCalls.textContent = String(cycles.reduce((s, c) => s + (c && c.toolCalls ? c.toolCalls : 0), 0));
+  const statTokens = document.getElementById("statTokens");
+  if (statTokens) statTokens.textContent = D.totalPromptTokens != null ? `${fmtTok(D.totalPromptTokens)} / ${fmtTok(D.totalCompletionTokens || 0)}` : "—";
+  const statSpend = document.getElementById("statSpend");
+  if (statSpend) statSpend.textContent = D.totalCostUsd != null ? "$" + Number(D.totalCostUsd).toFixed(2) : "—";
 })();
 </script>
 </body>

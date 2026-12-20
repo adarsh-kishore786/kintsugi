@@ -23,6 +23,8 @@ type serveSummary struct {
 	AdmittedSchedules int     `json:"admittedSchedules"`
 	ModelCalls        int     `json:"modelCalls"`
 	ToolCalls         int     `json:"toolCalls"`
+	TotalPromptTokens int     `json:"totalPromptTokens"`
+	TotalCompTokens   int     `json:"totalCompletionTokens"`
 	TotalCostUSD      float64 `json:"totalCostUsd"`
 }
 
@@ -94,9 +96,11 @@ func buildServeState(resultsDir string) (serveState, error) {
 	}
 
 	sum := serveSummary{
-		Cycles:       len(data.Cycles),
-		ModelCalls:   data.TotalCalls,
-		TotalCostUSD: data.TotalCostUSD,
+		Cycles:            len(data.Cycles),
+		ModelCalls:        data.TotalCalls,
+		TotalPromptTokens: data.TotalPromptTokens,
+		TotalCompTokens:   data.TotalCompTokens,
+		TotalCostUSD:      data.TotalCostUSD,
 	}
 	for _, a := range attempts {
 		switch {

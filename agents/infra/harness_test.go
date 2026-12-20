@@ -403,10 +403,10 @@ func TestRunCycleWithFakeNexus(t *testing.T) {
 	}
 }
 
-func TestAttackFanoutWithFakeNexus(t *testing.T) {
+func TestAttackFanoutRejectsLivenessVerdict(t *testing.T) {
 	root := setupTempRepo(t)
 	proposalFor := func(i int) string {
-		return fmt.Sprintf(`{"hypothesis":"stub rejects every write","targeted_invariant":"liveness-floor","schedule":{"seed":%d,"nodes":3,"events":[{"at":0,"op":{"id":1,"client":1,"kind":"put","key":"k%d","value":"v1","to":0}},{"at":20,"op":{"id":2,"client":1,"kind":"get","key":"k%d","to":0}}]}}`, 7+i, i+1, i+1)
+		return fmt.Sprintf(`{"hypothesis":"stub rejects every write","targeted_invariant":"no-lost-acknowledged-write","schedule":{"seed":%d,"nodes":3,"events":[{"at":0,"op":{"id":1,"client":1,"kind":"put","key":"k%d","value":"v1","to":0}},{"at":20,"op":{"id":2,"client":1,"kind":"get","key":"k%d","to":0}}]}}`, 7+i, i+1, i+1)
 	}
 	var mu sync.Mutex
 	next := 0
@@ -440,24 +440,23 @@ func TestAttackFanoutWithFakeNexus(t *testing.T) {
 		Temperature: -1,
 		NextSeq:     1,
 	})
-	if len(out.Admitted) != 2 {
-		t.Fatalf("admitted = %d, want 2; records=%+v", len(out.Admitted), out.Records)
+	if len(out.Admitted) != 0 {
+		t.Fatalf("admitted = %d, want 0 (liveness verdicts are not attackable); records=%+v", len(out.Admitted), out.Records)
 	}
-	if len(out.AdmittedFiles) != 2 {
-		t.Fatalf("admitted files = %v", out.AdmittedFiles)
+	if len(out.AdmittedFiles) != 0 {
+		t.Fatalf("admitted files = %v, want none", out.AdmittedFiles)
 	}
-	for _, p := range out.AdmittedFiles {
-		if _, err := os.Stat(p); err != nil {
-			t.Fatalf("%s not admitted: %v", p, err)
-		}
-	}
+	rejected := 0
 	for _, rec := range out.Records {
-		if rec.Kind != "attack" || !rec.Violation || !rec.Accepted {
-			t.Fatalf("unexpected attack record: %+v", rec)
+		if rec.Kind != "attack" {
+			t.Fatalf("unexpected record kind: %+v", rec)
 		}
-		if rec.Invariant != "liveness-floor" {
-			t.Fatalf("invariant = %q", rec.Invariant)
+		if rec.Rejection == "liveness_floor" {
+			rejected++
 		}
+	}
+	if rejected == 0 {
+		t.Fatalf("no liveness_floor rejection recorded: %+v", out.Records)
 	}
 }
 
@@ -509,7 +508,7 @@ func TestResetDemoState(t *testing.T) {
 
 func TestScaleArmWithFakeNexus(t *testing.T) {
 	root := setupTempRepo(t)
-	proposal := `{"hypothesis":"stub rejects every write","targeted_invariant":"liveness-floor","schedule":{"seed":7,"nodes":3,"events":[{"at":0,"op":{"id":1,"client":1,"kind":"put","key":"k1","value":"v1","to":0}},{"at":20,"op":{"id":2,"client":1,"kind":"get","key":"k1","to":0}}]}}`
+	proposal := `{"hypothesis":"stub rejects every write","targeted_invariant":"no-lost-acknowledged-write","schedule":{"seed":7,"nodes":3,"events":[{"at":0,"op":{"id":1,"client":1,"kind":"put","key":"k1","value":"v1","to":0}},{"at":20,"op":{"id":2,"client":1,"kind":"get","key":"k1","to":0}}]}}`
 	srv := fakeNexus(t, func(req map[string]any) map[string]any {
 		if isHealRequest(req) {
 			if !sawToolMessage(req) {
@@ -544,7 +543,7 @@ func TestScaleArmWithFakeNexus(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(string(summary))), &row); err != nil {
 		t.Fatalf("summary row: %v", err)
 	}
-	if row.Fanout != 1 || row.Cycles != 1 || row.AcceptedFixes != 1 || row.FinalPassed != 4 || row.FinalTotal != 4 {
+	if row.Fanout != 1 || row.Cycles != 1 || row.AcceptedFixes != 1 || row.Admitted != 0 || row.FinalPassed != 3 || row.FinalTotal != 3 {
 		t.Fatalf("unexpected scale row: %+v", row)
 	}
 	armRoot := filepath.Join(root, "agents", "results", "scale", "c1", "repo")

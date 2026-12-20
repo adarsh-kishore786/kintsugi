@@ -1,89 +1,88 @@
 package infra
 
 import (
+	"math/rand/v2"
 	"strings"
 	"testing"
 )
 
-func TestAssignCellsDeterministic(t *testing.T) {
+func TestAssignCellsUniqueAndNoLiveness(t *testing.T) {
 	ledger := map[string]cellStats{}
-	a := assignCells(ledger, 6)
-	b := assignCells(ledger, 6)
-	if len(a) != 6 || len(b) != 6 {
-		t.Fatalf("assignCells length = %d/%d, want 6", len(a), len(b))
-	}
-	nonFree := map[string]bool{}
-	free := 0
-	for i := range a {
-		if a[i].Key != b[i].Key {
-			t.Fatalf("slot %d: %q != %q (nondeterministic)", i, a[i].Key, b[i].Key)
+	rng := rand.New(rand.NewPCG(7, 11))
+	for round := 0; round < 50; round++ {
+		out := assignCellsRand(ledger, 6, rng)
+		if len(out) != 6 {
+			t.Fatalf("assignCells length = %d, want 6", len(out))
 		}
-		if a[i].Free {
-			free++
-			continue
+		seen := map[string]bool{}
+		invs := map[string]bool{}
+		for _, c := range out {
+			if c.Invariant == "liveness-floor" || !isAttackableInvariant(c.Invariant) {
+				t.Fatalf("unattackable invariant assigned: %+v", c)
+			}
+			if seen[c.Key] {
+				t.Fatalf("duplicate cell %q in one fan-out", c.Key)
+			}
+			seen[c.Key] = true
+			invs[c.Invariant] = true
 		}
-		if nonFree[a[i].Key] {
-			t.Fatalf("duplicate cell %q in one fan-out", a[i].Key)
+		if len(invs) > 3 {
+			t.Fatalf("fan-out spans %d invariants, want <= 3 (pick 3 of 5)", len(invs))
 		}
-		nonFree[a[i].Key] = true
-	}
-	if free != 1 {
-		t.Fatalf("free slots = %d, want 1", free)
-	}
-	if len(nonFree) != 5 {
-		t.Fatalf("distinct target cells = %d, want 5", len(nonFree))
-	}
-	// Mark the assigned cells as attempted; the next fan-out must move to
-	// fresh empty cells instead of repeating them.
-	for k := range nonFree {
-		ledger[k] = cellStats{Cell: k, Attempts: 1, LastGen: 1}
-	}
-	c := assignCells(ledger, 6)
-	fresh := 0
-	for _, cell := range c {
-		if cell.Free {
-			continue
-		}
-		if !nonFree[cell.Key] {
-			fresh++
-		}
-	}
-	// Empty quota for fan-out 6 is 3; the 2 sparse slots may revisit the
-	// previously attempted cells.
-	if fresh < 3 {
-		t.Fatalf("fresh empty cells = %d, want >= 3", fresh)
 	}
 }
 
-func TestAssignCellsSparseQuota(t *testing.T) {
+func TestAllCellsExcludeLivenessFloor(t *testing.T) {
+	for _, c := range allCells() {
+		if c.Invariant == "liveness-floor" {
+			t.Fatalf("liveness-floor leaked into cell universe: %+v", c)
+		}
+		if !isAttackableInvariant(c.Invariant) {
+			t.Fatalf("unattackable invariant in cell universe: %+v", c)
+		}
+	}
+}
+
+func TestAssignCellsSparsePreference(t *testing.T) {
 	ledger := map[string]cellStats{}
-	cells := allCells()
-	for i, c := range cells {
-		st := cellStats{Cell: c.Key, Attempts: 1}
-		if i < 12 {
-			st.Admitted = 1
+	for _, c := range allCells() {
+		ledger[c.Key] = cellStats{Cell: c.Key, Attempts: 1, Admitted: 1}
+	}
+	// Leave only the delay cells unadmitted so weighted selection prefers them.
+	for _, c := range allCells() {
+		if c.Family == "delay" {
+			ledger[c.Key] = cellStats{Cell: c.Key, Attempts: 1, Admitted: 0}
 		}
-		ledger[c.Key] = st
 	}
-	out := assignCells(ledger, 10)
-	if len(out) != 10 {
-		t.Fatalf("assignCells length = %d, want 10", len(out))
+	rng := rand.New(rand.NewPCG(3, 5))
+	out := assignCellsRand(ledger, 6, rng)
+	if len(out) != 6 {
+		t.Fatalf("assignCells length = %d, want 6", len(out))
 	}
+	delay := 0
+	seen := map[string]bool{}
 	for _, c := range out {
-		if c.Free {
-			continue
+		if seen[c.Key] {
+			t.Fatalf("duplicate cell %q", c.Key)
 		}
-		if ledger[c.Key].Admitted != 0 {
-			t.Fatalf("expected sparse cell, got occupied %s", c.Key)
+		seen[c.Key] = true
+		if c.Invariant == "liveness-floor" {
+			t.Fatalf("liveness-floor assigned")
 		}
+		if c.Family == "delay" {
+			delay++
+		}
+	}
+	if delay == 0 {
+		t.Fatalf("expected sparse delay cells to be preferred, got %+v", out)
 	}
 }
 
 func TestModeTemperatureDefaults(t *testing.T) {
 	cases := map[string]float64{
-		"hypothesis": 0.8,
-		"mutation":   0.2,
-		"swarm":      1.0,
+		"hypothesis": 0.9,
+		"mutation":   0.6,
+		"swarm":      1.2,
 	}
 	for mode, want := range cases {
 		if got := modeTemperature(mode, -1); got != want {
